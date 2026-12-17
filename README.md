@@ -1,0 +1,303 @@
+# LLM Post-Training Lab
+
+This lab studies how SFT, DPO, and GRPO affect mathematical reasoning on a small language model. The first two experiments establish local GPU feasibility and a baseline for Qwen3.5-0.8B before any task-specific updates.
+
+On [192 additional development questions](#validation-on-192-additional-questions), both SFT checkpoints scored 86/192 (44.8%) versus 66/192 (34.4%) for the original model. The early lead for SFT-3000 on the first 64 questions did not repeat. DPO and GRPO then used the same 128 candidate questions and the same SFT-3000 starting weights.
+
+## GSM8K development baseline
+
+After following the environment and model setup below, run these commands from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe fetch_gsm8k.py
+.\.venv\Scripts\python.exe evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --output results/gsm8k-dev
+.\.venv\Scripts\python.exe evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --prompt-version v2 --output results/gsm8k-dev-v2
+.\.venv\Scripts\python.exe evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --prompt-version v3 --output results/gsm8k-v3
+.\.venv\Scripts\python.exe evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --prompt-version v3 --thinking --output results/gsm8k-v3-thinking
+.\.venv\Scripts\python.exe audit_gsm8k.py --paired results/gsm8k-dev results/gsm8k-dev-v2 results/gsm8k-v3 results/gsm8k-v3-thinking
+```
+
+The download helper verifies the SHA-256 of the [pinned OpenAI training split](https://github.com/openai/grade-school-math/blob/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/train.jsonl). The official test split stays untouched. Sort the 7,473 unique questions by the SHA-256 of the UTF-8 string `42:` followed by the original question. Reserve the first 256 for development. The initial run uses the first 64 of these in order.
+
+For future SFT examples, DPO pairs and GRPO prompts, exclude **all 256** held-out questions before generating training data. This leaves 7,217 eligible questions. Preserve the same evaluation order, prompt, decoding settings and answer parser across checkpoints. The split controls overlap with this project's training data. Public benchmark questions may already have appeared during model pretraining.
+
+Each run requires a fresh output directory. The manifest lists all 256 question hashes. Batch JSONL files contain prompts, continuations, parsed answers and per-question flags. A completed run adds `summary.json` with metrics, versions, model weight hashes and settings. These local artifacts are ignored by Git.
+
+All four runs use the original Qwen3.5-0.8B text model with BF16, greedy decoding, no examples and a 384-token generation cap. Only E0.4 enables native thinking. Thinking and the final answer share the budget. In that mode the evaluator saves and scores only the answer after the closing thinking marker. An unclosed block counts as an unanswered question. The primary score requires a standalone final line of `#### number` and exact decimal equality. Invalid outputs and capped generations remain in the denominator. The audit also accepts a single trailing period as a separate diagnostic. The last-number fallback in the JSON can incorrectly credit intermediate calculations, especially for truncated responses.
+
+### Baseline results on the same 64 development questions
+
+| Prompt | Strict correct | Valid final line | Correct allowing a period | Hit token cap | Mean new tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| E0.1 · v1 | 5/64 (7.8%) | 14/64 | 13/64 (20.3%) | 10/64 | 178.5 |
+| E0.2 · v2 | 7/64 (10.9%) | 48/64 | 7/64 (10.9%) | 3/64 | 51.1 |
+| E0.3 · v3 | 25/64 (39.1%) | 54/64 | 25/64 (39.1%) | 8/64 | 138.8 |
+| E0.4 · v3 with thinking | 0/64 (0%) | 0/64 | 0/64 (0%) | 64/64 | 384.0 |
+
+The v1 prompt showed the format inline before a sentence-ending period. After observing frequent trailing periods, we tried v2 with the format on a separate line and explicit instructions to omit units and punctuation. This exploratory change increased format compliance and shortened responses. The ranking reversed when the scorer allowed a period. The small sample and multiple wording changes prevent attributing a reasoning improvement to the revised prompt. Freeze the prompt and scorer before comparing trained checkpoints.
+
+E0.3 changed the v2 instruction to request one short equation per step. This recovered 20 previously missed questions and lost two previously correct ones. Allowing a trailing period gave the same scores for v2 and v3. The gain therefore survives that parser change. These exploratory results reuse the same 64 development questions and cannot establish held-out performance.
+
+E0.4 kept the v3 user message and enabled native thinking. All 64 generations reached the cap before the closing thinking marker. The zero score measures failure to produce answers within this budget. It cannot establish how often completed answers would be correct.
+
+### Thinking budget diagnostic
+
+The follow-up uses the first 16 questions in the same fixed order. The long run processes a single partial batch of 16. The original runs used batches of 32, so batch composition also differs.
+
+```powershell
+.\.venv\Scripts\python.exe evaluate_gsm8k.py --limit 16 --batch-size 32 --max-new-tokens 2048 --prompt-version v3 --output results/gsm8k-v3-thinking-2048 --thinking
+.\.venv\Scripts\python.exe audit_gsm8k.py --paired --limit 16 results/gsm8k-v3 results/gsm8k-v3-thinking results/gsm8k-v3-thinking-2048
+```
+
+On this prefix, v3 without thinking scored 4/16 at 384 tokens. With thinking enabled, all 16 generations exhausted both the 384-token and 2,048-token budgets without emitting the closing marker. Increasing the budget alone did not recover a final answer in this greedy decoding probe. The cause remains open. Use E0.3 as the reference for the first SFT comparison and keep the other 192 development questions separate for a fresh check.
+
+## E1 · Completion-only supervised fine-tuning
+
+How does the E0.3 score change during one pass over 7,217 GSM8K solutions? The run saves five nested LoRA checkpoints. Each uses the same initial weights, shuffle and learning rate. More examples also mean more optimizer updates, so the experiment cannot isolate the effect of dataset size at fixed compute.
+
+1. Exclude all 256 development questions, then sort by SHA-256 of UTF-8 `sft:42:` plus the question. Each checkpoint has seen a prefix of that order exactly once.
+2. Render the E0.3 user prompt with thinking disabled. Remove inline calculator annotations such as `<<3*4=12>>` from the expert solution, keep the written explanation and final answer, then append the end-of-turn token. No sample is truncated.
+3. Train rank-8 LoRA with alpha 16 on all linear layers except the output head. Keep the BF16 base frozen. Use AdamW with constant learning rate 0.0001, zero weight decay and gradient clipping at norm 1. Each update covers 20 questions except the final 17. Length bucketing and a 4,608 padded-token target split each update into smaller batches.
+4. Compute next-token cross-entropy only over assistant tokens, including the end-of-turn token. Divide the summed loss by the number of answer tokens across the entire update. The output projection operates in chunks of 256 supervised positions to reduce memory use.
+5. Reload each adapter against the original model. Keep the same 64 questions, prompts, batch size, 384-token cap and scoring rules as E0.3. Compare each checkpoint directly with E0.3.
+
+Run after staging the dataset, model and E0.3 baseline. Use a fresh training directory. The default training limit is 100 examples for a short exercise. The full sweep requires the explicit `--until 7217` below.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+.\.venv\Scripts\python.exe train_gsm8k.py --until 7217
+foreach ($size in 100,500,1000,3000,7217) {
+    .\.venv\Scripts\python.exe evaluate_gsm8k.py --adapter "results/sft/$size" --prompt-version v3 --batch-size 32 --limit 64 --max-new-tokens 384 --output "results/sft/eval-$size"
+    if ($LASTEXITCODE -ne 0) { throw "Evaluation failed for $size" }
+}
+.\.venv\Scripts\python.exe report_sft.py --output results/sft/report.json
+```
+
+The report verifies the training split, model and adapter checksums, rendered prompts, question order, decoding settings and strict scores. The local `steps.jsonl` log records training loss and gradient norm for each update. The adapter folders contain inference weights and progress metadata. They do not include optimizer state for resuming training.
+
+### SFT results
+
+The RTX 5060 Laptop GPU completed 361 updates on 672,712 target tokens in 26 min 10 s, excluding setup and evaluation. Peak PyTorch allocation was 3.03 GiB. The adapter trained 5,411,328 parameters. [Aggregate results and hashes](sft_results.json) record each checkpoint. Gains and losses compare strict correctness on the same questions against E0.3.
+
+| Examples | Updates | Strict correct | Valid final line | Capped | Gains / losses | Mean new tokens |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 | 25/64 (39.1%) | 54 | 8 | — | 138.8 |
+| 100 | 5 | 15/64 (23.4%) | 47 | 11 | 3 / 13 | 144.3 |
+| 500 | 25 | 22/64 (34.4%) | 57 | 7 | 5 / 8 | 123.4 |
+| 1,000 | 50 | 26/64 (40.6%) | 60 | 4 | 9 / 8 | 101.1 |
+| 3,000 | 150 | 32/64 (50.0%) | 60 | 3 | 13 / 6 | 105.0 |
+| 7,217 | 361 | 29/64 (45.3%) | 61 | 3 | 12 / 8 | 106.5 |
+
+At 3,000 examples, ten of the 13 newly correct answers had previously been valid but numerically wrong. Three had invalid baseline formatting. All six regressions still had valid final lines. Allowing a trailing period leaves every checkpoint's correct count unchanged.
+
+The final checkpoint recovered five questions that the 3,000-example checkpoint missed and lost eight it had solved. A three-question gap on a reused development sample from one training run is insufficient evidence of overfitting or an optimal data size.
+
+### Validation on 192 additional questions
+
+The follow-up evaluates the original model and the two selected checkpoints on development IDs 065–256. They were excluded from training and from the initial 64-question sweep. The prompt, scoring, greedy decoding, batch size and generation cap stay fixed. The primary comparison pairs SFT-3000 with SFT-7217 by question. The two comparisons with the original model are exploratory. The official test split remains unused.
+
+| Checkpoint | Strict correct | Valid final line | Hit token cap | Mean new tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 66/192 (34.4%) | 150 | 38 | 154.4 |
+| SFT-3000 | 86/192 (44.8%) | 183 | 9 | 105.2 |
+| SFT-7217 | 86/192 (44.8%) | 183 | 9 | 106.1 |
+
+Both adapters solved 68 questions in common, each solved 18 the other missed, and both missed 88. The exact two-sided McNemar test gives p = 1.0 for the 18 versus 18 discordant pairs. This tie does not establish equivalence or an optimal training size. Both checkpoints come from one training trajectory.
+
+Against the original model, SFT-3000 gained 41 and lost 21 correct answers. SFT-7217 gained 39 and lost 19. The corresponding exploratory p-values are 0.015 and 0.012, unadjusted for multiple comparisons. Allowing a trailing period left all three scores unchanged. See [validation results and hashes](validation_results.json). Keep these development results separate from the earlier checkpoint selection scores.
+
+Run after the E1 sweep. The offset skips the first 64 questions without changing their order or IDs.
+
+```powershell
+foreach ($size in 0,3000,7217) {
+    $extra = @()
+    if ($size) { $extra = @('--adapter', "results/sft/$size") }
+    .\.venv\Scripts\python.exe evaluate_gsm8k.py --offset 64 --limit 192 --batch-size 32 --prompt-version v3 --max-new-tokens 384 --output "results/validation/$size" @extra
+    if ($LASTEXITCODE -ne 0) { throw "Validation failed for $size" }
+}
+.\.venv\Scripts\python.exe report_validation.py --output results/validation/report.json
+```
+
+## E2 · Offline preference optimization
+
+The DPO pilot starts from SFT-3000. The next 128 questions in the fixed training order (positions 3,001–3,128) were unseen by this checkpoint. SFT-7217 saw these questions later in the original sweep and supplies no labels or weights to DPO. The development questions are excluded. For a future GRPO comparison, preserve the full candidate pool and distinguish it from the subset eligible for DPO.
+
+### From rollouts to preferences
+
+Sample four responses per question using v3, native thinking off, seed 42, temperature 0.8, top-p 0.95, top-k disabled and a 256-token generation cap. Require an end-of-turn token and a parseable final line on both sides of a preference pair. Label by exact numeric agreement with the training answer. Select at most one pair per question, minimizing the absolute token-length gap and breaking ties by sampling order. This reduces a potential length cue but cannot eliminate length bias. A correct final number does not certify the intermediate reasoning.
+
+### Training objective
+
+The policy and reference both start from the same SFT-3000 adapter. Cache the reference log probabilities on every pair before the first optimizer update. Sum log probabilities over the sampled completion tokens including EOS, masking prompt and padding positions. For each answer let `r = log p_policy - log p_reference`. Minimize `-log sigmoid(0.1 × (r_chosen - r_rejected))` over one pass of the preference pairs. Update the existing LoRA parameters with AdamW, learning rate 0.00001, no weight decay, gradient clipping at 1 and up to four pairs per update. The saved adapter can be loaded directly on the frozen base.
+
+Run after E1 and its validation. Each stage expects a fresh output directory. The two development slices reuse the prior E0.3 settings and SFT-3000 predictions. Neither slice is an untouched test set.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+.\.venv\Scripts\python.exe preference_data.py
+.\.venv\Scripts\python.exe train_dpo.py
+.\.venv\Scripts\python.exe evaluate_gsm8k.py --adapter results/dpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --limit 64 --output results/dpo/eval64
+.\.venv\Scripts\python.exe evaluate_gsm8k.py --adapter results/dpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --offset 64 --limit 192 --output results/dpo/eval192
+.\.venv\Scripts\python.exe report_dpo.py --output results/dpo/report.json
+```
+
+### Preference coverage
+
+| Outcome across four samples | Questions |
+| --- | ---: |
+| At least one valid correct and one valid wrong answer | 65 |
+| All four valid and wrong | 45 |
+| All four valid and correct | 13 |
+| Only wrong answers among valid responses, with invalid or capped responses | 4 |
+| Only correct answers among valid responses, with invalid or capped responses | 1 |
+
+Sampling produced 173 correct, 328 wrong, seven capped and four malformed completions. The 65 eligible questions cover 50.8% of the pool. Chosen responses averaged 88.15 tokens and rejected responses 88.08, including EOS. The mean absolute within-pair gap was 13.8 tokens. Chosen responses were longer in 32 pairs, shorter in 31 and equal in two.
+
+The 17 optimizer updates moved 62 of 65 training margins above zero relative to the SFT reference. Mean training loss on these same pairs fell from log(2) to 0.582. Sampling took 460 seconds, while reference scoring, training and rescoring took about 57 seconds. These timings exclude model loading. Training fit alone cannot establish improved problem solving.
+
+### DPO results
+
+| Development IDs | SFT-3000 correct | DPO correct | Gains / losses | SFT → DPO capped |
+| --- | ---: | ---: | ---: | ---: |
+| 001–064 | 32/64 (50.0%) | 32/64 (50.0%) | 3 / 3 | 3 → 3 |
+| 065–256 | 86/192 (44.8%) | 86/192 (44.8%) | 9 / 9 | 9 → 6 |
+
+The DPO pilot showed no net accuracy gain on either development slice. Both paired comparisons have equal numbers of gains and losses. On IDs 065–256 the number of valid final lines increased from 183 to 186. These results describe one seed, 65 pairs and 17 updates. They do not establish equivalence or isolate the effects of sampling, data volume or DPO hyperparameters. See the [aggregate report](dpo_results.json) for paired counts, training settings and weight hashes.
+
+## E3 · Online group relative policy optimization
+
+Start from the same SFT-3000 adapter as DPO. Use the same 128 training questions in the same order, with v3, thinking disabled, four samples per question, temperature 0.8 and a 256-token cap per response. Each step samples fresh completions from the current policy on 16 questions. A response earns 1 only if it ends with EOS and passes the strict numeric check. All other outcomes earn 0, including malformed and capped responses.
+
+### What a GRPO update measures
+
+Subtract the mean reward within each question and divide by the sample standard deviation plus 0.0001. Uniform groups contribute zero policy gradient. All 64 responses count in the update denominator. Average the surrogate across each response's completion tokens including EOS, then average across responses. Log probabilities use temperature 0.8. With one update per fresh batch the old log probability is the detached current value. The ratio starts at one, so clipping is inactive. The centered scalar objective can be zero while its gradient is nonzero.
+
+Update the existing LoRA weights with AdamW, learning rate 0.00001, zero weight decay and gradient norm clipping at 1. The frozen SFT-3000 reference shares the base model through a second adapter. Report full-vocabulary entropy and forward KL from policy to reference in nats, weighted by generated token count. Both are computed before each update on that batch's sampled prefixes. KL is diagnostic only (beta = 0). These measurements do not estimate the final checkpoint's KL on a fixed dataset.
+
+### Reproduction
+
+Run after E2. Training writes per-batch tokens, outcomes, metrics and a separate adapter under `results/grpo`. The report checks the rollout hashes, decodes and re-scores the samples, verifies candidate question order against E2, and compares all three checkpoints on each development slice.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+.\.venv\Scripts\python.exe train_grpo.py
+.\.venv\Scripts\python.exe evaluate_gsm8k.py --adapter results/grpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --limit 64 --output results/grpo/eval64
+.\.venv\Scripts\python.exe evaluate_gsm8k.py --adapter results/grpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --offset 64 --limit 192 --output results/grpo/eval192
+.\.venv\Scripts\python.exe report_grpo.py --output results/grpo/report.json
+```
+
+### Comparison limits
+
+GRPO samples from the full temperature-scaled distribution to match the probability used for training. DPO used top-p 0.95. GRPO updates online after each batch, while DPO sampled all candidates before training. DPO discarded invalid responses and trained on one length-matched pair per eligible question. GRPO includes invalid responses as zero-reward samples. Equal candidate counts do not imply equal effective data, update counts or compute. Both development slices have been used before.
+
+### Online training results
+
+The eight updates generated 50,138 tokens across 512 completions (97.9 tokens per completion). Of those completions, 147 were correct, 355 were numerically wrong, seven hit the cap and three had invalid formatting. Mean reward was 0.287. Mean token entropy was 0.432 nats and mean forward KL was 0.000854 nats. Rollout generation took 484 seconds and updates including diagnostics took 147 seconds. Peak PyTorch allocation was 4.77 GiB on the RTX 5060 Laptop GPU.
+
+| Correct responses out of four | Questions | Nonzero advantages |
+| ---: | ---: | --- |
+| 0 | 53 | No |
+| 1 | 31 | Yes |
+| 2 | 25 | Yes |
+| 3 | 10 | Yes |
+| 4 | 9 | No |
+
+Of 128 questions, 62 (48.4%) produced uniform rewards. Only 47 questions were shared between the 66 mixed GRPO groups and 65 DPO pairs. Comparing these runs measures two end-to-end recipes. The overlap is too limited to attribute a difference solely to the learning objective.
+
+### Development results
+
+| Model | IDs 001–064 | IDs 065–256 | Capped on IDs 065–256 |
+| --- | ---: | ---: | ---: |
+| SFT-3000 | 32/64 (50.0%) | 86/192 (44.8%) | 9 |
+| SFT-3000 → DPO | 32/64 (50.0%) | 86/192 (44.8%) | 6 |
+| SFT-3000 → GRPO | 28/64 (43.8%) | 83/192 (43.2%) | 12 |
+
+On the 192-question slice, GRPO gained six correct answers and lost nine against SFT-3000 (two-sided exact McNemar p = 0.607). Against DPO it gained five and lost eight (p = 0.581). On the first 64 questions, it gained zero and lost four against SFT-3000. These exploratory comparisons show no measured gain for this single eight-update run. They cannot establish that GRPO is generally worse. The [aggregate report](grpo_results.json) includes per-step diagnostics, training configuration, hashes and paired outcomes. The official GSM8K test split remains unused.
+
+## Synthetic optimizer benchmark
+
+This repository contains a small Windows-friendly benchmark for real optimizer steps with the text-only causal language model loaded through `AutoModelForCausalLM`. The default Hub model is `Qwen/Qwen3.5-0.8B`; a local model directory can be passed with `--model`.
+
+Each method and requested sequence budget runs in its own Python subprocess. The run uses BF16, LoRA, gradient checkpointing, one CUDA device, synthetic in-memory examples, and TRL's actual `SFTTrainer`, `DPOTrainer`, or `GRPOTrainer`. The parent process continues after a child OOM or other failure and records the outcome in JSON.
+
+## Environment
+
+Use Python 3.12 on Windows. The versions in `requirements.txt` match the inspected environment. Install PyTorch from the CUDA 12.8 index first; these commands create the environment and install packages, but do not download the model:
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+```
+
+Download the model snapshot to the ignored `.models` directory. Pinning the revision makes the benchmark inputs reproducible:
+
+```powershell
+.\.venv\Scripts\hf.exe download Qwen/Qwen3.5-0.8B `
+  --revision 2fc06364715b967f1860aea9cf38778875588b17 `
+  --local-dir .models\Qwen3.5-0.8B
+```
+
+For an offline run, pass `--local-files-only`.
+
+## Run
+
+```powershell
+.\.venv\Scripts\python.exe benchmark.py `
+  --model .models\Qwen3.5-0.8B `
+  --revision 2fc06364715b967f1860aea9cf38778875588b17 `
+  --methods sft,dpo,grpo `
+  --lengths 128,256,512 `
+  --steps 3 `
+  --warmup-steps 1 `
+  --seed 42 `
+  --output results\rtx5060-lora.json
+```
+
+To run one method or budget, reduce `--methods` or `--lengths`. `--steps` is the number of measured optimizer steps; `--warmup-steps` adds extra optimizer steps whose timings are omitted. Defaults are 3 measured steps and 1 warmup step. SFT/DPO default to one example per device step. GRPO's `--batch-size` is prompt groups per step, so its effective policy batch is `batch-size × grpo-generations` completions (2 by default); generation is aligned to one optimizer step with `steps_per_generation=1`. All settings are configurable from the CLI.
+
+`--lengths` accepts comma-separated or whitespace-separated positive integers of at least 8 tokens. The values are requested budgets, not a promise that each trainer sees exactly that many non-padding tokens. SFT and DPO apply their configured maximum length. GRPO splits a requested budget roughly between prompt tokens and `max_completion_length`; the model may stop before the completion cap. The JSON stores pre-collation token estimates and observed non-padding trainer-input tokens per measured optimizer step.
+
+The output file contains run configuration, package versions, model commit when available, device details, status, errors, step timings, training-token throughput, and CUDA peak allocated/reserved memory in bytes. Allocated-memory delta is measured against the CUDA allocation baseline before trainer construction. Reserved memory includes caching-allocator effects. Per-run stdout/stderr logs are stored beside the JSON file.
+
+## Measured Snapshot (2026-12-16)
+
+These short runs used the RTX 5060 Laptop GPU (8,518,041,600 bytes reported), BF16, LoRA r=8/alpha=16, SDPA, seed 42, batch size 1, gradient accumulation 1, one warmup step, and two measured optimizer steps. Times are mean seconds per measured optimizer step. Token counts are observed non-padding policy-training input tokens per step. Memory is CUDA peak allocated / reserved in decimal GB.
+
+| Method | Requested budget / GRPO group | Seconds per step | Training tokens per step | Peak allocated / reserved (GB) |
+| --- | ---: | ---: | ---: | ---: |
+| SFT | 128 | 1.416 | 128 | 1.75 / 1.88 |
+| DPO | 128 | 1.753 | 256 | 1.89 / 2.00 |
+| GRPO | 128 / G=2 | 15.044 | 256 | 1.89 / 2.01 |
+| GRPO | 256 / G=4 | 28.175 | 1,024 | 2.71 / 2.90 |
+| SFT | 1,024 | 3.054 | 1,024 | 2.71 / 2.95 |
+| DPO | 1,024 | 4.012 | 2,048 | 3.82 / 4.21 |
+| SFT | 2,048 | 4.788 | 2,048 | 3.82 / 4.28 |
+| DPO | 2,048 | 6.513 | 4,096 | 6.02 / 6.80 |
+
+The GRPO 128/G=2 and 256/G=4 completions were all clipped at `max_completion_length` (`clipped_ratio=1.0`), with no EOS-terminated completions in those runs. Their times include rollout generation within the installed TRL callback interval and are not decode-only throughput. These samples establish that these exact short runs completed; they do not establish stable limits or repeatability. The run JSONs were `results/pilot.json`, `results/group4.json`, `results/context.json`, and `results/context2048.json`. They were launched from a local model directory; the JSON did not record a resolved commit. The download command above pins the snapshot for future runs.
+
+Reproduce the configurations (timings may differ with GPU thermal/power state and CUDA nondeterminism):
+
+```powershell
+.\.venv\Scripts\python.exe benchmark.py --model .models\Qwen3.5-0.8B --local-files-only --methods sft,dpo --lengths 128,1024,2048 --steps 2 --warmup-steps 1 --seed 42 --output results\reproduce-sft-dpo.json
+.\.venv\Scripts\python.exe benchmark.py --model .models\Qwen3.5-0.8B --local-files-only --methods grpo --lengths 128 --grpo-generations 2 --batch-size 1 --steps 2 --warmup-steps 1 --seed 42 --output results\reproduce-grpo-g2.json
+.\.venv\Scripts\python.exe benchmark.py --model .models\Qwen3.5-0.8B --local-files-only --methods grpo --lengths 256 --grpo-generations 4 --batch-size 1 --steps 2 --warmup-steps 1 --seed 42 --output results\reproduce-grpo-g4.json
+```
+
+## Interpreting Results
+
+- Throughput is derived from `TrainerCallback`'s `on_step_begin` to `on_step_end` interval. Model/tokenizer loading, dataset construction, and preprocessing are excluded. GRPO generation time is included only if the installed TRL version performs rollout generation within that interval; the JSON records this caveat.
+- Training-token throughput counts non-padding masks passed to policy training. DPO counts chosen and rejected sequences. GRPO counts the prompt/completion masks in the policy batch. It is not decode-only generation throughput.
+- SFT and DPO examples are synthetic. GRPO uses a deterministic position-based reward that creates within-group reward variation; it does not measure reward quality or learning quality.
+- A short run is a systems probe, not a stable performance benchmark or a recommendation that a particular sequence length will fit. Results depend on the exact model revision, TRL/Transformers/PyTorch builds, GPU power and thermal state, background GPU use, and Windows driver behavior.
+- Loading uses `AutoModelForCausalLM` with PyTorch SDPA by default and `use_kernels=False`, so the run does not fetch optional optimized kernels. To use eager attention, pass `--attention-implementation eager`.
+- CUDA operations can remain nondeterministic despite recording and applying the seed.
+
+## CPU Tests
+
+The unit tests cover argument parsing, failure classification, token counting, throughput aggregation, and child-result parsing without loading the model or using CUDA.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest -v
+```

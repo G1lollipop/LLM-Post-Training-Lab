@@ -1,0 +1,108 @@
+{
+  "evaluation": {
+    "limit": 192,
+    "holdout_size": 256,
+    "batch_size": 32,
+    "max_new_tokens": 384,
+    "seed": 42,
+    "generation": {
+      "do_sample": false,
+      "num_beams": 1,
+      "use_cache": true,
+      "padding_side": "left"
+    },
+    "prompt_version": "v3",
+    "prompt_template": "Solve this grade-school math problem. Show the calculations step by step, using one short equation per step, then put the final numerical answer on its own last line. Use exactly four # signs, one space, and the number, with no units or trailing punctuation.\nRequired last line format:\n#### <number>\n\nQuestion: {question}",
+    "enable_thinking": false,
+    "chat_template": "tokenizer.apply_chat_template(..., tokenize=False, add_generation_prompt=True, enable_thinking=False)",
+    "strict_parser": "parse_prediction: requires final-line #### number",
+    "fallback_metric": "parse strict prediction first; otherwise use parse_fallback diagnostic last-number parser",
+    "offset": 64
+  },
+  "dataset_sha256": "17f347dc51477c50d4efb83959dbb7c56297aba886e5544ee2aaed3024813465",
+  "base_weights": {
+    "model.safetensors-00001-of-00001.safetensors": "04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696"
+  },
+  "scores": {
+    "0": {
+      "metrics": {
+        "count": 192,
+        "strict_correct": 66,
+        "strict_parsed": 150,
+        "optional_period_correct": 66,
+        "optional_period_parsed": 150,
+        "capped": 38,
+        "nonempty_answers": 192,
+        "unfinished_thinking": 0,
+        "generated_tokens": 29654
+      },
+      "adapter_sha256": null
+    },
+    "3000": {
+      "metrics": {
+        "count": 192,
+        "strict_correct": 86,
+        "strict_parsed": 183,
+        "optional_period_correct": 86,
+        "optional_period_parsed": 183,
+        "capped": 9,
+        "nonempty_answers": 192,
+        "unfinished_thinking": 0,
+        "generated_tokens": 20199
+      },
+      "adapter_sha256": "783d4795072b5e599cba0102fa2aa1695aebe970393ad7c31210591b1ddc59c7"
+    },
+    "7217": {
+      "metrics": {
+        "count": 192,
+        "strict_correct": 86,
+        "strict_parsed": 183,
+        "optional_period_correct": 86,
+        "optional_period_parsed": 183,
+        "capped": 9,
+        "nonempty_answers": 192,
+        "unfinished_thinking": 0,
+        "generated_tokens": 20367
+      },
+      "adapter_sha256": "50b8e5cbd531ca3540afe53aa7a220818789fb73262c4c12b5b13cfc6958bab9"
+    }
+  },
+  "primary": {
+    "before": 3000,
+    "after": 7217,
+    "both": 68,
+    "neither": 88,
+    "before_only": 18,
+    "after_only": 18,
+    "delta_pp": 0.0,
+    "exact_mcnemar_p": 1.0,
+    "gains_from_invalid_format": 2,
+    "losses_to_invalid_format": 0
+  },
+  "exploratory": [
+    {
+      "before": 0,
+      "after": 3000,
+      "both": 45,
+      "neither": 85,
+      "before_only": 21,
+      "after_only": 41,
+      "delta_pp": 10.416666666666666,
+      "exact_mcnemar_p": 0.015134080997447081,
+      "gains_from_invalid_format": 10,
+      "losses_to_invalid_format": 2
+    },
+    {
+      "before": 0,
+      "after": 7217,
+      "both": 47,
+      "neither": 87,
+      "before_only": 19,
+      "after_only": 39,
+      "delta_pp": 10.416666666666666,
+      "exact_mcnemar_p": 0.011928139715763175,
+      "gains_from_invalid_format": 11,
+      "losses_to_invalid_format": 0
+    }
+  ]
+}
