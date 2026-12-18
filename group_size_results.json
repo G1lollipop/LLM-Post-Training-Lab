@@ -1,0 +1,151 @@
+{
+  "e3": {
+    "report_sha256": "d41331daa7e6659255bcf9bcae02e280c66a7d688bf6a3105169d94d053aec44",
+    "groups_by_correct_count": {
+      "0": 53,
+      "1": 31,
+      "2": 25,
+      "3": 10,
+      "4": 9
+    },
+    "expected_zero_rate": {
+      "2": 0.7096354166666666,
+      "4": 0.484375
+    }
+  },
+  "settings": {
+    "sft_sha256": "783d4795072b5e599cba0102fa2aa1695aebe970393ad7c31210591b1ddc59c7",
+    "dataset_sha256": "17f347dc51477c50d4efb83959dbb7c56297aba886e5544ee2aaed3024813465",
+    "questions": 128,
+    "samples": 16,
+    "prompt_version": "v3",
+    "thinking": false,
+    "prompts_per_batch": 4,
+    "seed": 42,
+    "temperature": 0.8,
+    "top_p": 1.0,
+    "top_k": 0,
+    "max_new_tokens": 256
+  },
+  "sampling": {
+    "settings_sha256": "f915ee8fbfbfb28ac63b1bca5a6330d6c3e4c3c1451405a9269860773605d4bb",
+    "elapsed_s": 1681.0487396000026,
+    "peak_allocated": 5026451968,
+    "peak_reserved": 7480541184
+  },
+  "manifest_sha256": "1f116c1fce693accb7f8d0c912115b07afa3e8eabdc17b4aa6a7f4eaeb0ec9ac",
+  "outcomes": {
+    "wrong": 1403,
+    "correct": 606,
+    "capped": 32,
+    "invalid": 7
+  },
+  "questions_by_correct_count": {
+    "0": 23,
+    "1": 18,
+    "2": 21,
+    "3": 5,
+    "4": 8,
+    "5": 7,
+    "6": 5,
+    "7": 6,
+    "8": 6,
+    "9": 7,
+    "10": 3,
+    "11": 4,
+    "12": 4,
+    "13": 4,
+    "14": 1,
+    "15": 3,
+    "16": 3
+  },
+  "generated_tokens": 202063,
+  "mean_reward": 0.2958984375,
+  "groups": {
+    "2": {
+      "groups": 1024,
+      "all_zero": 591,
+      "all_one": 173,
+      "mixed": 260,
+      "zero_variance_rate": 0.74609375,
+      "distinct_mixed_questions": 100,
+      "mixed_completions": 520,
+      "mixed_tokens": 47663,
+      "mixed_token_fraction": 0.23588187842405586,
+      "expected_zero_rate": 0.730078125,
+      "expected_mixed_groups": 276.4,
+      "expected_mixed_unique_at_256": 34.55
+    },
+    "4": {
+      "groups": 512,
+      "all_zero": 217,
+      "all_one": 45,
+      "mixed": 250,
+      "zero_variance_rate": 0.51171875,
+      "distinct_mixed_questions": 102,
+      "mixed_completions": 1000,
+      "mixed_tokens": 93572,
+      "mixed_token_fraction": 0.463083295803784,
+      "expected_zero_rate": 0.5100103021978022,
+      "expected_mixed_groups": 250.87472527472528,
+      "expected_mixed_unique_at_256": 31.35934065934066
+    },
+    "8": {
+      "groups": 256,
+      "all_zero": 77,
+      "all_one": 11,
+      "mixed": 168,
+      "zero_variance_rate": 0.34375,
+      "distinct_mixed_questions": 102,
+      "mixed_completions": 1344,
+      "mixed_tokens": 126764,
+      "mixed_token_fraction": 0.6273488961363535,
+      "expected_zero_rate": 0.3372960372960373,
+      "expected_mixed_groups": 169.65221445221445,
+      "expected_mixed_unique_at_256": 21.206526806526806
+    },
+    "16": {
+      "groups": 128,
+      "all_zero": 23,
+      "all_one": 3,
+      "mixed": 102,
+      "zero_variance_rate": 0.203125,
+      "distinct_mixed_questions": 102,
+      "mixed_completions": 1632,
+      "mixed_tokens": 155608,
+      "mixed_token_fraction": 0.7700964550659942,
+      "expected_zero_rate": 0.203125,
+      "expected_mixed_groups": 102.0,
+      "expected_mixed_unique_at_256": 12.75
+    }
+  },
+  "common_p_theory": {
+    "2": 0.5833148956298828,
+    "4": 0.25344302936173335,
+    "8": 0.060465099977177965,
+    "16": 0.0036489283890383376
+  },
+  "paired_zero_rate_vs_g4": {
+    "2": {
+      "delta_pp": 22.00678228021978,
+      "interval_95_pp": [
+        19.53082074175824,
+        24.481098328754577
+      ]
+    },
+    "8": {
+      "delta_pp": -17.271426490176488,
+      "interval_95_pp": [
+        -19.31091477966478,
+        -15.26457917082917
+      ]
+    },
+    "16": {
+      "delta_pp": -30.68853021978022,
+      "interval_95_pp": [
+        -35.34984546703297,
+        -26.10619848901099
+      ]
+    }
+  }
+}

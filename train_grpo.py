@@ -66,12 +66,12 @@ def token_stats(hidden, ref_hidden, labels, head, chunk=64):
 
 
 @torch.no_grad()
-def rollout(model, tok, batch):
+def rollout(model, tok, batch, *, group_size=GROUP):
     model.eval()
     prompts = [render_prompt(tok, r["question"], "v3") for r in batch]
     inputs = tok(prompts, padding=True, add_special_tokens=False, return_tensors="pt").to("cuda")
     generated = model.generate(**inputs, do_sample=True, temperature=TEMP, top_p=1.0, top_k=0,
-                               num_return_sequences=GROUP, max_new_tokens=CAP, use_cache=True,
+                               num_return_sequences=group_size, max_new_tokens=CAP, use_cache=True,
                                eos_token_id=tok.eos_token_id, pad_token_id=tok.pad_token_id)
     ids = generated[:, inputs.input_ids.shape[1]:].tolist()
     records, examples = [], []
@@ -79,7 +79,7 @@ def rollout(model, tok, batch):
         prefix = tok.encode(prompts[i], add_special_tokens=False)
         gold = parse_gold(row["answer"])
         samples = []
-        for tokens in ids[i*GROUP:(i+1)*GROUP]:
+        for tokens in ids[i*group_size:(i+1)*group_size]:
             ended = tok.eos_token_id in tokens
             if ended:
                 tokens = tokens[:tokens.index(tok.eos_token_id)+1]

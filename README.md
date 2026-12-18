@@ -4,6 +4,10 @@ This lab studies how SFT, DPO, and GRPO affect mathematical reasoning on a small
 
 On [192 additional development questions](#validation-on-192-additional-questions), both SFT checkpoints scored 86/192 (44.8%) versus 66/192 (34.4%) for the original model. The early lead for SFT-3000 on the first 64 questions did not repeat. DPO and GRPO then used the same 128 candidate questions and the same SFT-3000 starting weights.
 
+The [group-size experiment](#e4-results) reuses 2,048 frozen-policy completions to measure how much of a fixed rollout budget provides nonzero GRPO advantages. Increasing G from 4 to 16 reduced uniform groups from 51.2% to 20.3%, with the same 102 distinct questions producing mixed rewards.
+
+In [offline sampling replays](#e5-results), ranking by prior rewards increased mixed questions from 31.27 to 39.84 per 256 completions. It skipped all 49 previously unsuccessful questions. Reserving a quarter of the slots for random exploration recovered some of that coverage while retaining 80% of the gain.
+
 ## GSM8K development baseline
 
 After following the environment and model setup below, run these commands from the repository root.
@@ -213,6 +217,86 @@ Of 128 questions, 62 (48.4%) produced uniform rewards. Only 47 questions were sh
 | SFT-3000 → GRPO | 28/64 (43.8%) | 83/192 (43.2%) | 12 |
 
 On the 192-question slice, GRPO gained six correct answers and lost nine against SFT-3000 (two-sided exact McNemar p = 0.607). Against DPO it gained five and lost eight (p = 0.581). On the first 64 questions, it gained zero and lost four against SFT-3000. These exploratory comparisons show no measured gain for this single eight-update run. They cannot establish that GRPO is generally worse. The [aggregate report](grpo_results.json) includes per-step diagnostics, training configuration, hashes and paired outcomes. The official GSM8K test split remains unused.
+
+## E4 · Group size under a fixed sampling budget
+
+How much of the rollout budget can provide a relative reward signal? A **mixed group** contains at least one reward of each kind. With binary rewards and no KL penalty, a uniform group contributes zero policy gradient. A mixed group gives nonzero advantages, without guaranteeing that an update improves accuracy.
+
+### Existing online samples
+
+E3 used four responses on each of 128 questions as the policy changed. Of 128 groups, 62 were uniform (48.44%). Enumerating all six unordered pairs per question gives an expected G=2 uniform rate of 70.96%. These overlapping pairs are dependent. Four observations per question cannot support an empirical G=8 or G=16 comparison.
+
+### Frozen-policy experiment
+
+Freeze SFT-3000 and generate 16 fresh responses on each of the same 128 training questions. Keep the E3 prompt, reward, temperature, full sampling distribution and 256-token cap. Batch four questions at a time for 64 concurrent responses. No optimizer steps run during collection. E3 and E4 have different policy schedules and sampling layouts, so compare group sizes within E4.
+
+For each G in 2, 4, 8 and 16, split each question's responses into consecutive, non-overlapping groups in generation order. Each setting uses every response exactly once and has the same total generated tokens. Count both mixed groups and the share of generated tokens in them. Multiple groups can refer to the same question. Counting distinct questions with at least one mixed group makes this reuse visible.
+
+The report also averages over all possible orderings without generating more samples. Given k correct responses among n on one question, the probability that a random group drawn without replacement is uniform is
+
+$$
+P_{0}(G\mid k,n)=\frac{\binom{k}{G}+\binom{n-k}{G}}{\binom{n}{G}}.
+$$
+
+Average this probability over questions. For a separate budget of 256 completions and one group per distinct question, the expected count of mixed questions is `(256 / G) × (1 − mean uniform probability)` when sampling questions uniformly. This is an estimate from the existing pool. The report compares it with the naive common-success-probability model and uses 5,000 paired question-level bootstrap resamples for differences in expected uniform rates relative to G=4. Intervals describe question variation conditional on this pool and checkpoint.
+
+Run after the SFT sweep. The report uses the checked-in E3 aggregate for the historical comparison. E4 sampling requires the original SFT training manifest, local model and SFT-3000 adapter.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+.\.venv\Scripts\python.exe sample_groups.py
+.\.venv\Scripts\python.exe report_groups.py --output results/group-size/report.json
+```
+
+### E4 results
+
+The local GPU generated 202,063 tokens in 28 min 1 s, excluding setup, with 4.68 GiB peak PyTorch allocation. Of 2,048 responses, 606 were correct, 1,403 were numerically wrong, 32 hit the cap and seven failed the format check. The [aggregate report](group_size_results.json) contains the full reward histogram, sampling settings, checksums and paired intervals.
+
+| G | Mixed / total groups | Uniform, observed | Uniform, random grouping expectation | Tokens in mixed groups | Distinct questions with mixed rewards |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 260 / 1,024 | 74.6% | 73.0% | 23.6% | 100 |
+| 4 | 250 / 512 | 51.2% | 51.0% | 46.3% | 102 |
+| 8 | 168 / 256 | 34.4% | 33.7% | 62.7% | 102 |
+| 16 | 102 / 128 | 20.3% | 20.3% | 77.0% | 102 |
+
+Larger groups placed more tokens in mixed groups but produced fewer separate comparisons. Relative to G=4, the expected uniform rate fell by 17.3 percentage points at G=8 (paired 95% bootstrap interval for the reduction, 15.3–19.3 points). With a separate 256-completion budget and one group per distinct question, the estimated counts of mixed questions are 34.6, 31.4, 21.2 and 12.8 for G=2, 4, 8 and 16 respectively. This second calculation lets smaller groups spend their budget on more questions.
+
+Assuming a common success probability of 606/2,048 gives a theoretical G=16 uniform rate of only 0.36% under independent sampling. In the observed pool, 23 questions had no correct responses and three had only correct responses. A single pooled probability misses this variation across questions. The experiment measures reward coverage at a fixed policy. It does not rank downstream accuracy, GPU throughput at each G or convergence after training.
+
+## E5 · Offline sampling strategies
+
+How many distinct training questions yield at least one correct and one unsuccessful response under a 256-completion cap? Each of 2,000 paired replays draws a random question order and shuffles the 16 E4 responses within each question. All policies see the same shuffled pool in each replay. They visit each question at most once. Discarded responses, incomplete attempts at expansion and capped generations all count toward cost. Token totals count generated tokens including EOS when present.
+
+- **Fixed** draws G responses per question in random order.
+- **Adaptive** starts at two and expands the same group to 4, 8 and 16 only while rewards are uniform. It stops on the first mixed group. If the next increment cannot fit, it moves to another question.
+- **Dynamic refill** uses G=4, discards uniform groups and draws new questions until 32 mixed groups or budget exhaustion. The target equals the number of groups available in 128 initial completions at G=4. Discarded samples still cost tokens.
+- **History** ranks questions by how close their E2 success count was to two out of four. Random order breaks ties. It uses no E4 rewards to select questions. E2 used the same SFT checkpoint with top-p 0.95 versus 1.0 in E4. The historical data cost 512 completions (47,934 tokens), excluded from the per-replay budget. These numbers describe reuse of existing history.
+- **History + exploration** reserves 16 of 64 slots uniformly before ranking the other questions. This exploratory variant was added after observing the history-only selection bias.
+
+### E5 results
+
+| Policy | Mean completions | Mean mixed questions | Mixed per 10k generated tokens | Tokens in mixed groups | Reached 32 mixed | Previously zero among attempted questions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed G=2 | 256 | 34.49 | 13.65 | 25.7% | 74.8% | 38.3% |
+| Fixed G=4 | 256 | 31.27 | 12.38 | 46.4% | 48.2% | 38.3% |
+| Fixed G=8 | 256 | 21.16 | 8.39 | 63.3% | 0.0% | 38.4% |
+| Adaptive 2→16 | 256 | 24.89 | 9.44 | 56.0% | 7.8% | 38.5% |
+| Dynamic refill G=4 | 246.89 | 30.21 | 12.40 | 46.5% | 48.2% | 38.3% |
+| History G=4 | 256 | 39.84 | 16.65 | 59.6% | 99.5% | 0.0% |
+| History + exploration G=4 | 256 | 38.15 | 15.72 | 57.0% | 98.2% | 9.6% |
+
+**Coverage versus efficiency.** Adaptive expansion spent more responses on each question, averaging 32.20 attempted questions versus 64 for fixed G=4. Dynamic refill has the same chance of reaching 32 as fixed G=4 because both inspect the same groups until the target. Its savings come from stopping early. In a separate run allowing up to 512 completions, refill reached 32 in all 2,000 replays and cost 260.79 completions on average.
+
+**Selection bias.** History-only ranking gained 8.57 mixed questions over fixed G=4. The central 95% of paired differences ranged from +1 to +15. The exploratory variant gained 6.88 (range 0 to +13). Of 49 questions with no success in E2, 33 yielded at least one success in E4. Even with exploration, these questions account for just 4.8% of retained mixed groups, versus 23.4% with fixed G=4.
+
+These are randomization ranges conditional on one frozen rollout pool. They do not quantify uncertainty across models or training runs. No weights were updated, no new completions generated and no development or official test questions scored in E5. The results cannot establish a downstream accuracy or wall-clock advantage.
+
+Run after E2 and E4 with their original local artifacts. The [aggregate report](sampling_results.json) includes both input hashes, paired comparisons, token costs and the analytic fixed-size expectations.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+.\.venv\Scripts\python.exe replay_sampling.py --output results/group-size/replay.json
+```
 
 ## Synthetic optimizer benchmark
 
