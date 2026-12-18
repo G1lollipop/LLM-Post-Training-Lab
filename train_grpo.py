@@ -120,8 +120,13 @@ def update(model, optimizer, params, examples, adv, pad):
     return dict(grad_norm=norm, tokens=tokens, entropy=entropy/tokens, kl=kl/tokens)
 
 
-def train(root):
+def train(root, *, indices=None):
     rows, sft_sha, digest = source()
+    if indices is not None:
+        if (not indices or len(indices) % BATCH or len(set(indices)) != len(indices)
+                or any(i < 0 or i >= COUNT for i in indices)):
+            raise ValueError("Expected complete batches of distinct training indices")
+        rows = [rows[i] for i in indices]
     _prepare_output(root)
     tok, model = load_policy(trainable=True)
     model.load_adapter(str(SFT), adapter_name="reference", is_trainable=False, local_files_only=True)
@@ -140,7 +145,7 @@ def train(root):
     torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
     steps = []
-    for offset in range(0, COUNT, BATCH):
+    for offset in range(0, len(rows), BATCH):
         t0 = time.perf_counter()
         records, examples = rollout(model, tok, rows[offset:offset+BATCH])
         path = root / f"rollout-{offset:03d}.jsonl"
@@ -160,7 +165,7 @@ def train(root):
         print(stats, flush=True)
     folder = root / "adapter"
     model.save_pretrained(folder, selected_adapters=["default"], save_embedding_layers=False)
-    progress = dict(method="grpo", examples=COUNT, settings=settings, steps=steps,
+    progress = dict(method="grpo", examples=len(rows), settings=settings, steps=steps,
                     elapsed_s=time.perf_counter()-start, peak_allocated=torch.cuda.max_memory_allocated(),
                     peak_reserved=torch.cuda.max_memory_reserved(),
                     adapter_sha256=checksum(folder / "adapter_model.safetensors"))

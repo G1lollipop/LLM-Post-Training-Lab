@@ -19,14 +19,18 @@ def load(path):
     return json.loads(path.read_bytes())
 
 
-def audit_rollouts(root, progress, tok, pair_ids):
+def audit_rollouts(root, progress, tok, pair_ids=None, *, indices=None):
     rows, sft_sha, digest = source()
+    if indices is not None:
+        rows = [rows[i] for i in indices]
+    count = len(rows)
     settings = progress["settings"]
     steps = progress["steps"]
     if (settings != load(root / "settings.json") or settings["sft_sha256"] != sft_sha
             or settings["dataset_sha256"] != digest or settings["group_size"] != GROUP
             or settings["prompts_per_step"] != BATCH or settings["max_new_tokens"] != CAP
-            or len(steps) * BATCH != COUNT or steps != load(root / "metrics.json")["steps"]):
+            or progress["examples"] != count or len(steps) * BATCH != count
+            or steps != load(root / "metrics.json")["steps"]):
         raise ValueError("Training provenance mismatch")
     distribution, outcomes = Counter(), Counter()
     active = set()
@@ -68,10 +72,12 @@ def audit_rollouts(root, progress, tok, pair_ids):
                 or (zero < BATCH and step["grad_norm"] <= 0)):
             raise ValueError("Inconsistent step metrics")
     total = sum(s["tokens"] for s in steps)
+    overlap = {} if pair_ids is None else dict(dpo_pairs=len(pair_ids),
+                                               shared_active_questions=len(active.intersection(pair_ids)))
     return dict(outcomes=dict(outcomes), groups_by_correct_count={str(i):distribution[i] for i in range(GROUP+1)},
-                mean_reward=outcomes["correct"] / (COUNT * GROUP), zero_variance_rate=1-len(active)/COUNT,
-                mixed_groups=len(active), dpo_pairs=len(pair_ids), shared_active_questions=len(active.intersection(pair_ids)),
-                generated_tokens=total, mean_length=total/(COUNT*GROUP),
+                mean_reward=outcomes["correct"] / (count * GROUP), zero_variance_rate=1-len(active)/count,
+                mixed_groups=len(active), **overlap,
+                generated_tokens=total, mean_length=total/(count*GROUP),
                 rollout_seconds=sum(s["rollout_s"] for s in steps),
                 update_seconds=sum(s["update_s"] for s in steps),
                 mean_entropy=sum(s["entropy"]*s["tokens"] for s in steps)/total,

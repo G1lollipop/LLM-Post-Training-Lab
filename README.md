@@ -6,6 +6,8 @@ On [192 additional development questions](#validation-on-192-additional-question
 
 The [group-size experiment](#e4-results) reuses 2,048 frozen-policy completions to measure how much of a fixed rollout budget provides nonzero GRPO advantages. Increasing G from 4 to 16 reduced uniform groups from 51.2% to 20.3%, with the same 102 distinct questions producing mixed rewards.
 
+In [online GRPO training](#e6-results), adding exploration to history-based sampling yielded 41 mixed groups versus 33 with random sampling. The difference on 192 development questions was only one correct answer (85 versus 84).
+
 In [offline sampling replays](#e5-results), ranking by prior rewards increased mixed questions from 31.27 to 39.84 per 256 completions. It skipped all 49 previously unsuccessful questions. Reserving a quarter of the slots for random exploration recovered some of that coverage while retaining 80% of the gain.
 
 ## GSM8K development baseline
@@ -296,6 +298,45 @@ Run after E2 and E4 with their original local artifacts. The [aggregate report](
 ```powershell
 $env:HF_HUB_OFFLINE = '1'
 .\.venv\Scripts\python.exe replay_sampling.py --output results/group-size/replay.json
+```
+
+## E6 · Does sampling improve online GRPO?
+
+E5 measured coverage under a frozen policy. E6 trains three fresh SFT-3000 copies to check whether more mixed groups translate into more correct answers. Each run selects 64 of the same 128 training questions before training, samples four fresh answers per question and performs four online GRPO updates. Each step uses 16 questions. The runs share seed 42, learning rate 0.00001, temperature 0.8, top-p 1, a 256-token generation cap, zero KL penalty and E3's binary reward. The budget fixes the number of completions and optimizer updates. Token counts and elapsed time can differ.
+
+**Selection.** The random arm takes a uniform sample. The history arm prioritizes questions with two successes among four E2 samples, breaking ties randomly. The exploration arm reserves 16 random slots and ranks the remaining candidates for 48 slots. A second shared permutation determines training order after selection. The history and exploration sets overlap on 59 questions. Neither selection nor training uses E4 responses. History is reused from E2, so the costs below exclude its 512 completions.
+
+### Training signals
+
+| Selection | Mixed groups / 64 | Generated tokens | Mixed per 10k tokens | Previously zero, selected / mixed | Training seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Random | 33 | 25,474 | 12.95 | 26 / 8 | 280 |
+| History | 35 | 23,517 | 14.88 | 0 / 0 | 273 |
+| History + 25% exploration | 41 | 23,904 | 17.15 | 5 / 2 | 294 |
+
+Previously zero refers to questions with zero correct responses in E2. Mixed means at least one success and one failure in the new group. The three arms sample different questions, so their mean training rewards cannot establish which policy solves more problems. Each elapsed time includes generation and optimization and excludes model setup and evaluation.
+
+### E6 results
+
+| Model | Primary development IDs 065–256 | Secondary IDs 001–064 | Primary capped |
+| --- | ---: | ---: | ---: |
+| SFT-3000 | 86/192 (44.8%) | 32/64 (50.0%) | 9 |
+| Random | 84/192 (43.8%) | 31/64 (48.4%) | 10 |
+| History | 84/192 (43.8%) | 30/64 (46.9%) | 12 |
+| History + 25% exploration | 85/192 (44.3%) | 28/64 (43.8%) | 7 |
+
+Relative to random selection, exploration produced eight more mixed groups and 32.4% more mixed groups per 10,000 generated tokens. On the primary slice it gained six correct answers and lost five (two-sided exact McNemar p = 1.0). Two gains came from previously invalid final lines. History alone gained eight and lost eight. On the secondary slice, exploration gained two and lost five against random. No arm exceeded SFT-3000 on either slice.
+
+The [aggregate report](e6_results.json) records one seed and four updates per arm. The observed coverage advantage did not translate into a consistent accuracy gain. The two development slices were used in earlier experiments. The official test split remains unused. Selection, rollout randomness and changing policies can all affect the observed training signals.
+
+### Reproduce E6
+
+Use the original E2 sampling artifacts, SFT-3000 adapter, training manifest and prior SFT development predictions. The runner creates a fresh directory, records the selection plan before training, then runs each training and evaluation job in a separate process. The report recomputes the plan and verifies rollout checksums, token-level decoding, rewards, optimizer steps, adapter identities, evaluation settings and paired scores.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+.\.venv\Scripts\python.exe run_e6.py
+.\.venv\Scripts\python.exe report_e6.py --output results/e6/report.json
 ```
 
 ## Synthetic optimizer benchmark
