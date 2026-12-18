@@ -339,6 +339,38 @@ $env:HF_HUB_OFFLINE = '1'
 .\.venv\Scripts\python.exe report_e6.py --output results/e6/report.json
 ```
 
+## E7-E9 | Cold start, extended GRPO and KL
+
+The [morning report](OVERNIGHT.md) links [aggregate results](night_results.json) and [learning curves](night_curves.svg). All measurements use train-derived development data.
+
+| Question | Observation |
+|---|---|
+| E7. Does SFT create a relative reward signal? | The original model produced 29 mixed groups out of 64. SFT-3000 produced 33, even as sampled reward rose from 20.3% to 34.4%. |
+| E8. What changes after 64 updates? | Strict scores at 8, 16, 32 and 64 updates were 88, 85, 83 and 93 out of 192. The final comparison with SFT-3000 (86) had 17 gains and 10 losses, exact McNemar p = .248. |
+| E9. Does KL help at 16 updates? | Positive coefficients scored 87-88 versus 85 for beta zero. A supplemental same-seed zero-penalty repeat also scored 88. These differences do not establish a KL benefit. |
+
+### Reproduce the overnight run
+
+Use the Windows environment above with the pinned local model, train file, E1 adapters, v3 manifest and both SFT-3000 greedy baselines. The supervisor restricts execution to GPU 0 on an RTX 5060 Laptop. Start in a fresh run directory. The same command resumes interrupted work within its original eight-hour window. Check for surviving workers before resuming. The last 30 minutes are reserved for verification. Source or input changes invalidate the frozen plan.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+$env:HF_HUB_DISABLE_PROGRESS_BARS = '1'
+$python = '.\.venv\Scripts\python.exe'
+$run = 'results/overnight/my-reproduction'
+& $python -m unittest -q
+& $python run_night.py $run
+# Supplemental same-seed repeat after a complete queue, within the same deadline.
+& $python repeat_control.py $run
+& $python audit_states.py $run control 64
+foreach ($arm in 'kl01','kl04','kl001') { & $python audit_states.py $run $arm 16 }
+& $python audit_states.py "$run/repeat" control 16
+& $python report_night.py $run "$run/aggregate.json"
+& $python plot_night.py "$run/aggregate.json" "$run/curves.svg"
+```
+
+The audit and plot commands above assume all arms and the repeat completed. To re-audit the recorded run alone, use `results/overnight/20261218T0610Z` and start at the audit commands. The JSON writer requires a new output file. See `results/overnight/latest.json` for the last run directory and its `status.json`, `events.jsonl` and `summary.json` for job evidence. Keep local states and raw generations under ignored `results/`.
+
 ## Synthetic optimizer benchmark
 
 This repository contains a small Windows-friendly benchmark for real optimizer steps with the text-only causal language model loaded through `AutoModelForCausalLM`. The default Hub model is `Qwen/Qwen3.5-0.8B`; a local model directory can be passed with `--model`.
