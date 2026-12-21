@@ -71,7 +71,7 @@ The [experiment log](EXPERIMENTS.md) has the commands for the full SFT, DPO and 
 
 ### What a clean clone can reproduce
 
-Trained adapters, raw predictions and training logs are not published. The repository has the code and the aggregate result files, so some commands cannot be reproduced from a clean clone.
+Two trained adapters are [on Hugging Face](#published-models). The other adapters, raw predictions and training logs are not published. The repository has the code and the aggregate result files, so some commands cannot be reproduced from a clean clone.
 
 | Command | From a clean clone |
 | --- | --- |
@@ -80,11 +80,14 @@ Trained adapters, raw predictions and training logs are not published. The repos
 | DPO, GRPO and sampling experiments (E2-E6) | Only after retraining SFT and running the earlier steps in order. Results may differ |
 | Overnight run (E7-E9) and its audits | No. It requires the original adapters by checksum, and the runner accepts only an RTX 5060 Laptop GPU |
 
-### Published models plan
+### Published models
 
-Two adapters are being prepared for Hugging Face: SFT-3000 and the 64-update GRPO checkpoint. Nothing has been uploaded yet. The [SFT card](model_cards/Qwen3.5-0.8B-GSM8K-SFT-LoRA.md) and [GRPO card](model_cards/Qwen3.5-0.8B-GSM8K-GRPO-LoRA.md) are ready for review. `publish_adapters.py` checks the local adapters and lists the files it would upload. It uploads only with `--upload`.
+Two LoRA adapters are published on Hugging Face. Their cards explain how to load them and how far to trust the scores.
 
-Publishing them will not make the overnight run work from a clean clone. Its input check in `night_worker.py` also needs the other four SFT adapters and local training and evaluation records.
+- [Qwen3.5-0.8B-GSM8K-SFT-LoRA](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-SFT-LoRA): SFT-3000, the simpler default
+- [Qwen3.5-0.8B-GSM8K-GRPO-LoRA](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-GRPO-LoRA): the 64-update GRPO checkpoint, whose gain over SFT-3000 is not statistically significant
+
+They do not make the overnight run work from a clean clone. Its input check in `night_worker.py` also needs the other four SFT adapters and local training and evaluation records.
 
 ## Learn more
 
