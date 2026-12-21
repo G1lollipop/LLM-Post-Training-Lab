@@ -1,0 +1,2 @@
+# Client for e10_modal.py. The local training and evaluation code does not need it.
+modal==1.7.1

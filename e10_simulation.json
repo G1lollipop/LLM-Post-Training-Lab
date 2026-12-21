@@ -1,0 +1,192 @@
+[
+ {
+  "seeds": 3,
+  "questions": 192,
+  "effect": 0.0,
+  "seed_sd": 0.0,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 8000,
+  "pass_rate": 0.011625,
+  "ruled_out_rate": 0.080125,
+  "old_rule_pass_rate": 0.4285
+ },
+ {
+  "seeds": 3,
+  "questions": 192,
+  "effect": 0.0,
+  "seed_sd": 0.0,
+  "flip": 0.14,
+  "disagreement": 0.2,
+  "trials": 8000,
+  "pass_rate": 0.00875,
+  "ruled_out_rate": 0.082625,
+  "old_rule_pass_rate": 0.4085
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.0,
+  "seed_sd": 0.0,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 8000,
+  "pass_rate": 0.016,
+  "ruled_out_rate": 0.794
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.0,
+  "seed_sd": 0.01,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 8000,
+  "pass_rate": 0.021125,
+  "ruled_out_rate": 0.611875
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.0,
+  "seed_sd": 0.02,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 8000,
+  "pass_rate": 0.0255,
+  "ruled_out_rate": 0.329
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.0,
+  "seed_sd": 0.01,
+  "flip": 0.2,
+  "disagreement": 0.14,
+  "trials": 8000,
+  "pass_rate": 0.019875,
+  "ruled_out_rate": 0.482125
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.01,
+  "seed_sd": 0.01,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.2015,
+  "ruled_out_rate": 0.198
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.01,
+  "seed_sd": 0.02,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.125,
+  "ruled_out_rate": 0.1315
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.02,
+  "seed_sd": 0.01,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.624,
+  "ruled_out_rate": 0.0195
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.02,
+  "seed_sd": 0.02,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.3425,
+  "ruled_out_rate": 0.0265
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.03,
+  "seed_sd": 0.01,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.9425,
+  "ruled_out_rate": 0.0005
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.03,
+  "seed_sd": 0.02,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.629,
+  "ruled_out_rate": 0.002
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.0365,
+  "seed_sd": 0.01,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.99,
+  "ruled_out_rate": 0.0
+ },
+ {
+  "seeds": 5,
+  "questions": 2048,
+  "effect": 0.0365,
+  "seed_sd": 0.02,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.7935,
+  "ruled_out_rate": 0.001
+ },
+ {
+  "seeds": 3,
+  "questions": 2048,
+  "effect": 0.02,
+  "seed_sd": 0.01,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.466,
+  "ruled_out_rate": 0.0245,
+  "old_rule_pass_rate": 0.975
+ },
+ {
+  "seeds": 8,
+  "questions": 2048,
+  "effect": 0.02,
+  "seed_sd": 0.01,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.7355,
+  "ruled_out_rate": 0.0225
+ },
+ {
+  "seeds": 5,
+  "questions": 1024,
+  "effect": 0.02,
+  "seed_sd": 0.01,
+  "flip": 0.14,
+  "disagreement": 0.12,
+  "trials": 2000,
+  "pass_rate": 0.427,
+  "ruled_out_rate": 0.0205
+ }
+]

@@ -84,5 +84,6 @@ Trained adapters, raw predictions and training logs are not published. The repos
 
 - [Experiment log](EXPERIMENTS.md): methods, results and commands for each experiment, plus GPU memory and speed measurements
 - [E7-E9 report](OVERNIGHT.md): reward signal before GRPO, the 64-update run, and the KL comparison
+- [E10 plan](E10_PLAN.md): the fixed replication plan, its error rates, cost and Modal commands. No E10 run has started
 - [Roadmap](ROADMAP.md): evidence review, compute options and the next experiments
 - Result files: [SFT](sft_results.json), [validation](validation_results.json), [DPO](dpo_results.json), [GRPO](grpo_results.json), [group size](group_size_results.json), [sampling](sampling_results.json), [online sampling](e6_results.json), [E7-E9](night_results.json)
