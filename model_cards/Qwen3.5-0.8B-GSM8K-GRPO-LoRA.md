@@ -23,7 +23,7 @@ A rank-8 LoRA adapter for [Qwen/Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.
 
 > **The gain over SFT alone is not established.** The SFT-3000 adapter it started from solved 86 of the same questions. The difference comes from one training run and is not statistically significant (17 gains, 10 losses, exact McNemar p = .248). This adapter also generated 16.7% more tokens. The SFT adapter is the simpler default.
 
-It is a small research artifact from [LLM-Post-Training-Lab](https://github.com/G1lollipop/LLM-Post-Training-Lab), a project that compares SFT, DPO and GRPO on one 8 GB laptop GPU. The project calls it E8 step 64. Its SFT-3000 starting adapter has the separate repository name `G1lollipop/Qwen3.5-0.8B-GSM8K-SFT-LoRA`.
+It is a small research artifact from [LLM-Post-Training-Lab](https://github.com/G1lollipop/LLM-Post-Training-Lab), a project that compares SFT, DPO and GRPO on one 8 GB laptop GPU. The project calls it E8 step 64. It started from the SFT-3000 adapter, published as [G1lollipop/Qwen3.5-0.8B-GSM8K-SFT-LoRA](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-SFT-LoRA).
 
 ## Load and run
 
