@@ -52,6 +52,12 @@ E0–E9 all ran on the local 8 GB RTX 5060 Laptop GPU. Third-party compute from 
 
 **Proposed decision rule** — Advance the accuracy hypothesis if at least two new runs beat the SFT-3000 score and the three-run mean exceeds it. That score is 86 on the local GPU. On another platform, use the score measured there. This is a screening rule with three seeds. If it fails, keep SFT as default and publish the instability. If it passes but mean caps exceed SFT-3000's (9 on the local GPU) or pooled token efficiency falls below SFT, prioritize E11. If it passes without either regression, proceed to the tool-use pilot. Defer any claim of generalization until a separate frozen evaluation.
 
+## Planned model release
+
+Publish SFT-3000 and E8 step 64 as LoRA adapters on Hugging Face after the owner reviews the [model cards](model_cards). This does not depend on E10. If E10 changes the conclusion about GRPO, update its card.
+
+The two adapters alone cannot pass `inputs()` in `night_worker.py`. It checks the weights, config and `progress.json` of all five SFT checkpoints, plus `results/sft/training.json` and `results/gsm8k-v3/manifest.json`. The published configs also name the Hugging Face base model instead of a local folder, so their hashes differ from the ones in the recorded plan.
+
 ## E11 · Explain the cost before shaping rewards
 
 - First reuse predictions. Break down changed outcomes by length and EOS. Inspect training-only examples for repeated calculations, missing final lines and arithmetic errors. Keep development examples out of training and reward construction.
