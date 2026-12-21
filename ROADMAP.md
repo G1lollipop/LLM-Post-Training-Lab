@@ -45,6 +45,8 @@ E0–E9 all ran on the local 8 GB RTX 5060 Laptop GPU. Third-party compute from 
 
 ## E10 · Replicate first
 
+> The [fixed E10 plan](E10_PLAN.md) replaces this proposal. It uses five new seeds, a fresh 2,048-question primary set and a stricter decision rule, because the rule below passes about 40% of the time with no true effect. The text below is kept as the original proposal.
+
 1. **Freeze the comparison.** Use the same SFT-3000 policy and frozen reference, ordered E8 training IDs, prompt v3, β = 0, G = 4, 16 prompts per update, 256 sampled tokens maximum, temperature .8, top-p 1 and learning rate 1e-5. Keep the E8 process boundaries at 8, 16, 32 and 64. Score only step 64 with the existing greedy settings on both slices.
 2. **Separate random sources.** The current worker uses one seed for selection and generation. Keep selection at 42. Add independent training seeds 43, 44 and 45 with separate manifests and output directories. Verify ordered hashes against E8, test resume and seed mismatch rejection, and check that seed 42 reproduces the original configuration. Keep the historical runner and artifacts available for audit.
 3. **Choose compute and budget.** Follow the [compute rules](#compute) and pick one platform for the whole comparison. Three runs require 3,072 prompt presentations and 12,288 completions. E8 took 5,244 in-step seconds on the local GPU, implying about 4.4 hours of training alone for three runs there. Other hardware needs its own timing. Measure wall time including evaluation and restarts on run one before scheduling the remainder. Preserve partial runs and document failures.
