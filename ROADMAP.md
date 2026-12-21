@@ -17,11 +17,11 @@ All scores below use the same 192 development questions, IDs 065–256. The firs
 | E8 · Does more training help? | Steps 8, 16, 32 and 64 scored 88, 85, 83 and 93. Step 64 gained 17 and lost 10 versus SFT, +3.65 percentage points, exact paired p = .248. | Replicate the fixed endpoint. Choosing the best checkpoint again would bias the estimate. |
 | E9 · Can we choose a KL coefficient? | At 16 steps, β = .001, .01 and .04 scored 87, 88 and 88. Two β = 0 runs with seed 42 scored 85 and 88. Rollouts diverged at step 2, before the first restart. | A three-question difference also occurred without changing β. One repeat cannot quantify the noise or identify its cause. |
 
-Sources include the [early experiments](README.md), [overnight protocol](OVERNIGHT.md) and [aggregate results](night_results.json). Recovery of optimizer and RNG state is useful engineering evidence. It does not guarantee identical GPU trajectories.
+Sources include the [experiment log](EXPERIMENTS.md), [overnight protocol](OVERNIGHT.md) and [aggregate results](night_results.json). Recovery of optimizer and RNG state is useful engineering evidence. It does not guarantee identical GPU trajectories.
 
 ## What changed at step 64?
 
-The rows below follow SFT-3000 predictions into E8. Match the six batch files in each of `results/validation/3000` and `results/overnight/20261218T0610Z/control/eval192-64-1` by question SHA-256. Classify strict correctness first, then a parsed wrong answer, then missing predictions by cap status.
+The rows below follow SFT-3000 predictions into E8. They come from raw predictions that stay local and are not published. To rebuild them, match the six batch files in each of `results/validation/3000` and `results/overnight/20261218T0610Z/control/eval192-64-1` by question SHA-256. Classify strict correctness first, then a parsed wrong answer, then missing predictions by cap status.
 
 | SFT outcome | E8 correct | E8 valid wrong | E8 capped invalid | E8 other invalid | Total |
 |---|---:|---:|---:|---:|---:|
@@ -34,14 +34,23 @@ All 17 gains came from valid wrong answers. Only one of ten losses hit the cap. 
 
 Summing `actual_new_tokens` gives 20,199 → 23,572 (+16.7%) at the same 384-token cap. That is 4.26 → 3.95 correct answers per 1,000 generated tokens across the slice. The higher score came with lower token efficiency. Measure both before changing rewards.
 
+## Compute
+
+E0–E9 all ran on the local 8 GB RTX 5060 Laptop GPU. Third-party compute from Google and Modal is now also available. No recorded result has used it, and where E10 runs is still open. These rules apply to every option:
+
+- **Approval first.** Every paid run needs the owner's approval before it starts. Estimate its cost from a measured short run.
+- **No credentials in the repository.** Keep keys and tokens out of code, configuration, logs and result files.
+- **Same stack within a comparison.** Run every arm being compared on the same hardware and software stack. Existing results came from the local GPU. If E10 moves elsewhere, evaluate SFT-3000 again there and run all the new seeds there. Do not pair new cloud scores with the recorded local 86.
+- **Port before launch.** `run_night.py` accepts only an RTX 5060 Laptop GPU and locks files with Windows-only `msvcrt`. A run elsewhere needs a separate runner. Leave the hashed E7–E9 source files unchanged so the recorded run can still be audited.
+
 ## E10 · Replicate first
 
 1. **Freeze the comparison.** Use the same SFT-3000 policy and frozen reference, ordered E8 training IDs, prompt v3, β = 0, G = 4, 16 prompts per update, 256 sampled tokens maximum, temperature .8, top-p 1 and learning rate 1e-5. Keep the E8 process boundaries at 8, 16, 32 and 64. Score only step 64 with the existing greedy settings on both slices.
 2. **Separate random sources.** The current worker uses one seed for selection and generation. Keep selection at 42. Add independent training seeds 43, 44 and 45 with separate manifests and output directories. Verify ordered hashes against E8, test resume and seed mismatch rejection, and check that seed 42 reproduces the original configuration. Keep the historical runner and artifacts available for audit.
-3. **Budget locally.** Three runs require 3,072 prompt presentations and 12,288 completions. E8 took 5,244 in-step seconds, implying about 4.4 hours of training alone for three runs. Measure wall time including evaluation and restarts on run one before scheduling the remainder. Preserve partial runs and document failures. Paid compute requires separate approval.
+3. **Choose compute and budget.** Follow the [compute rules](#compute) and pick one platform for the whole comparison. Three runs require 3,072 prompt presentations and 12,288 completions. E8 took 5,244 in-step seconds on the local GPU, implying about 4.4 hours of training alone for three runs there. Other hardware needs its own timing. Measure wall time including evaluation and restarts on run one before scheduling the remainder. Preserve partial runs and document failures.
 4. **Report every run.** Primary outcome is the mean paired change in strict accuracy on 192 questions across the three new runs. Show each seed, range, sample standard deviation, gains, losses, valid lines, caps, tokens, correct per 1,000 tokens and peak memory. Report the 64 separately. For question uncertainty resample question IDs jointly across runs, keeping all predictions for each ID together. Report seed variation separately. Keep the original seed 42 exploratory.
 
-**Proposed decision rule** — Advance the accuracy hypothesis if at least two new runs beat 86 and the three-run mean exceeds 86. This is a screening rule with three seeds. If it fails, keep SFT as default and publish the instability. If it passes but mean caps exceed 9 or pooled token efficiency falls below SFT, prioritize E11. If it passes without either regression, proceed to the tool-use pilot. Defer any claim of generalization until a separate frozen evaluation.
+**Proposed decision rule** — Advance the accuracy hypothesis if at least two new runs beat the SFT-3000 score and the three-run mean exceeds it. That score is 86 on the local GPU. On another platform, use the score measured there. This is a screening rule with three seeds. If it fails, keep SFT as default and publish the instability. If it passes but mean caps exceed SFT-3000's (9 on the local GPU) or pooled token efficiency falls below SFT, prioritize E11. If it passes without either regression, proceed to the tool-use pilot. Defer any claim of generalization until a separate frozen evaluation.
 
 ## E11 · Explain the cost before shaping rewards
 
