@@ -80,6 +80,12 @@ Trained adapters, raw predictions and training logs are not published. The repos
 | DPO, GRPO and sampling experiments (E2-E6) | Only after retraining SFT and running the earlier steps in order. Results may differ |
 | Overnight run (E7-E9) and its audits | No. It requires the original adapters by checksum, and the runner accepts only an RTX 5060 Laptop GPU |
 
+### Published models plan
+
+Two adapters are being prepared for Hugging Face: SFT-3000 and the 64-update GRPO checkpoint. Nothing has been uploaded yet. The [SFT card](model_cards/Qwen3.5-0.8B-GSM8K-SFT-LoRA.md) and [GRPO card](model_cards/Qwen3.5-0.8B-GSM8K-GRPO-LoRA.md) are ready for review. `publish_adapters.py` checks the local adapters and lists the files it would upload. It uploads only with `--upload`.
+
+Publishing them will not make the overnight run work from a clean clone. Its input check in `night_worker.py` also needs the other four SFT adapters and local training and evaluation records.
+
 ## Learn more
 
 - [Experiment log](EXPERIMENTS.md): methods, results and commands for each experiment, plus GPU memory and speed measurements
