@@ -1,5 +1,9 @@
 # LLM Post-Training Lab
 
+**[Research review and next experiments](ROADMAP.md)** · [E7–E9 report](OVERNIGHT.md) · [Run metrics](night_results.json)
+
+After 64 GRPO updates, one run reached 93/192 versus 86/192 for SFT-3000. It also generated 16.7% more tokens on those questions. The next experiment checks whether the gain repeats under the same budget.
+
 This lab studies how SFT, DPO, and GRPO affect mathematical reasoning on a small language model. The first two experiments establish local GPU feasibility and a baseline for Qwen3.5-0.8B before any task-specific updates.
 
 On [192 additional development questions](#validation-on-192-additional-questions), both SFT checkpoints scored 86/192 (44.8%) versus 66/192 (34.4%) for the original model. The early lead for SFT-3000 on the first 64 questions did not repeat. DPO and GRPO then used the same 128 candidate questions and the same SFT-3000 starting weights.
