@@ -1,5 +1,7 @@
 # LLM Post-Training Lab | Overnight handoff
 
+> Archived instructions. E7–E9 finished in run `20261218T0610Z`. See the [results](OVERNIGHT.md) and [current plan](ROADMAP.md). This document describes the original launch only.
+
 Prepared 2026-12-18 after commit `4c1695a` on `main`. E1–E6 are complete. **E7–E9 are proposed work. No overnight job was launched by this handoff.** The kickoff prompt in the new session authorizes execution. Read current Git status and any later run logs before starting or resuming.
 
 ## Goal and operating boundaries
