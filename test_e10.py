@@ -144,8 +144,9 @@ class JobTests(unittest.TestCase):
         self.assertEqual(e10_modal.select("full", ""), ["sft"] + [f"seed-{s}" for s in range(43, 48)])
         with redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(ValueError, "Not started"):
-                e10_modal.approve(e10_modal.select("full", ""), 40.0)
-            e10_modal.approve(["smoke"], 2.0)
+                e10_modal.approve(e10_modal.select("full", ""), 13.71)
+            e10_modal.approve(e10_modal.select("full", ""), 13.72)
+            e10_modal.approve(["smoke"], 1.32)
         for bad in ("seed-42", "sft,sft"):
             with self.assertRaises(ValueError):
                 e10_modal.select("full", bad)
@@ -157,7 +158,7 @@ class JobTests(unittest.TestCase):
             job.spawn.assert_called_once_with("r", "smoke", "abc")
         limits = e10_modal.LIMITS
         self.assertEqual(limits["parallel_jobs"], 2)
-        self.assertLess(e10_job.worst_case(e10_job.job_names("full")), 41)
+        self.assertAlmostEqual(e10_job.worst_case(e10_job.job_names("full")), 13.72, places=2)
         pins = {line.strip() for line in Path("e10_requirements.txt").read_text().splitlines()}
         for name, version in read("night_results.json")["versions"].items():
             self.assertIn(f"{name}=={version}", pins)

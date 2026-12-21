@@ -103,28 +103,31 @@ Training still restarts in a new process at steps 8, 16 and 32. Even seed 42 wou
 
 ## Cost and time
 
-**Measured locally:** 5,244 s for 64 updates, 58.7 s to sample one batch of 64 sequences for 256 tokens, and 505 s plus 193 s to score the 192 and 64 questions.
+Measured on 21 December 2026 by the smoke run, which used one Modal A10 for two updates and eight scoring batches:
 
-**Assumed:** cloud GPUs run at the local speed, a batch of 64 answers always runs to 384 tokens, and each process start takes 25 s. That gives 2.5 h per seed, 1.0 h for SFT-3000, 13.3 GPU hours in total and 17 minutes for the smoke run. With two jobs at once, the full run takes about 7.5 hours.
+| Measurement | Local RTX 5060 | Modal A10 |
+|---|---:|---:|
+| One training update | 82 s | 29.6 s |
+| Sampling part of an update (64 sequences) | 58.7 s | 17.3 s |
+| Scoring 32 questions, 384-token cap | about 85 s | 20.2-21.2 s |
+| Scoring 64 questions, 384-token cap | not measured | 23.2-23.5 s |
+| Peak allocated memory, training / scoring | 5.2 / 3.3 GB | 4.6 / 5.0 GB |
 
-Prices are from [modal.com/pricing](https://modal.com/pricing) on 21 December 2026 and include 2 CPU cores and 8 GiB of memory.
+The image build took 41 s, the job started its first process about 11 s after launch, and each training process added about 15 s. The smoke job ran for 288 s and cost $0.09. The CPU download step cost less than $0.01.
 
-| GPU | Per hour | Smoke run | Full run | Full run at half the local speed |
-|---|---:|---:|---:|---:|
-| L4 | $0.90 | $0.25 | $12 | $24 |
-| **A10** | **$1.15** | **$0.32** | **$15** | **$31** |
-| L40S | $2.15 | $0.60 | $29 | $57 |
-| A100, 40 GB | $2.35 | $0.65 | $31 | $63 |
+**Estimate for the full run on an A10:** 0.80 h per seed and 0.26 h for SFT-3000, 4.3 GPU hours in total. That is about 2.5 hours with two jobs at once and **about $5**. If everything ran 50% slower it would cost $7.40. The rate is $1.15 per hour with 2 CPU cores and 8 GiB of memory, from [modal.com/pricing](https://modal.com/pricing).
 
-I chose the A10. It has native BF16 and 24 GB of memory, against a local training peak of 5.2 GB. Generation at these batch sizes is probably limited by per-token overhead, so a larger GPU may not be much faster. None of these cloud speeds has been measured.
+The A10 stays. An L4 is 22% cheaper per hour, so it could save about $1 at most, and its speed has not been measured.
 
 ### Spending limits
 
 - At most two GPU jobs run at once, and each container handles one job.
-- Time caps are 5 h per seed, 2 h for SFT-3000 and 45 min for the smoke run. A ledger beside the results counts time across restarts and allows four attempts.
-- If every limit is reached, compute costs $40.50 for the full run and $1.85 for the smoke run. Nothing starts unless `--approve-usd` covers that ceiling. A new `--run-id` starts a new ledger, so it needs a new approval.
+- Time caps are 6,000 s (1 h 40 min) per seed, 2,400 s (40 min) for SFT-3000 and 2,700 s (45 min) for a smoke run. A ledger beside the results counts time across restarts and allows three attempts. Each attempt has 300 s to start.
+- If every limit is reached, compute costs $13.72 for the full run and $1.31 for a smoke run. Nothing starts unless `--approve-usd` covers that ceiling. A new `--run-id` starts a new ledger, so it needs a new approval.
 - Image builds and the CPU download step are not in the ceiling. They should cost well under a dollar.
 - These limits are in our code. Set a [workspace budget](https://modal.com/docs/guide/budgets) in the Modal dashboard as an independent stop.
+
+**Limits lowered after the smoke run.** The first version of this plan allowed 5 h per seed, 2 h for SFT-3000, four attempts and 600 s to start, a $40.50 ceiling. I lowered these limits on 21 December 2026, after the smoke run and before any full-run job. Only the limits changed. The seeds, evaluation sets, decision rule, recipe, GPU type and number of parallel jobs are the same. The smoke run used the earlier plan file, so its recorded plan hash differs.
 
 ## Run it
 
@@ -133,6 +136,8 @@ Each run needs the owner's approval first. Modal requires a payment method for G
 **Uploaded to your private Modal workspace:** three files from `results/sft/3000/` (`adapter_model.safetensors`, `adapter_config.json` and `progress.json`, 22 MB), 13 Python files from the repository, `e10_plan.json`, `e10_ids.json` and `e10_requirements.txt`. The ID file holds question hashes, not text. Modal downloads the public model and train file itself. No predictions, logs or other adapters are uploaded.
 
 ### Smoke run
+
+Finished on 21 December 2026 as `smoke-1`. The commands are kept for reference. Any new smoke run needs a new approval.
 
 It trains two updates with seed 9001 across a process restart, then scores the 64 old development questions and 128 old training candidates. It never touches the primary set.
 
@@ -150,21 +155,23 @@ foreach ($file in 'adapter_model.safetensors', 'adapter_config.json', 'progress.
 uvx --python 3.12 modal@1.7.1 run e10_modal.py::prepare
 
 # 4. Start the smoke run.
-uvx --python 3.12 modal@1.7.1 run --detach e10_modal.py::main --stage smoke --run-id smoke-1 --approve-usd 1.86
+uvx --python 3.12 modal@1.7.1 run --detach e10_modal.py::main --stage smoke --run-id smoke-1 --approve-usd 1.32
 
 # 5. Fetch the results.
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-e10-runs smoke-1 results/e10-smoke
 ```
 
-Before approving the full run, compare `seconds` in `train/metrics.json` and `eval/timing/batch-*.json` with the local figures above. If the projected time exceeds 80% of a cap, stop and revise the plan before any full job starts.
+The smoke timings project to 48% of the time cap for each seed and 39% for SFT-3000.
 
 ### Full run
 
 ```powershell
-uvx --python 3.12 modal@1.7.1 run --detach e10_modal.py::main --stage full --run-id e10-1 --approve-usd 40.51
+uvx --python 3.12 modal@1.7.1 run --detach e10_modal.py::main --stage full --run-id e10-1 --approve-usd 13.72
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-e10-runs e10-1 results/e10-1
 .\.venv\Scripts\python.exe e10_report.py results/e10-1 --output e10_results.json
 ```
+
+The first command returns once the jobs are submitted. They keep running on Modal, and each one records its state in `ledger.json` on the `llm-lab-e10-runs` volume. Fetch the results after all six are done.
 
 Repeat the first command with the same `--run-id` to resume. Finished parts are skipped. Do not edit the plan or the code between jobs.
 

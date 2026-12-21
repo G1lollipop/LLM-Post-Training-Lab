@@ -48,9 +48,9 @@
   "limits": {
     "gpu": "A10",
     "parallel_jobs": 2,
-    "attempts_per_job": 4,
-    "seconds": {"seed": 18000, "sft": 7200, "smoke": 2700},
-    "startup_seconds": 600,
+    "attempts_per_job": 3,
+    "seconds": {"seed": 6000, "sft": 2400, "smoke": 2700},
+    "startup_seconds": 300,
     "cpu": [2.0, 4.0],
     "memory_mib": [8192, 16384]
   },
