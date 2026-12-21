@@ -81,21 +81,24 @@ def git_revision():
     return git("rev-parse", "HEAD") + ("-dirty" if git("status", "--porcelain", "--untracked-files=no") else "")
 
 
+def launch(run_id, names, revision):
+    """Wait for a single job. Submit several as one call, so that all of them survive a disconnect."""
+    if len(names) == 1:
+        print(job.spawn(run_id, names[0], revision).get())
+        return
+    # A detached app keeps only the last triggered call alive. Separate spawns would lose the others.
+    job.spawn_map([run_id] * len(names), names, [revision] * len(names))
+    print("Submitted. This needs `modal run --detach`: without it, the jobs stop when this command exits.\n"
+          "Each job records its state in ledger.json on the llm-lab-e10-runs volume. "
+          "Repeat the command with the same --run-id to resume unfinished jobs.")
+
+
 @app.local_entrypoint()
 def main(run_id: str, stage: str = "smoke", jobs: str = "", approve_usd: float = 0.0):
     check(run_id and all(c.isalnum() or c in "-_" for c in run_id), "Use letters, digits, - and _ in --run-id")
     names = select(stage, jobs)
     approve(names, approve_usd)
-    calls = {name: job.spawn(run_id, name, git_revision()) for name in names}
-    failed = []
-    for name, call in calls.items():
-        try:
-            print(call.get())
-        except Exception as error:
-            failed.append(name)
-            print(f"{name} failed: {error}")
-    if failed:
-        raise SystemExit(f"Failed: {', '.join(failed)}. Repeat the command with the same --run-id to resume")
+    launch(run_id, names, git_revision())
 
 
 if __name__ == "__main__":

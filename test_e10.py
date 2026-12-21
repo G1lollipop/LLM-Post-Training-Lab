@@ -149,6 +149,12 @@ class JobTests(unittest.TestCase):
         for bad in ("seed-42", "sft,sft"):
             with self.assertRaises(ValueError):
                 e10_modal.select("full", bad)
+        with patch.object(e10_modal, "job") as job, redirect_stdout(io.StringIO()):
+            e10_modal.launch("r", ["sft", "seed-43"], "abc")  # One call, so a disconnect loses no job.
+            job.spawn_map.assert_called_once_with(["r", "r"], ["sft", "seed-43"], ["abc", "abc"])
+            job.spawn.assert_not_called()
+            e10_modal.launch("r", ["smoke"], "abc")
+            job.spawn.assert_called_once_with("r", "smoke", "abc")
         limits = e10_modal.LIMITS
         self.assertEqual(limits["parallel_jobs"], 2)
         self.assertLess(e10_job.worst_case(e10_job.job_names("full")), 41)
