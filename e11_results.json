@@ -1,0 +1,1251 @@
+{
+  "note": "Exploratory. These questions were already used once in E10. Intervals are not adjusted for multiple looks.",
+  "token_count_mismatches": 6,
+  "detectors": {
+    "loop": {
+      "strata": {
+        "loop": {
+          "answers": 306,
+          "checked": 20,
+          "flagged": true,
+          "hand_loops": 20
+        },
+        "repeat": {
+          "answers": 355,
+          "checked": 20,
+          "flagged": false,
+          "hand_loops": 2
+        },
+        "long": {
+          "answers": 381,
+          "checked": 20,
+          "flagged": false,
+          "hand_loops": 3
+        },
+        "other": {
+          "answers": 11246,
+          "checked": 40,
+          "flagged": false,
+          "hand_loops": 0
+        }
+      },
+      "estimated_missed": 92.65,
+      "estimated_recall": 0.767590618336887,
+      "missed_but_capped": 5,
+      "missed_in_sample": 5
+    },
+    "final_line": {
+      "checked": 100,
+      "disagreements": 0
+    },
+    "steps": {
+      "checked": 74,
+      "disagreements": 1
+    },
+    "calculations": {
+      "checked": 74,
+      "disagreements": 6,
+      "hand_total": 323,
+      "detector_total": 348
+    },
+    "repeated": {
+      "checked": 74,
+      "flagged": 18,
+      "false_flags": 4,
+      "missed": 0,
+      "flagged_same_quantity": 5
+    }
+  },
+  "relative_length": {
+    "value": 1.1121825960097784,
+    "low": 1.0673035322186573,
+    "high": 1.1570616598008994
+  },
+  "quantiles": {
+    "5": {
+      "sft": 40.0,
+      "grpo": 46.0,
+      "gap": {
+        "value": 6.0,
+        "low": 4.0,
+        "high": 8.0
+      },
+      "paired_change": {
+        "value": -35.0,
+        "low": -40.00125,
+        "high": -30.0
+      }
+    },
+    "10": {
+      "sft": 47.0,
+      "grpo": 53.0,
+      "gap": {
+        "value": 6.0,
+        "low": 5.0,
+        "high": 8.299999999999983
+      },
+      "paired_change": {
+        "value": -15.0,
+        "low": -18.0,
+        "high": -12.0
+      }
+    },
+    "25": {
+      "sft": 61.0,
+      "grpo": 69.0,
+      "gap": {
+        "value": 8.0,
+        "low": 6.0,
+        "high": 10.0
+      },
+      "paired_change": {
+        "value": 0.0,
+        "low": -1.0,
+        "high": 0.0
+      }
+    },
+    "50": {
+      "sft": 83.0,
+      "grpo": 93.0,
+      "gap": {
+        "value": 10.0,
+        "low": 8.0,
+        "high": 13.0
+      },
+      "paired_change": {
+        "value": 3.0,
+        "low": 1.0,
+        "high": 4.0
+      }
+    },
+    "75": {
+      "sft": 113.0,
+      "grpo": 126.0,
+      "gap": {
+        "value": 13.0,
+        "low": 9.0,
+        "high": 17.0
+      },
+      "paired_change": {
+        "value": 21.0,
+        "low": 19.0,
+        "high": 24.0
+      }
+    },
+    "90": {
+      "sft": 152.0,
+      "grpo": 175.0,
+      "gap": {
+        "value": 23.0,
+        "low": 15.0,
+        "high": 33.0
+      },
+      "paired_change": {
+        "value": 51.0,
+        "low": 44.0,
+        "high": 58.0
+      }
+    },
+    "95": {
+      "sft": 202.0,
+      "grpo": 235.0,
+      "gap": {
+        "value": 33.0,
+        "low": 3.089999999999697,
+        "high": 65.40749999999943
+      },
+      "paired_change": {
+        "value": 84.0,
+        "low": 73.0,
+        "high": 100.0
+      }
+    },
+    "99": {
+      "sft": 384.0,
+      "grpo": 384.0,
+      "gap": {
+        "value": 0.0,
+        "low": 0.0,
+        "high": 0.0
+      },
+      "paired_change": {
+        "value": 276.0,
+        "low": 244.0,
+        "high": 297.0
+      }
+    }
+  },
+  "change": {
+    "all": {
+      "pairs": 10240,
+      "share_of_pairs": 1.0,
+      "contribution": {
+        "value": 11.11396484375,
+        "low": 6.726829895382589,
+        "high": 15.501099792117408
+      },
+      "tokens_change": {
+        "value": 11.11396484375,
+        "low": 6.726829895382589,
+        "high": 15.501099792117408
+      },
+      "steps_change": {
+        "value": 0.37822265625,
+        "low": 0.1865166535127961,
+        "high": 0.5699286589872041
+      },
+      "distinct_change": {
+        "value": 0.2984375,
+        "low": 0.19834441630368277,
+        "high": 0.3985305836963172
+      },
+      "median_change": 3.0,
+      "sft_tokens": 99.0703125
+    },
+    "neither_runaway": {
+      "pairs": 9660,
+      "share_of_pairs": 0.943359375,
+      "contribution": {
+        "value": 10.55517578125,
+        "low": 8.31091409750372,
+        "high": 12.79943746499628
+      },
+      "tokens_change": {
+        "value": 11.188923395445135,
+        "low": 8.757455813787328,
+        "high": 13.620390977102943
+      },
+      "steps_change": {
+        "value": 0.35196687370600416,
+        "low": 0.2643096157538747,
+        "high": 0.4396241316581336
+      },
+      "distinct_change": {
+        "value": 0.282815734989648,
+        "low": 0.21245807661240962,
+        "high": 0.35317339336688647
+      },
+      "median_change": 3.0,
+      "sft_tokens": 88.34668737060042
+    },
+    "started_running_away": {
+      "pairs": 235,
+      "share_of_pairs": 0.02294921875,
+      "contribution": {
+        "value": 5.994921875,
+        "low": 3.600693059410326,
+        "high": 8.389150690589673
+      },
+      "tokens_change": {
+        "value": 261.2255319148936,
+        "low": 248.0560902347092,
+        "high": 274.39497359507806
+      },
+      "steps_change": {
+        "value": 9.11063829787234,
+        "low": 7.679702283163071,
+        "high": 10.54157431258161
+      },
+      "distinct_change": {
+        "value": 2.4382978723404256,
+        "low": 1.2319114294706508,
+        "high": 3.6446843152102
+      },
+      "median_change": 271.0,
+      "sft_tokens": 121.57872340425531
+    },
+    "stopped_running_away": {
+      "pairs": 224,
+      "share_of_pairs": 0.021875,
+      "contribution": {
+        "value": -5.4361328125,
+        "low": -6.977769784486827,
+        "high": -3.894495840513172
+      },
+      "tokens_change": {
+        "value": -248.50892857142858,
+        "low": -266.92956637595177,
+        "high": -230.08829076690535
+      },
+      "steps_change": {
+        "value": -8.142857142857142,
+        "low": -9.73004702746046,
+        "high": -6.555667258253827
+      },
+      "distinct_change": {
+        "value": -1.5892857142857142,
+        "low": -2.93643842861458,
+        "high": -0.24213299995684823
+      },
+      "median_change": -257.0,
+      "sft_tokens": 384.0
+    },
+    "both_runaway": {
+      "pairs": 121,
+      "share_of_pairs": 0.01181640625,
+      "contribution": {
+        "value": 0.0,
+        "low": 0.0,
+        "high": 0.0
+      },
+      "tokens_change": {
+        "value": 0.0,
+        "low": 0.0,
+        "high": 0.0
+      },
+      "steps_change": {
+        "value": 1.2892561983471074,
+        "low": -0.7047804674763818,
+        "high": 3.2832928641705967
+      },
+      "distinct_change": {
+        "value": 0.8842975206611571,
+        "low": -0.33488955667783216,
+        "high": 2.103484598000146
+      },
+      "median_change": 0.0,
+      "sft_tokens": 384.0
+    },
+    "net_runaway_contribution": {
+      "value": 0.5587890625,
+      "low": -2.574885482895506,
+      "high": 3.692463607895501
+    }
+  },
+  "direction": {
+    "all": {
+      "longer": 0.56015625,
+      "equal": 0.20205078125,
+      "shorter": 0.23779296875
+    },
+    "neither_runaway": {
+      "longer": 0.5694616977225673,
+      "equal": 0.20165631469979295,
+      "shorter": 0.22888198757763975
+    }
+  },
+  "content": {
+    "parts": {
+      "total": {
+        "value": 11.188923395445135,
+        "low": 8.757455813787328,
+        "high": 13.620390977102943
+      },
+      "more_steps": {
+        "value": 8.867640648760602,
+        "low": 6.530615961367835,
+        "high": 11.204665336153372
+      },
+      "longer_steps": {
+        "value": 2.341365562419522,
+        "low": -0.3748647743974223,
+        "high": 5.057595899236467
+      },
+      "final_line": {
+        "value": -0.020082815734989684,
+        "low": -0.05256911941946006,
+        "high": 0.012403487949480693
+      },
+      "of_which_repeated_steps": {
+        "value": 0.11697722567287784,
+        "low": -0.06177497160251859,
+        "high": 0.29572942294827426
+      }
+    },
+    "per_answer": {
+      "steps": {
+        "sft": 3.291614906832298,
+        "grpo": 3.643581780538302,
+        "change": {
+          "value": 0.35196687370600416,
+          "low": 0.2643096157538747,
+          "high": 0.4396241316581336
+        }
+      },
+      "calculation_steps": {
+        "sft": 3.091511387163561,
+        "grpo": 3.359109730848861,
+        "change": {
+          "value": 0.2675983436853002,
+          "low": 0.18974360173737714,
+          "high": 0.3454530856332233
+        }
+      },
+      "calculations": {
+        "sft": 3.131055900621118,
+        "grpo": 3.4168737060041408,
+        "change": {
+          "value": 0.28581780538302276,
+          "low": 0.21658588809784818,
+          "high": 0.35504972266819734
+        }
+      },
+      "distinct": {
+        "sft": 3.103105590062112,
+        "grpo": 3.38592132505176,
+        "change": {
+          "value": 0.282815734989648,
+          "low": 0.21245807661240962,
+          "high": 0.35317339336688647
+        }
+      },
+      "repeated": {
+        "sft": 0.027950310559006212,
+        "grpo": 0.030952380952380953,
+        "change": {
+          "value": 0.003002070393374741,
+          "low": -0.004573423374054796,
+          "high": 0.010577564160804277
+        }
+      },
+      "words": {
+        "sft": 29.97360248447205,
+        "grpo": 34.58053830227743,
+        "change": {
+          "value": 4.606935817805383,
+          "low": 3.262023623998365,
+          "high": 5.951848011612401
+        }
+      }
+    },
+    "per_step": {
+      "body_tokens": {
+        "sft": {
+          "value": 24.271849545554613,
+          "low": 23.940744446930097,
+          "high": 24.60295464417913
+        },
+        "grpo": {
+          "value": 25.003579850555447,
+          "low": 24.282760629758503,
+          "high": 25.724399071352387
+        }
+      },
+      "words": {
+        "sft": {
+          "value": 9.106047740352864,
+          "low": 8.904824166368888,
+          "high": 9.30727131433684
+        },
+        "grpo": {
+          "value": 9.490808875756457,
+          "low": 9.09577817462296,
+          "high": 9.885839576889953
+        }
+      },
+      "calculations": {
+        "sft": {
+          "value": 0.9512218133786207,
+          "low": 0.9403539591086733,
+          "high": 0.9620896676485681
+        },
+        "grpo": {
+          "value": 0.9377787879648833,
+          "low": 0.9259261088337494,
+          "high": 0.9496314670960173
+        }
+      }
+    },
+    "steps_changed": {
+      "more": 0.2712215320910973,
+      "same": 0.6554865424430641,
+      "fewer": 0.07329192546583851
+    },
+    "without_algebra": {
+      "pairs": 9401,
+      "tokens": {
+        "value": 10.884480374428252,
+        "low": 8.52428106752375,
+        "high": 13.244679681332755
+      },
+      "steps": {
+        "value": 0.3215615360068078,
+        "low": 0.2174370234185004,
+        "high": 0.42568604859511505
+      },
+      "distinct": {
+        "value": 0.2864588873524093,
+        "low": 0.2142275807500832,
+        "high": 0.3586901939547353
+      }
+    }
+  },
+  "rates": {
+    "loop": {
+      "sft": 58,
+      "runs": [
+        42,
+        35,
+        48,
+        69,
+        54
+      ],
+      "change": {
+        "value": -0.0041015625,
+        "low": -0.013296289191040808,
+        "high": 0.005093164191040825
+      }
+    },
+    "capped": {
+      "sft": 69,
+      "runs": [
+        61,
+        52,
+        66,
+        94,
+        82
+      ],
+      "change": {
+        "value": 0.0009765625,
+        "low": -0.010031496749877026,
+        "high": 0.011984621749877026
+      }
+    },
+    "runaway": {
+      "sft": 69,
+      "runs": [
+        61,
+        52,
+        67,
+        94,
+        82
+      ],
+      "change": {
+        "value": 0.00107421875,
+        "low": -0.009901847206470719,
+        "high": 0.012050284706470743
+      }
+    },
+    "missing_final": {
+      "sft": 71,
+      "runs": [
+        62,
+        55,
+        67,
+        95,
+        83
+      ],
+      "change": {
+        "value": 0.00068359375,
+        "low": -0.010146558039265768,
+        "high": 0.011513745539265742
+      }
+    },
+    "missing_final_uncapped": {
+      "sft": 2,
+      "runs": [
+        1,
+        4,
+        1,
+        1,
+        1
+      ],
+      "change": {
+        "value": -0.0001953125,
+        "low": -0.0017249236648181332,
+        "high": 0.0013342986648181346
+      }
+    },
+    "any_repeated": {
+      "sft": 85,
+      "runs": [
+        77,
+        80,
+        96,
+        100,
+        97
+      ],
+      "change": {
+        "value": 0.00244140625,
+        "low": -0.0067597795574821495,
+        "high": 0.01164259205748215
+      }
+    }
+  },
+  "outcomes": {
+    "all": {
+      "wrong to correct": {
+        "pairs": 1225,
+        "share_of_pairs": 0.11962890625,
+        "contribution": {
+          "value": 0.50830078125,
+          "low": -0.36315812229815714,
+          "high": 1.3797596847981572
+        },
+        "tokens_change": {
+          "value": 4.248979591836735,
+          "low": -3.059275021118064,
+          "high": 11.55723420479153
+        },
+        "steps_change": {
+          "value": 0.26857142857142857,
+          "low": 0.008542417341515895,
+          "high": 0.5286004398013411
+        },
+        "distinct_change": {
+          "value": 0.5681632653061225,
+          "low": 0.4231869475328119,
+          "high": 0.7131395830794329
+        },
+        "median_change": 16.0,
+        "sft_tokens": 101.21306122448979
+      },
+      "correct to wrong": {
+        "pairs": 601,
+        "share_of_pairs": 0.05869140625,
+        "contribution": {
+          "value": 1.8048828125,
+          "low": 0.760638293725876,
+          "high": 2.849127331274123
+        },
+        "tokens_change": {
+          "value": 30.75207986688852,
+          "low": 15.625234969187714,
+          "high": 45.87892476458932
+        },
+        "steps_change": {
+          "value": 1.0366056572379367,
+          "low": 0.51461792517393,
+          "high": 1.5585933893019437
+        },
+        "distinct_change": {
+          "value": 0.30782029950083195,
+          "low": -0.0025436136601335035,
+          "high": 0.6181842126617973
+        },
+        "median_change": 13.0,
+        "sft_tokens": 94.88186356073211
+      },
+      "both correct": {
+        "pairs": 4039,
+        "share_of_pairs": 0.39443359375,
+        "contribution": {
+          "value": 1.648828125,
+          "low": 0.9437997935414132,
+          "high": 2.353856456458587
+        },
+        "tokens_change": {
+          "value": 4.180242634315425,
+          "low": 2.3956621354577865,
+          "high": 5.964823133173063
+        },
+        "steps_change": {
+          "value": 0.07427581084426839,
+          "low": 0.03854711567644907,
+          "high": 0.1100045060120877
+        },
+        "distinct_change": {
+          "value": 0.047536518940331764,
+          "low": 0.018105619695861188,
+          "high": 0.07696741818480238
+        },
+        "median_change": 0.0,
+        "sft_tokens": 81.07353305273583
+      },
+      "both wrong": {
+        "pairs": 4375,
+        "share_of_pairs": 0.42724609375,
+        "contribution": {
+          "value": 7.151953125,
+          "low": 3.9960600930750503,
+          "high": 10.307846156924953
+        },
+        "tokens_change": {
+          "value": 16.739657142857144,
+          "low": 9.38312888212972,
+          "high": 24.09618540358457
+        },
+        "steps_change": {
+          "value": 0.5990857142857143,
+          "low": 0.2567320226137568,
+          "high": 0.941439405957672
+        },
+        "distinct_change": {
+          "value": 0.45325714285714286,
+          "low": 0.2892596701775405,
+          "high": 0.6172546155367452
+        },
+        "median_change": 5.0,
+        "sft_tokens": 115.66034285714285
+      }
+    },
+    "neither_runaway": {
+      "wrong to correct": {
+        "pairs": 1166,
+        "share_of_pairs": 0.1138671875,
+        "contribution": {
+          "value": 2.0140625,
+          "low": 1.5141691767121754,
+          "high": 2.5139558232878247
+        },
+        "tokens_change": {
+          "value": 17.687821612349914,
+          "low": 13.415688161969307,
+          "high": 21.959955062730522
+        },
+        "steps_change": {
+          "value": 0.6449399656946827,
+          "low": 0.5028122482908901,
+          "high": 0.7870676830984753
+        },
+        "distinct_change": {
+          "value": 0.5780445969125214,
+          "low": 0.4447717734087104,
+          "high": 0.7113174204163326
+        },
+        "median_change": 18.0,
+        "sft_tokens": 87.17409948542024
+      },
+      "correct to wrong": {
+        "pairs": 560,
+        "share_of_pairs": 0.0546875,
+        "contribution": {
+          "value": 0.72900390625,
+          "low": 0.222237741498563,
+          "high": 1.235770071001437
+        },
+        "tokens_change": {
+          "value": 13.330357142857142,
+          "low": 4.943524078851365,
+          "high": 21.71719020686292
+        },
+        "steps_change": {
+          "value": 0.39285714285714285,
+          "low": 0.0302056615943197,
+          "high": 0.755508624119966
+        },
+        "distinct_change": {
+          "value": 0.31607142857142856,
+          "low": 0.02000023624114955,
+          "high": 0.6121426209017076
+        },
+        "median_change": 10.0,
+        "sft_tokens": 93.3875
+      },
+      "both correct": {
+        "pairs": 4039,
+        "share_of_pairs": 0.39443359375,
+        "contribution": {
+          "value": 1.648828125,
+          "low": 0.9437997935414132,
+          "high": 2.353856456458587
+        },
+        "tokens_change": {
+          "value": 4.180242634315425,
+          "low": 2.3956621354577865,
+          "high": 5.964823133173063
+        },
+        "steps_change": {
+          "value": 0.07427581084426839,
+          "low": 0.03854711567644907,
+          "high": 0.1100045060120877
+        },
+        "distinct_change": {
+          "value": 0.047536518940331764,
+          "low": 0.018105619695861188,
+          "high": 0.07696741818480238
+        },
+        "median_change": 0.0,
+        "sft_tokens": 81.07353305273583
+      },
+      "both wrong": {
+        "pairs": 3895,
+        "share_of_pairs": 0.38037109375,
+        "contribution": {
+          "value": 6.16328125,
+          "low": 5.04409544758521,
+          "high": 7.28246705241479
+        },
+        "tokens_change": {
+          "value": 16.20333761232349,
+          "low": 13.301680407550709,
+          "high": 19.104994817096273
+        },
+        "steps_change": {
+          "value": 0.5463414634146342,
+          "low": 0.423174876005655,
+          "high": 0.6695080508236132
+        },
+        "distinct_change": {
+          "value": 0.4336328626444159,
+          "low": 0.3404234875486372,
+          "high": 0.5268422377401946
+        },
+        "median_change": 6.0,
+        "sft_tokens": 95.51501925545571
+      }
+    }
+  },
+  "by_distinct_change": {
+    "fewer": {
+      "pairs": 721,
+      "sft_accuracy": 0.2926490984743412,
+      "grpo_accuracy": 0.34396671289875175,
+      "gain": {
+        "value": 0.05131761442441054,
+        "low": -0.03223518243890739,
+        "high": 0.13487041128772853
+      },
+      "gain_contribution": {
+        "value": 0.00361328125,
+        "low": -0.002194063752385628,
+        "high": 0.009420626252385614
+      }
+    },
+    "same": {
+      "pairs": 6573,
+      "sft_accuracy": 0.5979005020538567,
+      "grpo_accuracy": 0.6286322835843603,
+      "gain": {
+        "value": 0.030731781530503575,
+        "low": 0.017686065840410867,
+        "high": 0.04377749722059629
+      },
+      "gain_contribution": {
+        "value": 0.0197265625,
+        "low": 0.011315718259148684,
+        "high": 0.028137406740851297
+      }
+    },
+    "more": {
+      "pairs": 2366,
+      "sft_accuracy": 0.19357565511411665,
+      "grpo_accuracy": 0.34868977176669486,
+      "gain": {
+        "value": 0.15511411665257818,
+        "low": 0.10814907377930172,
+        "high": 0.20207915952585462
+      },
+      "gain_contribution": {
+        "value": 0.03583984375,
+        "low": 0.025216736525246364,
+        "high": 0.04646295097475362
+      }
+    }
+  },
+  "gain_contribution_runaway_pairs": {
+    "value": 0.0017578125,
+    "low": -0.0014925212494471443,
+    "high": 0.005008146249447153
+  },
+  "difficulty": {
+    "1-2": {
+      "questions": 552,
+      "sft_tokens": 68.93297101449275,
+      "tokens_change": {
+        "value": 7.72427536231884,
+        "low": 2.8655815449762194,
+        "high": 12.582969179661461
+      },
+      "relative_length": {
+        "value": 1.1120548737221099,
+        "low": 1.0385585560341406,
+        "high": 1.185551191410079
+      },
+      "calm_tokens_change": {
+        "value": 7.347940074906367,
+        "low": 5.167532669656104,
+        "high": 9.52834748015663
+      },
+      "sft_accuracy": 0.657608695652174,
+      "gain": {
+        "value": 0.02427536231884058,
+        "low": -0.004214440168432764,
+        "high": 0.05276516480611393
+      }
+    },
+    "3": {
+      "questions": 572,
+      "sft_tokens": 92.18531468531468,
+      "tokens_change": {
+        "value": 6.952447552447553,
+        "low": 0.9682295640338578,
+        "high": 12.936665540861249
+      },
+      "relative_length": {
+        "value": 1.0754181680257917,
+        "low": 1.0086403931508314,
+        "high": 1.142195942900752
+      },
+      "calm_tokens_change": {
+        "value": 9.394028750460745,
+        "low": 6.92520415744785,
+        "high": 11.862853343473638
+      },
+      "sft_accuracy": 0.4632867132867133,
+      "gain": {
+        "value": 0.08916083916083917,
+        "low": 0.059631132801604966,
+        "high": 0.11869054552007333
+      }
+    },
+    "4": {
+      "questions": 460,
+      "sft_tokens": 110.90869565217392,
+      "tokens_change": {
+        "value": 11.386521739130435,
+        "low": 6.142065161475266,
+        "high": 16.6309783167856
+      },
+      "relative_length": {
+        "value": 1.1026657258222587,
+        "low": 1.0518485940927502,
+        "high": 1.1534828575517673
+      },
+      "calm_tokens_change": {
+        "value": 11.256661991584853,
+        "low": 8.446829428508725,
+        "high": 14.066494554660983
+      },
+      "sft_accuracy": 0.3847826086956522,
+      "gain": {
+        "value": 0.06521739130434782,
+        "low": 0.03197175800661861,
+        "high": 0.09846302460207705
+      }
+    },
+    "5": {
+      "questions": 260,
+      "sft_tokens": 119.99615384615385,
+      "tokens_change": {
+        "value": 18.736153846153847,
+        "low": 10.652694875696367,
+        "high": 26.819612816611325
+      },
+      "relative_length": {
+        "value": 1.1561396198596108,
+        "low": 1.0856990731506078,
+        "high": 1.226580166568614
+      },
+      "calm_tokens_change": {
+        "value": 14.729268292682926,
+        "low": 9.254670081783061,
+        "high": 20.203866503582795
+      },
+      "sft_accuracy": 0.3192307692307692,
+      "gain": {
+        "value": 0.06307692307692307,
+        "low": 0.018237590265726328,
+        "high": 0.10791625588811986
+      }
+    },
+    "6+": {
+      "questions": 204,
+      "sft_tokens": 146.55882352941177,
+      "tokens_change": {
+        "value": 21.62549019607843,
+        "low": 10.679371055340471,
+        "high": 32.571609336816394
+      },
+      "relative_length": {
+        "value": 1.1475550204027025,
+        "low": 1.0674092318295454,
+        "high": 1.2277008089758596
+      },
+      "calm_tokens_change": {
+        "value": 22.890969162995596,
+        "low": 16.046620451743237,
+        "high": 29.735317874247954
+      },
+      "sft_accuracy": 0.19607843137254902,
+      "gain": {
+        "value": 0.06862745098039216,
+        "low": 0.028115808113622333,
+        "high": 0.109139093847162
+      }
+    }
+  },
+  "fewer_calculations_than_reference": {
+    "sft": 0.26076604554865424,
+    "grpo": 0.17132505175983437,
+    "change": {
+      "value": -0.08944099378881988,
+      "low": -0.111077740753598,
+      "high": -0.06780424682404176
+    }
+  },
+  "same_question_correct_minus_wrong": {
+    "tokens": {
+      "questions": 607,
+      "value": -1.7921471718835806,
+      "low": -4.57914297954995,
+      "high": 0.9948486357827884
+    },
+    "steps": {
+      "questions": 607,
+      "value": -0.015513454146073588,
+      "low": -0.12448111801247176,
+      "high": 0.09345420972032457
+    },
+    "distinct": {
+      "questions": 607,
+      "value": -0.008649093904448096,
+      "low": -0.09950843860867503,
+      "high": 0.08221025079977884
+    }
+  },
+  "seeds": {
+    "runs": {
+      "seed-43": {
+        "capped": 61,
+        "newly_capped": 41,
+        "no_longer_capped": 49,
+        "exact_mcnemar_p": 0.46079247271897156,
+        "capped_with_loop_flag": 42,
+        "newly_capped_sft_correct": 9,
+        "newly_capped_mean_reference_steps": 4.439024390243903,
+        "neither_runaway_change": 12.706914344685243,
+        "neither_runaway_step_change": 0.3715170278637771,
+        "mean_change": 10.88671875,
+        "runaway_contribution": -1.1376953125
+      },
+      "seed-44": {
+        "capped": 52,
+        "newly_capped": 31,
+        "no_longer_capped": 48,
+        "exact_mcnemar_p": 0.07116340869529117,
+        "capped_with_loop_flag": 35,
+        "newly_capped_sft_correct": 2,
+        "newly_capped_mean_reference_steps": 3.870967741935484,
+        "neither_runaway_change": 9.529260780287474,
+        "neither_runaway_step_change": 0.23716632443531827,
+        "mean_change": 7.2080078125,
+        "runaway_contribution": -1.85595703125
+      },
+      "seed-45": {
+        "capped": 66,
+        "newly_capped": 40,
+        "no_longer_capped": 43,
+        "exact_mcnemar_p": 0.8264047244491933,
+        "capped_with_loop_flag": 47,
+        "newly_capped_sft_correct": 9,
+        "newly_capped_mean_reference_steps": 4.225,
+        "neither_runaway_change": 10.937564499484004,
+        "neither_runaway_step_change": 0.3364293085655315,
+        "mean_change": 10.14453125,
+        "runaway_contribution": -0.20556640625
+      },
+      "seed-46": {
+        "capped": 94,
+        "newly_capped": 69,
+        "no_longer_capped": 44,
+        "exact_mcnemar_p": 0.023534002126010038,
+        "capped_with_loop_flag": 69,
+        "newly_capped_sft_correct": 12,
+        "newly_capped_mean_reference_steps": 4.144927536231884,
+        "neither_runaway_change": 13.706806282722512,
+        "neither_runaway_step_change": 0.39895287958115183,
+        "mean_change": 16.88720703125,
+        "runaway_contribution": 4.10400390625
+      },
+      "seed-47": {
+        "capped": 82,
+        "newly_capped": 53,
+        "no_longer_capped": 40,
+        "exact_mcnemar_p": 0.213153000968908,
+        "capped_with_loop_flag": 54,
+        "newly_capped_sft_correct": 9,
+        "newly_capped_mean_reference_steps": 4.169811320754717,
+        "neither_runaway_change": 9.096053997923157,
+        "neither_runaway_step_change": 0.4174454828660436,
+        "mean_change": 10.443359375,
+        "runaway_contribution": 1.88916015625
+      }
+    },
+    "equal_cap_rates_p": {
+      "all_runs": 9.99950002499875e-05,
+      "without_46": 0.009649517524123795,
+      "only_43_to_45": 0.2775861206939653
+    },
+    "questions_capped_by_number_of_runs": [
+      1848,
+      116,
+      41,
+      25,
+      8,
+      10
+    ],
+    "capped_in_46_or_47_only": 63,
+    "capped_in_43_to_45_only": 48
+  },
+  "stop_at_loop": {
+    "sft": {
+      "stopped": 58,
+      "correct_answers_lost": 0,
+      "tokens_saved": 9695,
+      "share_saved": 0.047783100701837396
+    },
+    "seed-43": {
+      "stopped": 42,
+      "correct_answers_lost": 0,
+      "tokens_saved": 6084,
+      "share_saved": 0.027016945539806034
+    },
+    "seed-44": {
+      "stopped": 35,
+      "correct_answers_lost": 0,
+      "tokens_saved": 6066,
+      "share_saved": 0.027869409808047488
+    },
+    "seed-45": {
+      "stopped": 48,
+      "correct_answers_lost": 1,
+      "tokens_saved": 7747,
+      "share_saved": 0.03463553775170786
+    },
+    "seed-46": {
+      "stopped": 69,
+      "correct_answers_lost": 0,
+      "tokens_saved": 10948,
+      "share_saved": 0.04610053014767497
+    },
+    "seed-47": {
+      "stopped": 54,
+      "correct_answers_lost": 0,
+      "tokens_saved": 8397,
+      "share_saved": 0.03743913966221398
+    }
+  },
+  "runaway_share_of_tokens": {
+    "sft": 0.13058907026259758,
+    "seed-43": 0.10401790472130448,
+    "seed-44": 0.091740253057549,
+    "seed-45": 0.1137692692871705,
+    "seed-46": 0.15199531752013845,
+    "seed-47": 0.14039342975869878
+  },
+  "training_samples": {
+    "seed-43": [
+      {
+        "updates": "1-16",
+        "capped": 28,
+        "mean_tokens": 101.099609375
+      },
+      {
+        "updates": "17-32",
+        "capped": 22,
+        "mean_tokens": 103.5380859375
+      },
+      {
+        "updates": "33-48",
+        "capped": 29,
+        "mean_tokens": 104.734375
+      },
+      {
+        "updates": "49-64",
+        "capped": 30,
+        "mean_tokens": 109.6259765625
+      }
+    ],
+    "seed-44": [
+      {
+        "updates": "1-16",
+        "capped": 29,
+        "mean_tokens": 99.4248046875
+      },
+      {
+        "updates": "17-32",
+        "capped": 23,
+        "mean_tokens": 103.9736328125
+      },
+      {
+        "updates": "33-48",
+        "capped": 25,
+        "mean_tokens": 102.873046875
+      },
+      {
+        "updates": "49-64",
+        "capped": 30,
+        "mean_tokens": 107.3505859375
+      }
+    ],
+    "seed-45": [
+      {
+        "updates": "1-16",
+        "capped": 17,
+        "mean_tokens": 100.5205078125
+      },
+      {
+        "updates": "17-32",
+        "capped": 22,
+        "mean_tokens": 104.62109375
+      },
+      {
+        "updates": "33-48",
+        "capped": 24,
+        "mean_tokens": 103.4384765625
+      },
+      {
+        "updates": "49-64",
+        "capped": 26,
+        "mean_tokens": 107.6142578125
+      }
+    ],
+    "seed-46": [
+      {
+        "updates": "1-16",
+        "capped": 39,
+        "mean_tokens": 105.748046875
+      },
+      {
+        "updates": "17-32",
+        "capped": 41,
+        "mean_tokens": 109.447265625
+      },
+      {
+        "updates": "33-48",
+        "capped": 39,
+        "mean_tokens": 110.671875
+      },
+      {
+        "updates": "49-64",
+        "capped": 31,
+        "mean_tokens": 110.9404296875
+      }
+    ],
+    "seed-47": [
+      {
+        "updates": "1-16",
+        "capped": 28,
+        "mean_tokens": 99.1298828125
+      },
+      {
+        "updates": "17-32",
+        "capped": 24,
+        "mean_tokens": 99.044921875
+      },
+      {
+        "updates": "33-48",
+        "capped": 22,
+        "mean_tokens": 99.927734375
+      },
+      {
+        "updates": "49-64",
+        "capped": 31,
+        "mean_tokens": 104.546875
+      }
+    ]
+  },
+  "capped_on_old_questions": {
+    "dev192": {
+      "sft": 11,
+      "runs": [
+        9,
+        7,
+        3,
+        15,
+        13
+      ]
+    },
+    "dev64": {
+      "sft": 3,
+      "runs": [
+        4,
+        2,
+        3,
+        6,
+        3
+      ]
+    }
+  }
+}
