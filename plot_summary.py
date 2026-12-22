@@ -38,8 +38,8 @@ def render(rows):
         + "; ".join(f"{name} {value}" for name, value in rows) + "</title>",
         '<rect width="100%" height="100%" fill="#ffffff"/>',
         '<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#191919">',
-        '<text x="24" y="34" font-size="18" font-weight="600">SFT gave the clearest gain; '
-        'later training added little or an uncertain gain</text>',
+        '<text x="24" y="34" font-size="18" font-weight="600">First runs on 192 questions: '
+        'SFT gave the clearest gain</text>',
         '<text x="24" y="58" fill="#666666">Correct answers on 192 GSM8K development questions, '
         'one training run per method</text>',
     ]

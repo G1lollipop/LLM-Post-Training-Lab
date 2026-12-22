@@ -21,7 +21,9 @@ tags:
 
 A rank-8 LoRA adapter for [Qwen/Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) (revision `2fc06364715b967f1860aea9cf38778875588b17`), trained with SFT on 3,000 GSM8K solutions and then with 64 updates of GRPO, a reinforcement learning method. It solved 93 of 192 held-out development questions.
 
-> **The gain over SFT alone is not established.** The SFT-3000 adapter it started from solved 86 of the same questions. The difference comes from one training run and is not statistically significant (17 gains, 10 losses, exact McNemar p = .248). This adapter also generated 16.7% more tokens. The SFT adapter is the simpler default.
+> **The training recipe beat SFT alone in a replication, but this exact adapter was not part of it.** Five new runs of the same recipe gained 6.09 percentage points on average over the SFT-3000 adapter on 2,048 fresh questions (95% interval +4.56 to +7.62), with 11% more generated tokens. See [Replication](#replication).
+>
+> For this adapter alone, the gain is not established. The SFT-3000 adapter it started from solved 86 of the same 192 questions. That difference comes from one training run and is not statistically significant (17 gains, 10 losses, exact McNemar p = .248). This adapter also generated 16.7% more tokens. The SFT adapter gives shorter answers.
 
 It is a small research artifact from [LLM-Post-Training-Lab](https://github.com/G1lollipop/LLM-Post-Training-Lab), a project that compares SFT, DPO and GRPO on one 8 GB laptop GPU. The project calls it E8 step 64. It started from the SFT-3000 adapter, published as [G1lollipop/Qwen3.5-0.8B-GSM8K-SFT-LoRA](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-SFT-LoRA).
 
@@ -107,6 +109,28 @@ The scores are on **development questions held out from the GSM8K train file**, 
 
 Against SFT-3000 on the secondary slice, this adapter had 5 gains and 4 losses (p = 1). The p-values are not adjusted for multiple comparisons. Earlier checkpoints of the same run, at 8, 16 and 32 updates, scored 88, 85 and 83 on the primary slice.
 
+### Replication
+
+One run cannot show whether a recipe works, so the project repeated this one with five new training seeds (43 to 47) and the same training questions. It scored them on 2,048 other questions from the GSM8K train file that none of these models had used. The seeds, questions and decision rule were fixed in advance. SFT-3000 was scored again on the same hardware, an NVIDIA A10.
+
+| Model | Correct (of 2,048) | Change | Gains / losses | Valid final lines | Hit the 384-token cap | Mean tokens | Correct per 1,000 tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SFT-3000 | 928 (45.3%) | reference | | 1,977 | 69 | 99.1 | 4.57 |
+| GRPO, seed 43 | 1,056 (51.6%) | +6.25 | 256 / 128 | 1,986 | 61 | 110.0 | 4.69 |
+| GRPO, seed 44 | 1,063 (51.9%) | +6.59 | 240 / 105 | 1,993 | 52 | 106.3 | 4.88 |
+| GRPO, seed 45 | 1,048 (51.2%) | +5.86 | 234 / 114 | 1,981 | 66 | 109.2 | 4.69 |
+| GRPO, seed 46 | 1,039 (50.7%) | +5.42 | 238 / 127 | 1,953 | 94 | 116.0 | 4.38 |
+| GRPO, seed 47 | 1,058 (51.7%) | +6.35 | 257 / 127 | 1,965 | 82 | 109.5 | 4.72 |
+| **Mean of five runs** | **1,052.8 (51.4%)** | **+6.09** | | 1,975.6 | 71.0 | 110.2 | 4.67 |
+
+Change is in percentage points. The mean change is **+6.09, 95% interval +4.56 to +7.62**, which meets the planned rule for "replicated".
+
+- **These are not scores of this adapter.** It is the original run with seed 42, and it was not scored on the 2,048 questions. The five new adapters are not published.
+- Answers were longer in every new run. Seeds 46 and 47 also hit the token cap more often than SFT-3000 and gave fewer valid final lines.
+- The result covers this recipe and this one SFT-3000 checkpoint, not GRPO in general.
+
+The [experiment log](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/main/EXPERIMENTS.md) has the full results.
+
 ## Training
 
 - **Data.** GSM8K train file from [openai/grade-school-math](https://github.com/openai/grade-school-math) at commit `3101c7d5072418e28b9008a6636bde82a006892c`, 7,473 questions. A fixed hash order reserved 256 questions for development and left 7,217 for training. GRPO used 1,024 training questions that the SFT stage had not seen.
@@ -119,8 +143,8 @@ Against SFT-3000 on the secondary slice, this adapter had 5 gains and 4 losses (
 
 ## Limitations
 
-- The scores come from one training run with one seed. Repeating this comparison with new seeds is planned.
-- It is less reliable than SFT-3000 at finishing in the required format: fewer valid final lines (176 against 183) and more answers cut off at the token limit (15 against 9).
+- The scores of this adapter come from one training run with one seed. The replication supports the recipe, not this specific adapter.
+- On the 192 questions it is less reliable than SFT-3000 at finishing in the required format: fewer valid final lines (176 against 183) and more answers cut off at the token limit (15 against 9).
 - The secondary slice helped select the SFT-3000 starting point, and both slices informed later work.
 - The base model may have seen GSM8K questions during its own training.
 - The model still misses about half of the development questions. A correct final number does not show that the steps are correct.

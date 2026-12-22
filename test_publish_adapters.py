@@ -246,6 +246,26 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(f"p = {pair['exact_mcnemar_p']:.3f}".replace("0.", "."), caveat)
         self.assertIn(f"{tokens:.1%} more tokens", caveat)
 
+    def test_replication_tables_match_the_recorded_run(self):
+        recorded = read("e10_results.json")
+        fresh = recorded["results"]["fresh"]
+        self.assertEqual((recorded["verdict"], list(fresh["runs"])),
+                         ("replicated", [f"seed-{s}" for s in range(43, 48)]))
+        rows = {"SFT-3000": (fresh["sft"], ["reference", ""])}
+        for (name, run), delta in zip(fresh["runs"].items(), fresh["seed_deltas"]):
+            rows[f"GRPO, seed {name[-2:]}"] = run, [f"{100 * delta:+.2f}", f"{run['gains']} / {run['losses']}"]
+        interval = f"{100 * fresh['low']:+.2f} to {100 * fresh['high']:+.2f}"
+        for path in (pub.RELEASES["grpo"].card, pub.ROOT / "README.md", pub.ROOT / "EXPERIMENTS.md"):
+            text = path.read_text(encoding="utf-8")
+            self.assertIn(interval, text)
+            table = text.split("| Model | Correct (of 2,048)")[1].splitlines()
+            for name, (run, change) in rows.items():
+                with self.subTest(path.name, row=name):
+                    line = next(s for s in table if s.startswith(f"| {name} |"))
+                    cells = [f"{run['correct']:,} ({run['accuracy']:.1%})", *change, f"{run['valid']:,}",
+                             str(run["capped"]), f"{run['mean_tokens']:.1f}", f"{run['correct_per_1000_tokens']:.2f}"]
+                    self.assertEqual([c.strip() for c in line.split("|")[2:-1]], cells)
+
 
 if __name__ == "__main__":
     unittest.main()

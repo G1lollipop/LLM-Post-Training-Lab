@@ -4,7 +4,11 @@
 
 **How much do SFT, DPO and GRPO each improve the math reasoning of a small language model on one laptop GPU?**
 
-This project fine-tunes Qwen3.5-0.8B on GSM8K grade-school math problems and compares the three methods on the same held-out questions. It includes LoRA training loops for all three in PyTorch, a strict answer scorer with paired statistics, a resumable overnight runner, and audit scripts that re-check recorded runs. Everything ran on one 8 GB RTX 5060 Laptop GPU.
+This project fine-tunes Qwen3.5-0.8B on GSM8K grade-school math problems and compares the three methods on the same held-out questions. It includes LoRA training loops for all three in PyTorch, a strict answer scorer with paired statistics, a resumable overnight runner, and audit scripts that re-check recorded runs. Experiments E0 to E9 ran on one 8 GB RTX 5060 Laptop GPU. The replication, E10, ran on rented A10 GPUs.
+
+**Main result.** Adding 64 GRPO updates to the SFT-3000 model raised accuracy by **6.1 percentage points** on average (95% interval +4.6 to +7.6), from 45.3% to 51.4%. This was measured with five new training runs on 2,048 fresh questions, under a plan fixed in advance. The answers also got about 11% longer.
+
+## First runs: one per method, 192 questions
 
 ![Correct answers out of 192: original 66, SFT-3000 86, SFT-7217 86, DPO 86, GRPO with 8 updates 83, GRPO with 64 updates 93](results_summary.svg)
 
@@ -19,15 +23,43 @@ This project fine-tunes Qwen3.5-0.8B on GSM8K grade-school math problems and com
 
 Scores count exactly correct final answers with greedy decoding. Gains are questions a model solves and SFT-3000 misses. The p-values are exact McNemar tests, not adjusted for multiple comparisons.
 
-**Main lesson.** A short SFT run gave the clearest gain: 41 questions gained and 21 lost against the original model. Nothing trained on top of it has shown a reliable improvement. The 93 from GRPO is one training run, is not statistically significant, and used 16.7% more generated tokens. The [next experiment](ROADMAP.md#e10--replicate-first) repeats that run with new seeds before claiming anything.
+A short SFT run gave the clearest gain here: 41 questions gained and 21 lost against the original model. The 93 from GRPO (E8) was one training run, was not statistically significant, and used 16.7% more generated tokens. That is why it was repeated.
 
-**How far to trust these numbers.** All scores are on development questions held out from the GSM8K train file, and both slices were reused many times. The official test split has not been used. The methods also saw different amounts of data and compute, so the table compares these specific runs, not the algorithms in general.
+## Replication: five new GRPO runs, 2,048 fresh questions
+
+E10 repeated the 64-update GRPO recipe with training seeds 43 to 47. It scored each run, and SFT-3000 again, on questions that none of these models had used. The [plan](E10_PLAN.md) fixed the seeds, questions and decision rule before any run.
+
+**Verdict: replicated.** The mean change is +6.09 percentage points, 95% interval +4.56 to +7.62. The interval covers variation between questions and between training runs.
+
+| Model | Correct (of 2,048) | Change | Gains / losses | Valid final lines | Hit the 384-token cap | Mean tokens | Correct per 1,000 tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SFT-3000 | 928 (45.3%) | reference | | 1,977 | 69 | 99.1 | 4.57 |
+| GRPO, seed 43 | 1,056 (51.6%) | +6.25 | 256 / 128 | 1,986 | 61 | 110.0 | 4.69 |
+| GRPO, seed 44 | 1,063 (51.9%) | +6.59 | 240 / 105 | 1,993 | 52 | 106.3 | 4.88 |
+| GRPO, seed 45 | 1,048 (51.2%) | +5.86 | 234 / 114 | 1,981 | 66 | 109.2 | 4.69 |
+| GRPO, seed 46 | 1,039 (50.7%) | +5.42 | 238 / 127 | 1,953 | 94 | 116.0 | 4.38 |
+| GRPO, seed 47 | 1,058 (51.7%) | +6.35 | 257 / 127 | 1,965 | 82 | 109.5 | 4.72 |
+| **Mean of five runs** | **1,052.8 (51.4%)** | **+6.09** | | 1,975.6 | 71.0 | 110.2 | 4.67 |
+
+Change is in percentage points against SFT-3000.
+
+**The gain has a cost.** Answers were longer in every run, 11% on average. Runs differed in how cleanly they finished: seeds 46 and 47 hit the token cap more often than SFT-3000 (94 and 82 against 69) and gave fewer valid final lines. On average, capped answers and valid lines stayed close to SFT-3000. Correct answers per token were slightly higher on average, but lower for seed 46.
+
+**The old 192 questions alone would not have settled it.** There the same five runs scored 96, 87, 90, 94 and 92 against 85 for SFT-3000 on the A10. The mean change is +3.5 points, with an interval from -1.4 to +8.5.
+
+**How far to trust these numbers**
+
+- The verdict covers this recipe and this one SFT-3000 checkpoint, not GRPO in general.
+- All questions come from the GSM8K train file. The official test split has not been used, so do not compare these scores with published test scores. The base model may have seen GSM8K during pretraining, which affects both sides.
+- The two slices in the first table were reused many times. Its methods also saw different amounts of data and compute, so it does not rank the algorithms.
+- Scores from the A10 and the laptop are not mixed. SFT-3000 scored 86 of 192 on the laptop and 85 on the A10.
+- A correct final number does not show that the reasoning is correct.
 
 ## What did not work
 
 - **More SFT data.** Going from 3,000 to 7,217 examples left the primary score at 86.
 - **DPO.** Training on 65 preference pairs gave 9 gains and 9 losses, so no net change.
-- **Short GRPO.** Eight updates scored 83. In the 64-update run, the checkpoints at 8, 16 and 32 updates scored 88, 85 and 83.
+- **Short GRPO.** Eight updates scored 83. In the first 64-update run, the checkpoints at 8, 16 and 32 updates scored 88, 85 and 83.
 - **Smarter question sampling.** It produced more groups with a usable reward signal (41 versus 33), but scored 85 versus 84 for random sampling.
 - **A KL penalty.** Three settings scored 87 to 88 versus 85 without it. Repeating the run without the penalty, same seed, also scored 88.
 
@@ -78,6 +110,7 @@ Two trained adapters are [on Hugging Face](#published-models). The other adapter
 | Unit tests, `plot_summary.py`, `plot_night.py` | Yes, on the CPU |
 | Baseline evaluation, SFT training, `benchmark.py` | Yes, with the downloads above and a suitable GPU. Scores may differ |
 | DPO, GRPO and sampling experiments (E2-E6) | Only after retraining SFT and running the earlier steps in order. Results may differ |
+| Replication (E10) | No. It needs the original SFT-3000 adapter by checksum and a paid cloud GPU. Raw predictions are not published |
 | Overnight run (E7-E9) and its audits | No. It requires the original adapters by checksum, and the runner accepts only an RTX 5060 Laptop GPU |
 
 ### Published models
@@ -85,7 +118,7 @@ Two trained adapters are [on Hugging Face](#published-models). The other adapter
 Two LoRA adapters are published on Hugging Face. Their cards explain how to load them and how far to trust the scores.
 
 - [Qwen3.5-0.8B-GSM8K-SFT-LoRA](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-SFT-LoRA): SFT-3000, the simpler default
-- [Qwen3.5-0.8B-GSM8K-GRPO-LoRA](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-GRPO-LoRA): the 64-update GRPO checkpoint, whose gain over SFT-3000 is not statistically significant
+- [Qwen3.5-0.8B-GSM8K-GRPO-LoRA](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-GRPO-LoRA): the first 64-update GRPO run (E8, seed 42). The recipe replicated in E10, but this adapter was not one of the five new runs and was not scored on the fresh questions
 
 They do not make the overnight run work from a clean clone. Its input check in `night_worker.py` also needs the other four SFT adapters and local training and evaluation records.
 
@@ -93,6 +126,7 @@ They do not make the overnight run work from a clean clone. Its input check in `
 
 - [Experiment log](EXPERIMENTS.md): methods, results and commands for each experiment, plus GPU memory and speed measurements
 - [E7-E9 report](OVERNIGHT.md): reward signal before GRPO, the 64-update run, and the KL comparison
-- [E10 plan](E10_PLAN.md): the fixed replication plan, its error rates, cost and Modal commands. Only a short smoke run has been done
+- [E10 plan](E10_PLAN.md): the fixed replication plan, its error rates, cost and Modal commands
+- [E10 results](EXPERIMENTS.md#e10--does-the-grpo-gain-replicate): the full replication results, cost and notes on the run
 - [Roadmap](ROADMAP.md): evidence review, compute options and the next experiments
-- Result files: [SFT](sft_results.json), [validation](validation_results.json), [DPO](dpo_results.json), [GRPO](grpo_results.json), [group size](group_size_results.json), [sampling](sampling_results.json), [online sampling](e6_results.json), [E7-E9](night_results.json)
+- Result files: [SFT](sft_results.json), [validation](validation_results.json), [DPO](dpo_results.json), [GRPO](grpo_results.json), [group size](group_size_results.json), [sampling](sampling_results.json), [online sampling](e6_results.json), [E7-E9](night_results.json), [E10](e10_results.json)
