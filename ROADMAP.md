@@ -2,7 +2,7 @@
 
 21 December 2026 · E0–E10 complete · E11 onward proposed
 
-**Next decision** — E10 showed that 64 updates of online GRPO repeatedly improve strict accuracy over SFT-3000. The answers also get longer. Do [E11](#e11--explain-the-cost-before-shaping-rewards) next to explain that cost, starting with the saved E10 predictions, which needs no GPU. Then start the [E12](#e12--first-agentic-rl-experiment) tool-use pilot. Keep the KL sweep frozen and the official GSM8K test split sealed.
+**Next decision** — E10 showed that 64 updates of online GRPO repeatedly improve strict accuracy over SFT-3000. The answers also get longer. Do [E11](#e11--explain-the-cost-before-shaping-rewards) next to explain that cost, starting with the saved E10 predictions, which needs no GPU. Then start the [E12](#e12--first-agentic-rl-experiment) tool-use pilot. Keep the KL sweep frozen and the official GSM8K test split sealed. The one planned exception is the [one-time test evaluation](OFFICIAL_TEST_PLAN.md), which needs its own approval.
 
 ## What we learned
 

@@ -1,0 +1,178 @@
+{
+  "experiment": "official GSM8K test split",
+  "proposed_on": "2026-12-21",
+  "run_id": "final-1",
+  "test_file": {
+    "repository": "openai/grade-school-math",
+    "revision": "3101c7d5072418e28b9008a6636bde82a006892c",
+    "path": "grade_school_math/data/test.jsonl",
+    "url": "https://raw.githubusercontent.com/openai/grade-school-math/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/test.jsonl",
+    "git_blob_sha1": "e4c2ff4942b9a78bd74f04141224c11e28d12dc9",
+    "bytes": 749738,
+    "expected_rows": 1319
+  },
+  "models": {
+    "original": {
+      "role": "original"
+    },
+    "sft-3000": {
+      "role": "sft",
+      "path": "results/sft/3000",
+      "files": {
+        "adapter_model.safetensors": "783d4795072b5e599cba0102fa2aa1695aebe970393ad7c31210591b1ddc59c7",
+        "adapter_config.json": "2b3a69cad0e0821a0d125433d37aa88a42ab7e044bc5056e16d640235db6df06",
+        "progress.json": "9e565b9053be92e4cb29cf9bce938b208005c526291e446758e076174f43784a"
+      }
+    },
+    "grpo-seed-43": {
+      "role": "grpo",
+      "path": "/e10-runs/e10-1/seed-43/train/step-64",
+      "files": {
+        "adapter_model.safetensors": "d44d262fbdaef74f5ca920194ce3772589fb36f3dfb38400103e68eb0d83e6a5",
+        "adapter_config.json": "40ba2aad55199bbba6fa5eebd2823d1fa10d3c5f68639069bd4dd90e59911a10",
+        "progress.json": "4c9c763122fa28baf7e01780e02e988f1f284fd2ec83e78569a59d32376b4d96"
+      }
+    },
+    "grpo-seed-44": {
+      "role": "grpo",
+      "path": "/e10-runs/e10-1/seed-44/train/step-64",
+      "files": {
+        "adapter_model.safetensors": "77dea8d410d63a298eb0dd8280ad5ed3b9d67af017a6dc63a4d8732575d563e2",
+        "adapter_config.json": "40ba2aad55199bbba6fa5eebd2823d1fa10d3c5f68639069bd4dd90e59911a10",
+        "progress.json": "b0f9aeb14e9d70be2a624987ab42de68bb5d6fa1698319d1ef54c0fa2c73e681"
+      }
+    },
+    "grpo-seed-45": {
+      "role": "grpo",
+      "path": "/e10-runs/e10-1/seed-45/train/step-64",
+      "files": {
+        "adapter_model.safetensors": "5bdd4e272e46d9a0c3b96c63b96bb4db1a6b3052ef4f823c9c32c92ca0e22a38",
+        "adapter_config.json": "40ba2aad55199bbba6fa5eebd2823d1fa10d3c5f68639069bd4dd90e59911a10",
+        "progress.json": "b107b540726dda045543d0e6cdf2e417a673e03d9169ecfe214c0ac1705f11e4"
+      }
+    },
+    "grpo-seed-46": {
+      "role": "grpo",
+      "path": "/e10-runs/e10-1/seed-46/train/step-64",
+      "files": {
+        "adapter_model.safetensors": "0584efe52ca5598d04137dbc10ec4a1d6e843e1e6f921d7abab8445cd5d3a32f",
+        "adapter_config.json": "40ba2aad55199bbba6fa5eebd2823d1fa10d3c5f68639069bd4dd90e59911a10",
+        "progress.json": "f03fe4337f4b926c281818759ba7235509650896b88963928cdd5c6994461442"
+      }
+    },
+    "grpo-seed-47": {
+      "role": "grpo",
+      "path": "/e10-runs/e10-1/seed-47/train/step-64",
+      "files": {
+        "adapter_model.safetensors": "97bc393b072877f97b25312c7d37decec5a57630e59afefef62ede921e1aef35",
+        "adapter_config.json": "40ba2aad55199bbba6fa5eebd2823d1fa10d3c5f68639069bd4dd90e59911a10",
+        "progress.json": "163d927914543bd89176790ae8061b62756e32801360a042d5bb6781f3a75a4a"
+      }
+    },
+    "grpo-e8-seed-42": {
+      "role": "descriptive",
+      "path": "results/e8/step-64",
+      "files": {
+        "adapter_model.safetensors": "b01c9f7d8dee61a6f35773fc9dfc6ce9a9a579b3fdd6cf1829f7afaa3019fa52",
+        "adapter_config.json": "7f47c693e98b52ac361670dfe52895ac271b0091671e3938114b711cb0565f31",
+        "progress.json": "653f8cd9dea4f1b95f230af0429bccdf44e53ac08d6ae67d5b109c50b2f6e86a"
+      }
+    }
+  },
+  "generation": {
+    "prompt": "v3",
+    "thinking": false,
+    "greedy": true,
+    "cap": 384,
+    "batch": 64,
+    "seed": 42
+  },
+  "metrics": {
+    "primary": "strict",
+    "secondary": "lenient"
+  },
+  "comparisons": {
+    "primary": {
+      "reference": "sft",
+      "runs": "grpo",
+      "alpha_one_sided": 0.025
+    },
+    "secondary": {
+      "pairs": [
+        [
+          "original",
+          "sft"
+        ],
+        [
+          "original",
+          "grpo"
+        ]
+      ],
+      "alpha_one_sided": 0.0125
+    }
+  },
+  "overlap": {
+    "similarity": 0.5
+  },
+  "environment": {
+    "gpu": "NVIDIA A10",
+    "cuda": "12.8",
+    "python": "3.12.16",
+    "system": "Linux",
+    "versions": {
+      "torch": "2.11.0+cu128",
+      "transformers": "5.27.1",
+      "peft": "0.22.0",
+      "accelerate": "1.16.0",
+      "tokenizers": "0.23.3",
+      "safetensors": "0.8.0",
+      "numpy": "2.5.5"
+    }
+  },
+  "e10_sources": {
+    "e10_data": "4abb14c8d33f7013e6f6740f8ee8fc068fe404a638e49ead26833ccac097a4cc",
+    "e10_train": "a00ebcb243ecfafcfc63c31a9ad0461139071b55589aafe2c02f0d5ec80f785c",
+    "e10_eval": "e9e109ad0a10f1f2226bab82c600c6319add166e371f30a4ce776a2c2e727d13",
+    "e10_job": "c0f21fec3f7362acd65217ec115ffc989661c7e496a6ddd600dda14094a87bd8",
+    "e10_stats": "d12f0f76514af4523e28cb4d011137208be39abf1a4fecb53c063b12829e30d5",
+    "night_worker": "f64a6390f9b2835774e89b448da3ded18d018218075672f355c27c1f77c30744",
+    "train_grpo": "745394fbf68cb7045decaafc01ea51c53a8620db62f1f0e17b4e0e82a84aa7c4",
+    "train_gsm8k": "afdef89f230b529682d5b6a9ffc8af35afcd04928de43ca26e9668718f1ad969",
+    "preference_data": "16b4f5abfeb90f2dd104ac951c85845c74a3dfd659b227c377b00dc3d6e21ed4",
+    "evaluate_gsm8k": "d283a3885df4dc48b166961cba2b24d211d5b0ac4ca7abe20d48bb2f7541584f",
+    "gsm8k_metrics": "4e7b5bc14eb2e232cdf809880d6efcddf72eab6b30549fd98b0a62ea0e67e590",
+    "fetch_gsm8k": "18a72d68d6f3d6cd5013e7b88a9134c2b4363db32a24bc2bc5df420e661acf10"
+  },
+  "limits": {
+    "gpu": "A10",
+    "parallel_jobs": 2,
+    "attempts_per_job": 3,
+    "seconds": {
+      "final": 900,
+      "rehearsal": 300
+    },
+    "startup_seconds": 180,
+    "cpu": [
+      2.0,
+      4.0
+    ],
+    "memory_mib": [
+      8192,
+      16384
+    ],
+    "heartbeat_seconds": 30,
+    "report_seconds": 120
+  },
+  "prices_usd_per_second": {
+    "source": "https://modal.com/pricing",
+    "read_on": "2026-12-21",
+    "gpu": {
+      "L4": 0.000206,
+      "A10": 0.000275,
+      "L40S": 0.000553,
+      "A100-40GB": 0.000608
+    },
+    "cpu_core": 1.31e-05,
+    "memory_gib": 2.22e-06
+  }
+}

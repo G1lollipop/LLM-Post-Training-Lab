@@ -128,5 +128,6 @@ They do not make the overnight run work from a clean clone. Its input check in `
 - [E7-E9 report](OVERNIGHT.md): reward signal before GRPO, the 64-update run, and the KL comparison
 - [E10 plan](E10_PLAN.md): the fixed replication plan, its error rates, cost and Modal commands
 - [E10 results](EXPERIMENTS.md#e10--does-the-grpo-gain-replicate): the full replication results, cost and notes on the run
+- [Official test plan](OFFICIAL_TEST_PLAN.md): a proposed one-time evaluation on the GSM8K test split. It has not run
 - [Roadmap](ROADMAP.md): evidence review, compute options and the next experiments
 - Result files: [SFT](sft_results.json), [validation](validation_results.json), [DPO](dpo_results.json), [GRPO](grpo_results.json), [group size](group_size_results.json), [sampling](sampling_results.json), [online sampling](e6_results.json), [E7-E9](night_results.json), [E10](e10_results.json)
