@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 import random
 import re
+from statistics import NormalDist
 
 import numpy as np
 
@@ -64,9 +65,24 @@ def half_width(parts, seeds, templates, tasks=24, plan_tasks=24):
     return t_quantile(0.975, round(df, 1)) * math.sqrt(q + s)
 
 
+def chance_to_separate(parts, seeds, templates, gap):
+    """Approximate chance that the interval lies above zero when the true gap is `gap`.
+
+    Normal estimate around the gap, and every interval taken at its expected width. A rough guide, not a guarantee.
+    """
+    se = math.sqrt(parts["template"] / templates + parts["seed"] / seeds
+                   + (parts["interaction"] + parts["noise"]) / (seeds * templates))
+    return NormalDist().cdf((gap - half_width(parts, seeds, templates)) / se)
+
+
 def shuffled_interaction(change, trials=999, rng_seed=12):
-    """Permutation p value. Under no seed effect of any kind, the three results of a task are exchangeable."""
+    """Permutation p value for the interaction alone, approximate.
+
+    Each seed's overall mean is subtracted first, then the results of each task are shuffled between seeds. Seed
+    main effects are gone before the shuffle, and template and task means never move.
+    """
     x, rng = np.asarray(change, dtype=float), np.random.default_rng(rng_seed)
+    x = x - x.mean((1, 2), keepdims=True)
     seen = components(x)["f_interaction"]
     hits = sum(components(rng.permuted(x, axis=0))["f_interaction"] >= seen for _ in range(trials))
     return (hits + 1) / (trials + 1)
@@ -128,7 +144,8 @@ def classify(sample, task):
 
     wrong number     the operators fit, but one number is neither in the story nor a usual constant
     wrong operand    the operators fit, but one story number stands where another belongs
-    wrong structure  any other valid expression with the wrong value, including a wrong constant
+    wrong structure  what remains: a valid expression with the wrong value that no single number replacement fixes.
+                     A residual class, not a proven cause. It includes added steps such as "/ 1000" and wrong constants
     no call          answered without the calculator and got it wrong, or never gave a valid final line
     """
     if sample["reward"]:
@@ -302,7 +319,9 @@ def diagnose(run):
                      **{k: max((m - parts["interaction"] - parts["noise"]) / len(templates), 0.0)
                         for k, m in zip(("low", "high"), bounds)})
         projections[name] = {case: dict(seed_sd=math.sqrt(v), half_width={
-            f"{s}x{t}": half_width(dict(parts, seed=v), s, t) for s in (3, 5, 10, 20) for t in (22, 44, 88)})
+            f"{s}x{t}": half_width(dict(parts, seed=v), s, t) for s in (3, 5, 10, 20) for t in (22, 44, 88)},
+            chance_to_separate_3_points={f"{s}x{t}": chance_to_separate(dict(parts, seed=v), s, t, 0.03)
+                                         for s in (3, 5, 10, 20) for t in (22, 44, 88)})
             for case, v in cases.items()}
     return dict(status="post hoc and exploratory", plan_sha256=saved["plan_sha256"], matches_e12_results=True,
                 contrasts=contrasts, failures=failures, paired_changes_hard=changes, groups=by_group, templates=table, spread=spread,

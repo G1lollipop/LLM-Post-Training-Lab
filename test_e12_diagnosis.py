@@ -79,6 +79,22 @@ class UncertaintyTests(unittest.TestCase):
         self.assertGreater(d.shuffled_interaction(plain, 99), 0.05)
         self.assertEqual(d.shuffled_interaction(plain + 2 * rng.standard_normal((3, 10, 1)), 99), 0.01)
 
+    def test_interaction_test_ignores_main_effects(self):
+        rng = np.random.default_rng(7)
+        x, seed, template = (rng.standard_normal(size) for size in ((3, 10, 12), (3, 1, 1), (1, 10, 1)))
+        self.assertEqual(d.shuffled_interaction(x, 99), d.shuffled_interaction(x + 9 * seed + 9 * template, 99))
+        # With large main effects and no interaction, about 5% of p values should be at most 0.05.
+        small = sum(d.shuffled_interaction(rng.standard_normal((3, 8, 6)) + 3 * rng.standard_normal((3, 1, 1)), 39, i)
+                    <= 0.05 for i in range(200))
+        self.assertLess(abs(small / 200 - 0.05), 0.05)
+
+    def test_chance_to_separate(self):
+        parts = dict(template=0.04, seed=0.004, interaction=0.05, noise=0.004)
+        low, high = (d.chance_to_separate(parts, 5, 44, gap) for gap in (0.03, 0.3))
+        self.assertLess(low, 0.1)
+        self.assertGreater(high, 0.95)
+        self.assertAlmostEqual(d.chance_to_separate(parts, 5, 44, d.half_width(parts, 5, 44)), 0.5)
+
     def test_projection_reproduces_the_observed_interval(self):
         x = np.random.default_rng(5).standard_normal((3, 22, 24)) + np.arange(3)[:, None, None]
         result = d.uncertainty(x)
