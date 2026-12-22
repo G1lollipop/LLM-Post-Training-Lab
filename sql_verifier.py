@@ -18,8 +18,13 @@ Defense-in-depth read-only enforcement
    ``FUNCTION`` calls. File-backed databases passed via ``db_path`` are opened
    with read-only SQLite URI mode (``?mode=ro``) and locked down the same way.
 3. Wall-clock timeouts use ``conn.set_progress_handler`` with
-   ``time.monotonic()``, and materialized result sizes are capped by both
-   ``max_rows`` (fetching at most ``max_rows + 1`` rows) and ``max_bytes``.
+   ``time.monotonic()``, SQLite engine limits are applied via
+   ``Connection.setlimit`` when available (Python 3.11+) for
+   ``SQLITE_LIMIT_LENGTH``, ``SQLITE_LIMIT_SQL_LENGTH``,
+   ``SQLITE_LIMIT_ATTACHED``, and ``SQLITE_LIMIT_LIKE_PATTERN_LENGTH``, input
+   SQL byte length is checked against ``max_sql_length`` before tokenization,
+   and materialized result sizes are capped by both ``max_rows`` (fetching at
+   most ``max_rows + 1`` rows) and ``max_bytes``.
 
 Outcome flag semantics
 ----------------------
@@ -27,8 +32,9 @@ Each per-DB result exposes ``syntax_valid``, ``execution_ok``, ``result_match``,
 ``error_type``, and ``error_message``:
 
 - ``none``: ``(True, True, True)`` -- matched gold result.
-- ``syntax_error``: ``(False, False, False)`` -- empty SQL, unterminated
-  literal/comment, or SQLite syntax error.
+- ``syntax_error``: ``(False, False, False)`` -- empty SQL, oversized input
+  SQL exceeding ``max_sql_length``, unterminated literal/comment, incomplete
+  input, unrecognized token, or SQLite syntax error.
 - ``forbidden_statement``: ``(False, False, False)`` -- non-read-only SQL
   command, blocked pragma/DDL/DML, or blocked function call.
 - ``multiple_statements``: ``(False, False, False)`` -- more than one
@@ -49,24 +55,36 @@ Each per-DB result exposes ``syntax_valid``, ``execution_ok``, ``result_match``,
 - ``order_mismatch``: ``(True, True, False)`` -- ``order_sensitive=True`` and
   the row multiset matches gold, but row ordering differs.
 
-Known SQLite limitations
-------------------------
-- ``set_progress_handler`` fires between SQLite VM instructions, not inside a
-  single C-level function call (for example a very large ``printf()``,
-  ``replace()``, or pathological ``LIKE`` pattern).
-- Python's ``sqlite3`` module does not expose ``sqlite3_limit()``, so a single
-  huge string/blob constructed inside SQLite C code may allocate memory before
-  ``max_bytes`` inspects the returned row. Blocking ``zeroblob`` and
-  ``randomblob`` mitigates the most direct blob-allocation primitives. For
-  untrusted adversarial workloads in production, run execution inside a
-  memory-limited subprocess.
+Known SQLite limitations and trust boundaries
+---------------------------------------------
+- ``schema_sql`` and ``seed_sql`` run as scripts before connection lockdown
+  and before the query timeout deadline starts. Callers must pass trusted
+  setup SQL only.
+- ``Connection.setlimit`` is applied when available (Python 3.11+) for
+  ``SQLITE_LIMIT_LENGTH``, ``SQLITE_LIMIT_SQL_LENGTH``,
+  ``SQLITE_LIMIT_ATTACHED``, and ``SQLITE_LIMIT_LIKE_PATTERN_LENGTH``; older
+  Python builds fall back to pre-tokenization ``max_sql_length`` checks, the
+  authorizer, progress handler, and post-fetch ``max_rows``/``max_bytes`` caps.
+- ``set_progress_handler`` fires cooperatively between SQLite VM instructions,
+  not inside a single C-level function call (for example a pathological
+  ``LIKE`` pattern or large ``replace()`` call).
+- Fetched chunks materialize before the Python byte cap inspects them, and
+  result comparison runs after the query deadline.
+- Engine limits alone do not guarantee hard process CPU or memory bounds; for
+  untrusted adversarial workloads in production, run execution inside an
+  OS-level time- and memory-limited subprocess.
 - ``sqlite3_prepare_v2()`` combines parsing and schema binding and reports both
   as ``SQLITE_ERROR`` (code 1). Therefore ``missing_schema`` vs
   ``syntax_error`` vs ``runtime_error`` is classified using SQLite's standard
-  error message patterns.
+  error message patterns (including ``"incomplete input"`` and
+  ``"unrecognized token:"`` as ``syntax_error``).
 - ``db_path`` uses URI ``?mode=ro`` to prevent writes from this connection,
   though an external process could still modify the underlying file or WAL
   concurrently.
+- ``VerificationResult.visible_summary()`` is a projection only: passing
+  ``hidden_dbs`` to ``verify_sql()`` still executes them. Training-time
+  callers should pass ``visible_dbs`` only and reserve ``hidden_dbs`` for
+  evaluation.
 
 Comparison semantics
 --------------------
@@ -83,11 +101,14 @@ Comparison semantics
   ``2**53`` are compared with full precision so ``9007199254740993`` does not
   match ``9007199254740992`` or ``9007199254740992.0``. ``-0.0`` normalizes to
   ``0.0``; ``NaN`` matches ``NaN``; ``+inf`` and ``-inf`` are distinct.
-- Multiset matching runs an exact O(N) Counter pass first. Any remaining rows
-  with float tolerance candidates are grouped by exact non-numeric cell
-  signature and matched with exact bipartite matching for groups up to 200 rows
-  (avoiding hash-bucket boundary errors) and sorted-tuple linear comparison for
-  larger residual groups.
+- Multiset matching runs an exact O(N) Counter pass first (normalizing all
+  finite integral floats, including values above ``2**53``, to exact integer
+  keys). When exact counts differ and tolerances are non-zero, full numeric
+  groups sharing an identical non-numeric cell signature are matched without
+  cancelling exact pairs first (avoiding chaining/re-pairing false negatives).
+  Single-numeric-column groups are matched exactly by sorting; multi-numeric
+  groups use exact bipartite matching up to 200 rows and a deterministic
+  sorted-tuple heuristic beyond 200 rows.
 
 JSON test-case format
 ---------------------
@@ -136,6 +157,10 @@ from typing import Any, Callable, Sequence
 
 SQLITE_AUTH_ERROR_CODE = getattr(sqlite3, "SQLITE_AUTH", 23)
 SQLITE_INTERRUPT_ERROR_CODE = getattr(sqlite3, "SQLITE_INTERRUPT", 9)
+SQLITE_TOOBIG_ERROR_CODE = getattr(sqlite3, "SQLITE_TOOBIG", 18)
+
+DEFAULT_MAX_SQL_LENGTH = 100_000
+_MAX_LIKE_PATTERN_LENGTH = 4_096
 
 _ALLOWED_AUTHORIZER_ACTIONS = frozenset(
     code
@@ -227,6 +252,7 @@ class VerifierConfig:
     timeout_seconds: float = 1.0
     max_rows: int = 10_000
     max_bytes: int = 10 * 1024 * 1024
+    max_sql_length: int = DEFAULT_MAX_SQL_LENGTH
     progress_steps: int = 10_000
     float_rel_tol: float = 1e-9
     float_abs_tol: float = 1e-9
@@ -243,6 +269,12 @@ class VerifierConfig:
             raise ValueError("max_rows must be an integer >= 1")
         if isinstance(self.max_bytes, bool) or not isinstance(self.max_bytes, int) or self.max_bytes < 1:
             raise ValueError("max_bytes must be an integer >= 1")
+        if (
+            isinstance(self.max_sql_length, bool)
+            or not isinstance(self.max_sql_length, int)
+            or self.max_sql_length < 1
+        ):
+            raise ValueError("max_sql_length must be an integer >= 1")
         if (
             isinstance(self.progress_steps, bool)
             or not isinstance(self.progress_steps, int)
@@ -615,7 +647,11 @@ def _with_main_keyword(tokens: Sequence[_Token]) -> str | None:
     return None
 
 
-def validate_sql(sql: str) -> tuple[bool, str, str]:
+def validate_sql(
+    sql: str,
+    *,
+    max_sql_length: int = DEFAULT_MAX_SQL_LENGTH,
+) -> tuple[bool, str, str]:
     """Validate that *sql* is a single read-only SQLite query.
 
     Returns ``(is_valid, error_type, error_message)``. When valid, returns
@@ -623,6 +659,14 @@ def validate_sql(sql: str) -> tuple[bool, str, str]:
     """
     if not isinstance(sql, str):
         return False, "syntax_error", "SQL must be a string"
+
+    sql_bytes = len(sql.encode("utf-8", errors="surrogatepass"))
+    if sql_bytes > max_sql_length:
+        return (
+            False,
+            "syntax_error",
+            f"SQL statement exceeds max_sql_length limit of {max_sql_length} bytes",
+        )
 
     try:
         tokens = _tokenize_sql(sql)
@@ -706,7 +750,34 @@ def _read_only_authorizer(
     return sqlite3.SQLITE_OK
 
 
-def _open_readonly_connection(db_spec: DatabaseSpec) -> sqlite3.Connection:
+def _apply_engine_limits(conn: sqlite3.Connection, config: VerifierConfig) -> None:
+    """Apply SQLite engine limits via ``Connection.setlimit`` when available."""
+    if not hasattr(conn, "setlimit"):
+        return
+    limits = (
+        ("SQLITE_LIMIT_LENGTH", config.max_bytes),
+        ("SQLITE_LIMIT_SQL_LENGTH", config.max_sql_length),
+        ("SQLITE_LIMIT_ATTACHED", 0),
+        ("SQLITE_LIMIT_LIKE_PATTERN_LENGTH", min(config.max_bytes, _MAX_LIKE_PATTERN_LENGTH)),
+    )
+    for name, value in limits:
+        limit_id = getattr(sqlite3, name, None)
+        if limit_id is None:
+            continue
+        try:
+            if hasattr(conn, "getlimit"):
+                current = conn.getlimit(limit_id)
+                if current >= 0 and value >= current:
+                    continue
+            conn.setlimit(limit_id, value)
+        except (sqlite3.Error, ValueError, OverflowError):
+            pass
+
+
+def _open_readonly_connection(
+    db_spec: DatabaseSpec,
+    config: VerifierConfig | None = None,
+) -> sqlite3.Connection:
     """Open an isolated, locked-down read-only SQLite connection for *db_spec*."""
     if db_spec.db_path is not None:
         resolved = Path(db_spec.db_path).resolve()
@@ -737,6 +808,8 @@ def _open_readonly_connection(db_spec: DatabaseSpec) -> sqlite3.Connection:
                 conn.enable_load_extension(False)
             except (AttributeError, sqlite3.OperationalError):
                 pass
+        if config is not None:
+            _apply_engine_limits(conn, config)
         conn.set_authorizer(_read_only_authorizer)
     except Exception:
         conn.close()
@@ -772,7 +845,14 @@ def _classify_sqlite_error(exc: sqlite3.Error) -> tuple[bool, str, str]:
         return True, "timeout", message
     if code == SQLITE_AUTH_ERROR_CODE or "not authorized" in lower:
         return False, "forbidden_statement", message
-    if "syntax error" in lower:
+    if code == SQLITE_TOOBIG_ERROR_CODE or "string or blob too big" in lower:
+        return True, "result_too_large", message
+    if (
+        "syntax error" in lower
+        or "incomplete input" in lower
+        or "unrecognized token:" in lower
+        or "query string is too large" in lower
+    ):
         return False, "syntax_error", message
     if lower.startswith(_MISSING_SCHEMA_PREFIXES) or any(
         sub in lower for sub in _MISSING_SCHEMA_SUBSTRINGS
@@ -788,7 +868,7 @@ def _execute_query(
 ) -> _ExecutionOutcome:
     """Validate and execute one read-only SQL query against *db_spec*."""
     started = time.monotonic()
-    valid, err_type, err_msg = validate_sql(sql)
+    valid, err_type, err_msg = validate_sql(sql, max_sql_length=config.max_sql_length)
     if not valid:
         return _ExecutionOutcome(
             syntax_valid=False,
@@ -800,7 +880,7 @@ def _execute_query(
             elapsed_ms=(time.monotonic() - started) * 1000.0,
         )
 
-    conn = _open_readonly_connection(db_spec)
+    conn = _open_readonly_connection(db_spec, config)
     deadline = time.monotonic() + config.timeout_seconds
 
     def _progress_handler() -> int:
@@ -910,14 +990,15 @@ def _canonical_cell(value: Any) -> tuple[str, Any]:
 
 
 def _exact_cell_key(cell: tuple[str, Any]) -> tuple[str, Any]:
-    """Normalize exact-comparable integers and floats to a shared hash key."""
+    """Normalize exact-comparable integers and integral floats to one key."""
     tag, val = cell
     if tag != "num":
         return cell
     if isinstance(val, int):
         return ("num_int", val)
-    # Only merge integral floats within exact IEEE-754 integer precision.
-    if val.is_integer() and abs(val) <= _EXACT_FLOAT_INT_LIMIT:
+    # Every finite IEEE-754 float with is_integer()==True represents an exact
+    # mathematical integer, including values above 2**53.
+    if val.is_integer():
         return ("num_int", int(val))
     return ("num_float", val)
 
@@ -1022,56 +1103,39 @@ def _multisets_equal(
         return True
 
     # Fast exact O(N) pass using normalized exact keys.
-    gold_exact_map: dict[tuple[tuple[str, Any], ...], list[tuple[tuple[str, Any], ...]]] = defaultdict(list)
-    cand_exact_map: dict[tuple[tuple[str, Any], ...], list[tuple[tuple[str, Any], ...]]] = defaultdict(list)
-    gold_counts: Counter[tuple[tuple[str, Any], ...]] = Counter()
-    cand_counts: Counter[tuple[tuple[str, Any], ...]] = Counter()
-
-    for row in gold_rows:
-        key = tuple(_exact_cell_key(c) for c in row)
-        gold_counts[key] += 1
-        gold_exact_map[key].append(row)
-    for row in cand_rows:
-        key = tuple(_exact_cell_key(c) for c in row)
-        cand_counts[key] += 1
-        cand_exact_map[key].append(row)
-
-    if gold_counts == cand_counts:
+    gold_keys = [tuple(_exact_cell_key(c) for c in row) for row in gold_rows]
+    cand_keys = [tuple(_exact_cell_key(c) for c in row) for row in cand_rows]
+    if Counter(gold_keys) == Counter(cand_keys):
         return True
     if rel_tol == 0.0 and abs_tol == 0.0:
         return False
 
-    # Subtract exact matches so only unmatched rows enter tolerance matching.
-    rem_gold: list[tuple[tuple[str, Any], ...]] = []
-    rem_cand: list[tuple[tuple[str, Any], ...]] = []
-    for key in gold_counts.keys() | cand_counts.keys():
-        g_cnt = gold_counts[key]
-        c_cnt = cand_counts[key]
-        if g_cnt > c_cnt:
-            rem_gold.extend(gold_exact_map[key][: g_cnt - c_cnt])
-        elif c_cnt > g_cnt:
-            rem_cand.extend(cand_exact_map[key][: c_cnt - g_cnt])
-
-    # Tolerance can only bridge rows that share identical non-numeric cells.
-    gold_groups: dict[tuple[tuple[int, tuple[str, Any]], ...], list[tuple[tuple[str, Any], ...]]] = defaultdict(list)
-    cand_groups: dict[tuple[tuple[int, tuple[str, Any]], ...], list[tuple[tuple[str, Any], ...]]] = defaultdict(list)
-    for row in rem_gold:
-        gold_groups[_non_numeric_signature(row)].append(row)
-    for row in rem_cand:
-        cand_groups[_non_numeric_signature(row)].append(row)
+    # Group full rows (do not cancel exact pairs first, which breaks tolerance
+    # chaining/re-pairing such as {0, 9e-10} vs {9e-10, 1.8e-9}).
+    gold_groups: dict[tuple[tuple[int, tuple[str, Any]], ...], list[int]] = defaultdict(list)
+    cand_groups: dict[tuple[tuple[int, tuple[str, Any]], ...], list[int]] = defaultdict(list)
+    for idx, row in enumerate(gold_rows):
+        gold_groups[_non_numeric_signature(row)].append(idx)
+    for idx, row in enumerate(cand_rows):
+        cand_groups[_non_numeric_signature(row)].append(idx)
 
     if gold_groups.keys() != cand_groups.keys():
         return False
 
-    for sig, g_list in gold_groups.items():
-        c_list = cand_groups[sig]
-        if len(g_list) != len(c_list):
+    for sig, g_indices in gold_groups.items():
+        c_indices = cand_groups[sig]
+        if len(g_indices) != len(c_indices):
             return False
-        # Skip groups with zero numeric columns (already proven unequal above).
-        num_cols = sum(1 for cell in g_list[0] if cell[0] == "num")
+        if Counter(gold_keys[i] for i in g_indices) == Counter(cand_keys[i] for i in c_indices):
+            continue
+        num_cols = sum(1 for cell in gold_rows[g_indices[0]] if cell[0] == "num")
         if num_cols == 0:
             return False
+        g_list = [gold_rows[i] for i in g_indices]
+        c_list = [cand_rows[i] for i in c_indices]
         # For 1 numeric column, sorting gives exact tolerance pairing in O(M log M).
+        # For multi-column groups above _MAX_BIPARTITE_GROUP_SIZE, fall back to
+        # sorted-tuple linear comparison.
         if num_cols == 1 or len(g_list) > _MAX_BIPARTITE_GROUP_SIZE:
             g_sorted = sorted(g_list, key=_row_numeric_sort_key)
             c_sorted = sorted(c_list, key=_row_numeric_sort_key)
@@ -1233,6 +1297,11 @@ def verify_sql(
     """
     if not visible_dbs and not hidden_dbs:
         raise ValueError("at least one database must be provided in visible_dbs or hidden_dbs")
+    for db in visible_dbs:
+        if db.is_hidden:
+            raise ValueError(
+                f"database {db.db_id!r} with is_hidden=True cannot be passed in visible_dbs"
+            )
 
     cfg = config or VerifierConfig()
     visible_results = tuple(
@@ -1612,6 +1681,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Maximum estimated bytes materialized per query (default: 10485760).",
     )
     parser.add_argument(
+        "--max-sql-length",
+        type=int,
+        default=DEFAULT_MAX_SQL_LENGTH,
+        help=f"Maximum SQL statement length in UTF-8 bytes (default: {DEFAULT_MAX_SQL_LENGTH}).",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         dest="json_output",
@@ -1635,6 +1710,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             timeout_seconds=args.timeout,
             max_rows=args.max_rows,
             max_bytes=args.max_bytes,
+            max_sql_length=args.max_sql_length,
         )
         cases = load_test_cases(args.cases_path)
     except ValueError as exc:

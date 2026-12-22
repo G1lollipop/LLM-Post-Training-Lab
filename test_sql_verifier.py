@@ -255,6 +255,23 @@ class MultiDBAndHiddenIsolationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_sql("SELECT 1", "SELECT 1")
 
+    def test_visible_dbs_rejects_explicit_is_hidden_true_before_execution(self):
+        vis = DatabaseSpec("vis", SHOP_SCHEMA, "")
+        misplaced_hidden = DatabaseSpec(
+            "secret_holdout",
+            "INVALID SQL SCHEMA SHOULD NEVER RUN",
+            "",
+            is_hidden=True,
+        )
+        with self.assertRaises(ValueError) as ctx:
+            verify_sql(
+                "SELECT name FROM customers",
+                "SELECT name FROM customers WHERE 0",
+                visible_dbs=[vis, misplaced_hidden],
+            )
+        self.assertIn("is_hidden=True", str(ctx.exception))
+        self.assertIn("secret_holdout", str(ctx.exception))
+
 
 class AdversarialWrongSQLTests(unittest.TestCase):
     def setUp(self):
@@ -546,6 +563,47 @@ class TimeoutAndSizeLimitTests(unittest.TestCase):
         )
         self.assertEqual(too_big_blob.error_type, "result_too_large")
 
+    def test_max_sql_length_and_engine_setlimit(self):
+        cfg = VerifierConfig(max_sql_length=64, max_bytes=4096, timeout_seconds=1.0)
+        long_sql = "SELECT " + "1+" * 40 + "1"
+        valid, err_type, msg = validate_sql(long_sql, max_sql_length=cfg.max_sql_length)
+        self.assertFalse(valid)
+        self.assertEqual(err_type, "syntax_error")
+        self.assertIn("max_sql_length", msg)
+
+        res_long = verify_sql_on_db("SELECT 1", long_sql, self.db, config=cfg)
+        self.assertFalse(res_long.syntax_valid)
+        self.assertFalse(res_long.execution_ok)
+        self.assertEqual(res_long.error_type, "syntax_error")
+
+        if hasattr(sqlite3.Connection, "setlimit"):
+            conn = sql_verifier._open_readonly_connection(self.db, cfg)
+            try:
+                self.assertEqual(conn.getlimit(sqlite3.SQLITE_LIMIT_LENGTH), 4096)
+                self.assertEqual(conn.getlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH), 64)
+                self.assertEqual(conn.getlimit(sqlite3.SQLITE_LIMIT_ATTACHED), 0)
+                self.assertEqual(conn.getlimit(sqlite3.SQLITE_LIMIT_LIKE_PATTERN_LENGTH), 4096)
+                # Oversized printf is bounded at engine level instead of allocating 5000 bytes.
+                row = conn.execute("SELECT printf('%5000s', 'a')").fetchone()
+                self.assertIsNone(row[0])
+            finally:
+                conn.close()
+
+        # Fallback when setlimit is unavailable must not raise.
+        sql_verifier._apply_engine_limits(object(), cfg)  # type: ignore[arg-type]
+
+        # SQLite engine error classifications.
+        toobig_exc = sqlite3.DataError("string or blob too big")
+        self.assertEqual(
+            sql_verifier._classify_sqlite_error(toobig_exc),
+            (True, "result_too_large", "string or blob too big"),
+        )
+        sqllen_exc = sqlite3.DataError("query string is too large")
+        self.assertEqual(
+            sql_verifier._classify_sqlite_error(sqllen_exc),
+            (False, "syntax_error", "query string is too large"),
+        )
+
 
 class NumericAndValueEdgeCaseTests(unittest.TestCase):
     def setUp(self):
@@ -581,6 +639,51 @@ class NumericAndValueEdgeCaseTests(unittest.TestCase):
         res = verify_sql_on_db(gold, cand, self.db)
         self.assertTrue(res.result_match, res.error_message)
 
+    def test_unordered_tolerance_chaining_without_exact_cancellation(self):
+        gold = "VALUES (0.0), (0.0000000009)"
+        cand = "VALUES (0.0000000009), (0.0000000018)"
+        for ordered in (True, False):
+            with self.subTest(ordered=ordered):
+                res = verify_sql_on_db(gold, cand, self.db, order_sensitive=ordered)
+                self.assertTrue(res.result_match, res.error_message)
+
+        gold_multi = "VALUES ('k', 0.0, 2.0), ('k', 0.0000000009, 2.0)"
+        cand_multi = "VALUES ('k', 0.0000000009, 2.0), ('k', 0.0000000018, 2.0)"
+        res_multi = verify_sql_on_db(gold_multi, cand_multi, self.db, order_sensitive=False)
+        self.assertTrue(res_multi.result_match, res_multi.error_message)
+
+        res_too_far = verify_sql_on_db(
+            "VALUES (0.0), (0.0000000009)",
+            "VALUES (0.0000000009), (0.000000003)",
+            self.db,
+            order_sensitive=False,
+        )
+        self.assertFalse(res_too_far.result_match)
+        self.assertEqual(res_too_far.error_type, "value_mismatch")
+
+    def test_large_integral_float_exact_match_with_zero_tolerance(self):
+        zero_tol = VerifierConfig(float_rel_tol=0.0, float_abs_tol=0.0)
+        for ordered in (True, False):
+            with self.subTest(ordered=ordered, case="equal"):
+                res = verify_sql_on_db(
+                    "SELECT 9007199254740994",
+                    "SELECT 9007199254740994.0",
+                    self.db,
+                    order_sensitive=ordered,
+                    config=zero_tol,
+                )
+                self.assertTrue(res.result_match, res.error_message)
+            with self.subTest(ordered=ordered, case="unequal"):
+                res = verify_sql_on_db(
+                    "SELECT 9007199254740993",
+                    "SELECT 9007199254740992.0",
+                    self.db,
+                    order_sensitive=ordered,
+                    config=zero_tol,
+                )
+                self.assertFalse(res.result_match)
+                self.assertEqual(res.error_type, "value_mismatch")
+
     def test_case_whitespace_unicode_blob_and_null_multiset(self):
         for g, c, expected in [
             ("SELECT 'Alice'", "SELECT 'alice'", False),
@@ -615,11 +718,21 @@ class ErrorFlagCategoryTests(unittest.TestCase):
         self.db = DatabaseSpec("err", SHOP_SCHEMA, SHOP_SEED_1)
 
     def test_syntax_error_flags(self):
-        res = verify_sql_on_db("SELECT 1", "SELECT * FORM customers", self.db)
-        self.assertFalse(res.syntax_valid)
-        self.assertFalse(res.execution_ok)
-        self.assertFalse(res.result_match)
-        self.assertEqual(res.error_type, "syntax_error")
+        for sql in [
+            "SELECT * FORM customers",
+            "SELECT",
+            "SELECT (1",
+            "SELECT 1 +",
+            "SELECT 1,",
+            "SELECT * FROM",
+            "SELECT $",
+        ]:
+            with self.subTest(sql=sql):
+                res = verify_sql_on_db("SELECT 1", sql, self.db)
+                self.assertFalse(res.syntax_valid)
+                self.assertFalse(res.execution_ok)
+                self.assertFalse(res.result_match)
+                self.assertEqual(res.error_type, "syntax_error")
 
     def test_missing_schema_flags(self):
         for sql in [
@@ -639,6 +752,7 @@ class ErrorFlagCategoryTests(unittest.TestCase):
         for sql in [
             "SELECT SUM(id) FROM customers WHERE SUM(id) > 1",
             "SELECT json_extract('{bad', '$.a')",
+            "SELECT abs(-9223372036854775808)",
         ]:
             with self.subTest(sql=sql):
                 res = verify_sql_on_db("SELECT 1", sql, self.db)
@@ -694,6 +808,10 @@ class ConfigAndDatabaseValidationTests(unittest.TestCase):
             VerifierConfig(max_rows=0)
         with self.assertRaises(ValueError):
             VerifierConfig(max_bytes=0)
+        with self.assertRaises(ValueError):
+            VerifierConfig(max_sql_length=0)
+        with self.assertRaises(ValueError):
+            VerifierConfig(max_sql_length=True)  # type: ignore[arg-type]
         with self.assertRaises(ValueError):
             VerifierConfig(progress_steps=0)
         with self.assertRaises(ValueError):

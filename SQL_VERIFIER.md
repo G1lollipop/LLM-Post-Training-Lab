@@ -8,7 +8,7 @@ Run a JSON test suite from the command line:
 
 ```bash
 python -m sql_verifier path/to/cases.json
-python -m sql_verifier path/to/cases.json --timeout 0.5 --max-rows 5000 --max-bytes 5242880 --json
+python -m sql_verifier path/to/cases.json --timeout 0.5 --max-rows 5000 --max-bytes 5242880 --max-sql-length 100000 --json
 ```
 
 Exit codes:
@@ -35,8 +35,9 @@ result = verify_sql(
     config=VerifierConfig(timeout_seconds=1.0, max_rows=10_000, max_bytes=10 * 1024 * 1024),
 )
 
-# Training-time callers should consume only visible_summary(), which contains
-# no held-out hidden database counts, flags, or error details.
+# Training-time callers should pass visible_dbs only (leaving hidden_dbs=()).
+# visible_summary() is a projection only: verify_sql still executes hidden_dbs
+# when they are provided, so reserve hidden_dbs for evaluation.
 visible_only = result.visible_summary()
 ```
 
@@ -93,7 +94,7 @@ Example:
 | `error_type` | `syntax_valid` | `execution_ok` | `result_match` | Meaning |
 | --- | :---: | :---: | :---: | --- |
 | `none` | `True` | `True` | `True` | Matched gold result |
-| `syntax_error` | `False` | `False` | `False` | Empty SQL, unclosed token, or SQLite syntax error |
+| `syntax_error` | `False` | `False` | `False` | Empty SQL, oversized SQL (`max_sql_length`), unclosed/unrecognized token, incomplete input, or SQLite syntax error |
 | `forbidden_statement` | `False` | `False` | `False` | Blocked statement, pragma, DDL/DML, or function |
 | `multiple_statements` | `False` | `False` | `False` | More than one statement or extra `;` separator |
 | `missing_schema` | `True` | `False` | `False` | Missing table/view/column/function or ambiguous column |
@@ -108,15 +109,21 @@ Example:
 ## Read-Only Security and Comparison Notes
 
 - Every query runs on a fresh isolated connection (in-memory from `schema_sql` + `seed_sql`, or `?mode=ro` URI for `db_path`).
-- After setup, the verifier sets `PRAGMA trusted_schema = OFF`, `PRAGMA query_only = ON`, calls `enable_load_extension(False)` when available, and installs a strict `set_authorizer` allowlist (`SELECT`, `READ` on `main`/`temp`/unnamed CTEs, `RECURSIVE`, and non-blocked `FUNCTION` calls). Functions `load_extension`, `fts3_tokenizer`, `randomblob`, `zeroblob`, `edit`, `writefile`, and `readfile` are denied.
+- `verify_sql()` rejects any `DatabaseSpec` with `is_hidden=True` passed in `visible_dbs` before executing any query.
+- After setup, the verifier sets `PRAGMA trusted_schema = OFF`, `PRAGMA query_only = ON`, calls `enable_load_extension(False)` when available, applies SQLite engine limits via `Connection.setlimit` when available (Python 3.11+: `SQLITE_LIMIT_LENGTH`, `SQLITE_LIMIT_SQL_LENGTH`, `SQLITE_LIMIT_ATTACHED=0`, `SQLITE_LIMIT_LIKE_PATTERN_LENGTH`), and installs a strict `set_authorizer` allowlist (`SELECT`, `READ` on `main`/`temp`/unnamed CTEs, `RECURSIVE`, and non-blocked `FUNCTION` calls). Functions `load_extension`, `fts3_tokenizer`, `randomblob`, `zeroblob`, `edit`, `writefile`, and `readfile` are denied.
+- Input SQL UTF-8 byte length is checked against `max_sql_length` (default `100000`) before tokenization.
 - Column names/aliases are ignored; column count is strictly enforced.
 - Type tags keep `NULL`, numbers, `str` (case- and whitespace-sensitive), and `bytes` (`BLOB`) distinct so `NULL`, `0`, `""`, `"0"`, and `b""` never collide.
-- Numbers compare with `float_rel_tol=1e-9` and `float_abs_tol=1e-9` (`1` equals `1.0`, `-0.0` normalizes to `0.0`). Integer pairs and integers above `2**53` compare with exact precision. `NaN` equals `NaN`; `+inf` and `-inf` are distinct.
-- Multiset comparison runs an exact `Counter` pass first, then groups any remaining unmatched rows by non-numeric signature and uses exact bipartite matching for residual groups up to 200 rows (avoiding rounding-bucket boundary errors) and sorted-tuple comparison for larger residual groups.
+- Numbers compare with `float_rel_tol=1e-9` and `float_abs_tol=1e-9` (`1` equals `1.0`, `-0.0` normalizes to `0.0`). Integer pairs and all finite integral floats (including values above `2**53`) normalize to exact integer keys and compare with full precision. `NaN` equals `NaN`; `+inf` and `-inf` are distinct.
+- Multiset comparison runs an exact `Counter` pass first. When exact counts differ and tolerances are non-zero, full numeric groups sharing an identical non-numeric signature are matched without cancelling exact pairs first (avoiding chaining/re-pairing false negatives). Single-numeric-column groups are matched exactly by sorting; multi-numeric groups use exact bipartite matching up to 200 rows and a deterministic sorted-tuple heuristic beyond 200 rows.
 
-## Known SQLite Limitations
+## Known SQLite Limitations and Trust Boundaries
 
-- `set_progress_handler` runs between SQLite VM instructions, not inside a single C-level function call (e.g., very large `printf()` or `replace()` calls).
-- Python's `sqlite3` does not expose `sqlite3_limit()`, so a single oversized value constructed inside SQLite C code may allocate memory before `max_bytes` inspects the fetched row. Blocking `zeroblob` and `randomblob` mitigates direct blob-allocation attacks; run untrusted adversarial workloads in a memory-limited subprocess if strict OS memory isolation is required.
-- `sqlite3_prepare_v2()` reports syntax errors, missing tables/columns, and several runtime errors as `SQLITE_ERROR`, so `missing_schema` vs `syntax_error` vs `runtime_error` is classified from SQLite's standard error message text.
+- `schema_sql` and `seed_sql` run as scripts before connection lockdown and before the query timeout deadline starts. Callers must pass trusted setup SQL only.
+- `Connection.setlimit` is used on Python 3.11+ (never raising an already-lower SQLite limit); older Python builds fall back to pre-tokenization `max_sql_length` checks, the authorizer, progress handler, and post-fetch `max_rows`/`max_bytes` caps.
+- `set_progress_handler` runs cooperatively between SQLite VM instructions, not inside a single C-level function call (e.g., pathological `LIKE` patterns or large `replace()` calls).
+- Fetched chunks materialize before the Python `max_bytes` check inspects them, and result comparison runs after the query deadline.
+- Engine limits alone do not guarantee hard process CPU or memory bounds; run untrusted adversarial candidate workloads inside an OS-level time- and memory-limited subprocess.
+- `sqlite3_prepare_v2()` reports syntax errors, incomplete input, missing tables/columns, and several runtime errors as `SQLITE_ERROR`, so `missing_schema` vs `syntax_error` vs `runtime_error` is classified from SQLite's standard error message text (`"incomplete input"` and `"unrecognized token:"` map to `syntax_error`).
 - File-backed `db_path` connections use `?mode=ro`, preventing writes through this verifier, though external processes could still modify the file or its WAL concurrently.
+- `visible_summary()` is a projection only: `verify_sql()` still executes `hidden_dbs` when passed. Pass `visible_dbs` only during training and reserve `hidden_dbs` for evaluation.
