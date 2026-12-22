@@ -1,12 +1,12 @@
 # Post-training research review and next experiments
 
-18 December 2026 · E0–E9 complete · E10 onward proposed
+21 December 2026 · E0–E10 complete · E11 onward proposed
 
-**Next decision** — Can 64 updates of online GRPO repeatedly improve strict accuracy over SFT-3000 at an acceptable generation cost? Keep SFT-3000 as the reference until replication. Freeze the KL sweep and leave the official GSM8K test split sealed.
+**Next decision** — E10 showed that 64 updates of online GRPO repeatedly improve strict accuracy over SFT-3000. The answers also get longer. Do [E11](#e11--explain-the-cost-before-shaping-rewards) next to explain that cost, starting with the saved E10 predictions, which needs no GPU. Then start the [E12](#e12--first-agentic-rl-experiment) tool-use pilot. Keep the KL sweep frozen and the official GSM8K test split sealed.
 
 ## What we learned
 
-All scores below use the same 192 development questions, IDs 065–256. The first 64 questions informed earlier choices. Both slices have been reused. The starting Qwen3.5-0.8B already had post-training. Comparisons across experiments used different data and compute budgets, so they cannot rank algorithms in general.
+Except for E10, all scores below use the same 192 development questions, IDs 065–256. The first 64 questions informed earlier choices. Both slices have been reused. The starting Qwen3.5-0.8B already had post-training. Comparisons across experiments used different data and compute budgets, so they cannot rank algorithms in general.
 
 | Question | Evidence | Decision |
 |---|---|---|
@@ -16,6 +16,7 @@ All scores below use the same 192 development questions, IDs 065–256. The firs
 | E7 · Is there a cold-start barrier? | Original → SFT-7217 increased rewarded samples from 52 to 90 out of 256, but mixed questions only from 29 to 32 out of 64. | This model already supplies relative reward signal. A learning-speed claim would require training from both starts. |
 | E8 · Does more training help? | Steps 8, 16, 32 and 64 scored 88, 85, 83 and 93. Step 64 gained 17 and lost 10 versus SFT, +3.65 percentage points, exact paired p = .248. | Replicate the fixed endpoint. Choosing the best checkpoint again would bias the estimate. |
 | E9 · Can we choose a KL coefficient? | At 16 steps, β = .001, .01 and .04 scored 87, 88 and 88. Two β = 0 runs with seed 42 scored 85 and 88. Rollouts diverged at step 2, before the first restart. | A three-question difference also occurred without changing β. One repeat cannot quantify the noise or identify its cause. |
+| E10 · Does the E8 gain replicate? | Yes. Five new runs gained 6.09 points on average on 2,048 fresh questions, 95% interval +4.56 to +7.62. Answers were 11% longer. On the old 192 questions the interval includes zero. | Use GRPO after SFT when accuracy matters more than answer length. Judge later changes on enough fresh questions. |
 
 Sources include the [experiment log](EXPERIMENTS.md), [overnight protocol](OVERNIGHT.md) and [aggregate results](night_results.json). Recovery of optimizer and RNG state is useful engineering evidence. It does not guarantee identical GPU trajectories.
 
@@ -36,16 +37,31 @@ Summing `actual_new_tokens` gives 20,199 → 23,572 (+16.7%) at the same 384-tok
 
 ## Compute
 
-E0–E9 all ran on the local 8 GB RTX 5060 Laptop GPU. Third-party compute from Google and Modal is now also available. No recorded result has used it, and where E10 runs is still open. These rules apply to every option:
+E0–E9 all ran on the local 8 GB RTX 5060 Laptop GPU. E10 ran on Modal A10 GPUs for $4.78. These rules apply to every option:
 
 - **Approval first.** Every paid run needs the owner's approval before it starts. Estimate its cost from a measured short run.
 - **No credentials in the repository.** Keep keys and tokens out of code, configuration, logs and result files.
-- **Same stack within a comparison.** Run every arm being compared on the same hardware and software stack. Existing results came from the local GPU. If E10 moves elsewhere, evaluate SFT-3000 again there and run all the new seeds there. Do not pair new cloud scores with the recorded local 86.
-- **Port before launch.** `run_night.py` accepts only an RTX 5060 Laptop GPU and locks files with Windows-only `msvcrt`. A run elsewhere needs a separate runner. Leave the hashed E7–E9 source files unchanged so the recorded run can still be audited.
+- **Same stack within a comparison.** Run every arm being compared on the same hardware and software stack. E0–E9 scores came from the local GPU and E10 scores from the A10. SFT-3000 scored 86 of 192 locally and 85 on the A10, so do not pair scores across the two.
+- **Port before launch.** `run_night.py` accepts only an RTX 5060 Laptop GPU and locks files with Windows-only `msvcrt`. A run elsewhere needs a separate runner, as E10 has in `e10_modal.py`. Leave the hashed E7–E9 source files unchanged so the recorded run can still be audited.
 
 ## E10 · Replicate first
 
-> The [fixed E10 plan](E10_PLAN.md) replaces this proposal. It uses five new seeds, a fresh 2,048-question primary set and a stricter decision rule, because the rule below passes about 40% of the time with no true effect. The text below is kept as the original proposal.
+**Done on 21 December 2026. Verdict: replicated.** Five new training runs beat SFT-3000 by 6.09 percentage points on average on 2,048 fresh questions, 95% interval +4.56 to +7.62. The five changes ranged from +5.42 to +6.59.
+
+| Measure, 2,048 questions | SFT-3000 | Mean of five GRPO runs | Range |
+|---|---:|---:|---:|
+| Correct | 928 | 1,052.8 | 1,039 to 1,063 |
+| Valid final lines | 1,977 | 1,975.6 | 1,953 to 1,993 |
+| Capped answers | 69 | 71.0 | 52 to 94 |
+| Mean tokens per answer | 99.1 | 110.2 | 106.3 to 116.0 |
+| Correct per 1,000 tokens | 4.57 | 4.67 | 4.38 to 4.88 |
+
+The accuracy question is answered for this recipe and this SFT-3000 checkpoint. The open question is cost: answers are 11% longer, and runs differ in how often they hit the cap. The [experiment log](EXPERIMENTS.md#e10--does-the-grpo-gain-replicate) has every seed, the secondary sets, the cost and the deviations.
+
+<details>
+<summary>Original proposal, replaced by the <a href="E10_PLAN.md">fixed E10 plan</a> before any run</summary>
+
+The plan used five new seeds, a fresh primary set and a stricter decision rule, because the rule below passes about 40% of the time with no true effect.
 
 1. **Freeze the comparison.** Use the same SFT-3000 policy and frozen reference, ordered E8 training IDs, prompt v3, β = 0, G = 4, 16 prompts per update, 256 sampled tokens maximum, temperature .8, top-p 1 and learning rate 1e-5. Keep the E8 process boundaries at 8, 16, 32 and 64. Score only step 64 with the existing greedy settings on both slices.
 2. **Separate random sources.** The current worker uses one seed for selection and generation. Keep selection at 42. Add independent training seeds 43, 44 and 45 with separate manifests and output directories. Verify ordered hashes against E8, test resume and seed mismatch rejection, and check that seed 42 reproduces the original configuration. Keep the historical runner and artifacts available for audit.
@@ -54,18 +70,22 @@ E0–E9 all ran on the local 8 GB RTX 5060 Laptop GPU. Third-party compute from 
 
 **Proposed decision rule** — Advance the accuracy hypothesis if at least two new runs beat the SFT-3000 score and the three-run mean exceeds it. That score is 86 on the local GPU. On another platform, use the score measured there. This is a screening rule with three seeds. If it fails, keep SFT as default and publish the instability. If it passes but mean caps exceed SFT-3000's (9 on the local GPU) or pooled token efficiency falls below SFT, prioritize E11. If it passes without either regression, proceed to the tool-use pilot. Defer any claim of generalization until a separate frozen evaluation.
 
+</details>
+
 ## Published models
 
-[SFT-3000](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-SFT-LoRA) and [E8 step 64](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-GRPO-LoRA) are published on Hugging Face as LoRA adapters. If E10 changes the conclusion about GRPO, update its card.
+[SFT-3000](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-SFT-LoRA) and [E8 step 64](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-GRPO-LoRA) are published on Hugging Face as LoRA adapters. The [GRPO card](model_cards/Qwen3.5-0.8B-GSM8K-GRPO-LoRA.md) in this repository now reports E10. The copy on Hugging Face changes only when the owner approves an update. The published adapter is the E8 run with seed 42. It was not part of E10 and has no score on the fresh questions.
 
 The two adapters alone cannot pass `inputs()` in `night_worker.py`. It checks the weights, config and `progress.json` of all five SFT checkpoints, plus `results/sft/training.json` and `results/gsm8k-v3/manifest.json`. The published configs also name the Hugging Face base model instead of a local folder, so their hashes differ from the ones in the recorded plan.
 
 ## E11 · Explain the cost before shaping rewards
 
-- First reuse predictions. Break down changed outcomes by length and EOS. Inspect training-only examples for repeated calculations, missing final lines and arithmetic errors. Keep development examples out of training and reward construction.
-- If truncation persists, compare SFT and the preselected seed 43 on the full slice at 384 and 512 greedy tokens. Count recovered correct answers, extra wrong answers and incremental tokens. A longer budget helps diagnose clipping. It cannot establish the cause of training drift.
+- First reuse the E10 predictions, which cover five runs and 2,048 questions. Break down changed outcomes by length and EOS. Inspect training-only examples for repeated calculations, missing final lines and arithmetic errors. Keep development examples out of training and reward construction.
+- Seeds 46 and 47 hit the cap more often than SFT-3000, and seeds 43 to 45 less often. Compare SFT and the preselected seed 43 on the 192 questions at 384 and 512 greedy tokens. Count recovered correct answers, extra wrong answers and incremental tokens. A longer budget helps diagnose clipping. It cannot establish the cause of training drift.
 - If repeated tails are common in training samples, pilot one bounded repetition penalty on correct EOS completions only. Freeze the detector and weight using training data, test short wrong answers and legitimate repeated calculations, then compare against the matched E10 control. Reject the change if accuracy falls or efficiency fails to improve. Report training reward separately from the unchanged evaluator.
 - Reopen KL only for a specific drift question. Measure forward KL after updates on identical frozen training prefixes and compare β = 0 with .04 under matched seeds and restarts. Use .04 as a diagnostic candidate. Require replicated downstream evidence before selecting it.
+
+- Score any new training change on questions that did not suggest it. The E10 primary set has now been used once, and reading its answers for this analysis uses it further. The plan left 1,005 fresh questions unused. They give a wider interval than 2,048, so estimate the power first.
 
 ## E12 · First agentic RL experiment
 
