@@ -272,6 +272,21 @@ class TinyRunTests(unittest.TestCase):
         self.assertEqual(report["overlap_descriptive"]["exact"], 5)
         self.assertNotIn("baker", (self.run_root / "report.json").read_text() + (self.run_root / "flags.json").read_text())
         reporting.show(self.run_root)
+        path, text = self.run_root / "report.json", (self.run_root / "report.json").read_text()
+
+        def show_changed(change):
+            data = json.loads(text)
+            change(data)
+            path.write_text(json.dumps(data))
+            reporting.show(self.run_root)
+        # A report written on Linux may differ in the last digit. Any real change must still fail.
+        show_changed(lambda d: d["primary"].update(high=d["primary"]["high"] + 1e-16))
+        for change in (lambda d: d["primary"].update(high=d["primary"]["high"] + 1e-6),
+                       lambda d: d["models"]["original"].update(correct=d["models"]["original"]["correct"] + 1),
+                       lambda d: d.update(verdict="replicated" if d["verdict"] != "replicated" else "worse")):
+            with self.assertRaisesRegex(ValueError, "differs from its flags"):
+                show_changed(change)
+        path.write_text(text)
         saved = batch.read_bytes()
         batch.write_bytes(re.sub(rb'"tokens": \d+', b'"tokens": 99', saved, count=1))
         with self.assertRaisesRegex(ValueError, "Changed answers"):
