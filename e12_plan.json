@@ -1,0 +1,18 @@
+{
+  "experiment": "E12",
+  "frozen_on": "2026-12-21",
+  "seeds": [51, 52, 53],
+  "smoke_seed": 9001,
+  "cap": 256,
+  "traces": {"batch": 16, "lr": 0.0001, "micro": 8, "ladder": [8, 16, 32, 64]},
+  "grpo": {"batch": 16, "group": 4, "updates": 64, "lr": 0.00001, "temperature": 0.8, "micro": 8, "rollout_tasks": 8},
+  "gates": {"valid_call_rate": 0.8, "mixed_groups": 0.25},
+  "tasks": {
+    "traces": {"split": "train", "per_template": {"hard": 32, "easy": 11}, "count": 1024},
+    "online": {"split": "train", "per_template": {"hard": 32, "easy": 11}, "count": 1024},
+    "gate_calls": {"split": "dev", "per_template": {"hard": 4}, "sha256": "33ad24624fccec8ba0a9ee5c817ca94fbb1905943615cb4f9495d77c52eb19c3"},
+    "gate_groups": {"split": "train", "per_template": {"hard": 2}, "sha256": "66e5137cc467d944514637f67c3d10094c6c8e4783e4a501c5450f3f70524532"},
+    "final": {"split": "eval", "per_template": {"hard": 24, "easy": 8}, "sha256": "d883f466ab63877747c57885e3d03e822fe662619b8a407478db164d0444bca1"}
+  },
+  "evaluation": {"batch": 32, "primary": "online minus traces, hard tasks, tools on", "smallest_useful_change": 0.03}
+}
