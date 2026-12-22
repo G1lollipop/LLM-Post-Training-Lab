@@ -67,6 +67,40 @@ class PlanTests(unittest.TestCase):
         self.assertGreater(min(r["pass_rate"] for r in rows if r["effect"] >= 0.04), 0.9)
 
 
+class ResultTests(unittest.TestCase):
+    def test_published_tables_match_the_recorded_run(self):
+        data = read("official_test_results.json")
+        self.assertEqual((data["stage"], data["plan_sha256"], list(data["models"])),
+                         ("final", official_test.plan_hash(), NAMES))
+        reference, labels = data["models"]["sft-3000"]["correct"], {"original": "| Original Qwen3.5-0.8B |",
+                                                                  "sft-3000": "| SFT-3000 |"}
+        labels.update({f"grpo-seed-{s}": f"| GRPO, seed {s} |" for s in range(43, 48)})
+        cards = {p.name: p for p in Path("model_cards").glob("*.md")}
+        sft, grpo = (cards[f"Qwen3.5-0.8B-GSM8K-{k}-LoRA.md"] for k in ("SFT", "GRPO"))
+        published, ours = "grpo-e8-seed-42", "| **This adapter ("
+        names = {Path("README.md"): dict(labels, **{published: "| Published GRPO adapter"}),
+                 Path("EXPERIMENTS.md"): dict(labels, **{published: "| Published GRPO adapter"}),
+                 grpo: dict(labels, **{published: ours}), sft: {"original": labels["original"], "sft-3000": ours}}
+        primary = data["primary"]
+        for path, rows in names.items():
+            text = path.read_text(encoding="utf-8")
+            self.assertIn(f"{100 * primary['low']:+.2f} to {100 * primary['high']:+.2f}", text)
+            table = text.split("| Model | Correct (of 1,319)")[1].splitlines()
+            for name, start in rows.items():
+                with self.subTest(path.name, row=name):
+                    m, pair = data["models"][name], data["models"][name]["against_sft"]
+                    change = ["reference", ""] if pair is None else [
+                        f"{100 * (m['correct'] - reference) / data['questions']:+.2f}", f"{pair['gains']} / {pair['losses']}"]
+                    line = next(s for s in table if s.startswith(start))
+                    self.assertEqual([c.strip() for c in line.split("|")[2:-1]], [
+                        f"{m['correct']:,} ({m['accuracy']:.1%})", *change, f"{m['lenient_correct']:,}", f"{m['valid']:,}",
+                        str(m["capped"]), f"{m['mean_tokens']:.1f}", f"{m['correct_per_1000_tokens']:.2f}"])
+        for path in ("README.md", "EXPERIMENTS.md"):
+            text = Path(path).read_text(encoding="utf-8")
+            for r in (*data["secondary"].values(), *data["lenient_descriptive"].values()):
+                self.assertIn(f"{100 * r['low']:+.2f} to {100 * r['high']:+.2f}", text)
+
+
 class ImageTests(unittest.TestCase):
     def test_the_container_files_are_enough_to_run_and_report(self):
         """Import everything from a folder that holds only the files in the Modal image."""

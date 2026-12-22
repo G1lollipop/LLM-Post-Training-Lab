@@ -220,7 +220,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn(f'ADAPTER = "{release.repo_id}"', text)
                 self.assertIn(pub.recorded_weights(release), text)
                 self.assertEqual(text.count(PROMPTS["v3"]), 2)
-                self.assertIn("official test split has not been used", text)
+                self.assertIn("### Official GSM8K test split", text)
                 compile(text.split("```python\n")[1].split("```")[0], release.name, "exec")
 
     def test_card_numbers_match_the_result_files(self):

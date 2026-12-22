@@ -18,7 +18,7 @@ tags:
 
 # Qwen3.5-0.8B GSM8K SFT LoRA
 
-A rank-8 LoRA adapter for [Qwen/Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) (revision `2fc06364715b967f1860aea9cf38778875588b17`), fine-tuned with supervised learning (SFT) on 3,000 grade-school math solutions from the GSM8K train file. It solved 86 of 192 held-out development questions, against 66 for the original model.
+A rank-8 LoRA adapter for [Qwen/Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) (revision `2fc06364715b967f1860aea9cf38778875588b17`), fine-tuned with supervised learning (SFT) on 3,000 grade-school math solutions from the GSM8K train file. On the official GSM8K test split it solved 578 of 1,319 questions (43.8%), against 426 (32.3%) for the original model.
 
 It is a small research artifact from [LLM-Post-Training-Lab](https://github.com/G1lollipop/LLM-Post-Training-Lab), a project that compares SFT, DPO and GRPO on one 8 GB laptop GPU. The project calls it SFT-3000.
 
@@ -94,7 +94,7 @@ The rendered prompt ends with a blank line after `</think>`.
 
 ## Results
 
-The scores are on **development questions held out from the GSM8K train file**, not on the GSM8K test set. The official test split has not been used. Both slices were reused many times during the project, so treat the scores as exploratory. Do not compare them with published GSM8K test scores.
+The scores in this first table are on **development questions held out from the GSM8K train file**, not on the GSM8K test set. For test scores, see [Official GSM8K test split](#official-gsm8k-test-split). Both slices were reused many times during the project, so treat the scores as exploratory. Do not compare them with published GSM8K test scores.
 
 | Model | Primary slice (192) | Secondary slice (64) | Valid final lines (192) | Hit the 384-token cap (192) | Tokens generated (192) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -102,6 +102,24 @@ The scores are on **development questions held out from the GSM8K train file**, 
 | **This adapter (SFT-3000)** | **86 (44.8%)** | **32 (50.0%)** | 183 | 9 | 20,199 |
 
 On the primary slice this adapter solved 41 questions that the original model missed and lost 21 that it had solved (exact McNemar p = .015, not adjusted for multiple comparisons). Part of the gain is formatting: 10 of the 41 gains were questions where the original model gave no valid final line.
+
+### Official GSM8K test split
+
+The project used the official test split once, with models, scoring and decision rule [fixed in advance](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/main/OFFICIAL_TEST_PLAN.md). All models ran on an NVIDIA A10 in batches of 64, with the prompt and decoding above.
+
+| Model | Correct (of 1,319) | Change | Gains / losses | Lenient score | Valid final lines | Hit the 384-token cap | Mean tokens | Correct per 1,000 tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original Qwen3.5-0.8B | 426 (32.3%) | -11.52 | 139 / 291 | 446 | 1,063 | 220 | 146.8 | 2.20 |
+| **This adapter (SFT-3000)** | 578 (43.8%) | reference |  | 579 | 1,263 | 51 | 101.4 | 4.32 |
+| **Mean of the five E10 runs** | **661.6 (50.2%)** | **+6.34** | | 662.6 | 1,275.2 | 41.6 | 110.4 | 4.54 |
+
+Change is in percentage points against SFT-3000. The lenient score accepts the last number anywhere in the answer. The mean row divides total correct answers by total tokens.
+
+- This adapter beat the original model by 11.52 percentage points (97.5% interval +8.07 to +14.98). The interval covers variation between questions, not between SFT training runs.
+- Under the lenient score the gain is 10.08 points, so a small part of it is format. The original model also hit the token cap far more often, and a longer cap was not tested.
+- Five models that continued this adapter with 64 GRPO updates scored 6.34 points higher on average (95% interval +4.12 to +8.55), with 9% longer answers. One such adapter is [published](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-GRPO-LoRA).
+- Do not compare these scores directly with published GSM8K results. They use one prompt, a strict final line, a 384-token cap and no worked examples. The base model may have seen the test questions during pretraining.
+- These results were not used to train, select or change any model.
 
 ## Training
 
