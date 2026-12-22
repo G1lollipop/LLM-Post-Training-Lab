@@ -9,12 +9,13 @@ import modal
 
 from e10_data import HERE, check, read
 from e10_modal import INPUTS, git_revision, image as e10_image, inputs, runs as e10_runs
-from official_test import PLAN, STAGES, approve, ceiling, finish, run_job
+from official_test import PLAN, SOURCES, STAGES, approve, ceiling, finish, run_job
+import official_test_report  # noqa: F401. A container that cannot write the report must fail at startup.
 
 LIMITS = read(PLAN)["limits"]
 RUNS = "/official-runs"
 
-image = (e10_image.add_local_python_source("official_test", "official_test_report", "official_test_modal")
+image = (e10_image.add_local_python_source(*(name for name in SOURCES if name != "e10_modal"))
          .add_local_file(PLAN, "/root/official_test_plan.json"))
 app = modal.App("llm-lab-official-test", image=image, include_source=False)
 runs = modal.Volume.from_name("llm-lab-official-test-runs", create_if_missing=True, version=2)

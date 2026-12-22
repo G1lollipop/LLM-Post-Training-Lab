@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,6 +17,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
+import e10_data
 import e10_stats
 import official_test
 import official_test_modal
@@ -62,6 +65,21 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(all((r["seeds"], r["questions"]) == (5, 1319) for r in rows))
         self.assertLess(max(r["pass_rate"] for r in rows if r["effect"] == 0), 0.03)
         self.assertGreater(min(r["pass_rate"] for r in rows if r["effect"] >= 0.04), 0.9)
+
+
+class ImageTests(unittest.TestCase):
+    def test_the_container_files_are_enough_to_run_and_report(self):
+        """Import everything from a folder that holds only the files in the Modal image."""
+        with TemporaryDirectory() as d:
+            for name in (*e10_data.SOURCES, *official_test.SOURCES):
+                shutil.copy(official_test.HERE / f"{name}.py", d)
+            for name in ("e10_plan.json", "e10_ids.json", "official_test_plan.json"):
+                shutil.copy(official_test.HERE / name, d)
+            environment = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+            for command in (["official_test_modal.py"], ["official_test_report.py", "--help"],
+                            ["official_test.py", "--help"]):
+                result = subprocess.run([sys.executable, *command], cwd=d, env=environment, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class AccessTests(unittest.TestCase):
