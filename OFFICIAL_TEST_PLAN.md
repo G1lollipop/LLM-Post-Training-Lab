@@ -149,6 +149,13 @@ foreach ($file in 'report.json', 'flags.json') {
 - **What changed:** the image now has every file, a container stops at startup if the report cannot load, and a CI test imports the code from a folder with only the packaged files. The launch command also changed, because the first version ran in an environment without PyTorch and could not start.
 - **What did not change:** the machine-readable plan and its hash, the models, data, scoring, comparisons and limits.
 
-A second rehearsal needs its own approval. Rehearsal scores are not evidence for anything.
+### Second rehearsal, 21 December 2026
+
+`rehearsal-2` completed the joint report on Modal. All 1,024 answers matched `rehearsal-1`, and it cost $0.17. The local `show` step then rejected the report, so the final run did not start.
+
+- **Cause:** `show` recomputes the report and required exact equality. Linux and Windows rounded 2 of 164 values differently, by less than 1e-16.
+- **What changed:** `show` now accepts rounding differences in decimal numbers. Counts, verdicts and all other values must still match exactly. The code that generates, scores and writes the report did not change.
+
+Rehearsal scores are not evidence for anything.
 
 `report.json` holds aggregates and can be published. `flags.json` holds one row of flags and a question hash per question, with no text.

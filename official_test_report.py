@@ -153,13 +153,24 @@ def write(root, stage):
         **summarize(flags)))
 
 
+def same(a, b):
+    """Exact match, except that numbers with decimals may differ by rounding between Linux and Windows."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(same, a, b))
+    if isinstance(a, float) and isinstance(b, float):
+        return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-12)
+    return type(a) is type(b) and a == b
+
+
 def show(folder):
     """Recompute the report from the per-question flags, then print it."""
     data, flags = read(folder / "report.json"), read(folder / "flags.json")
     check(data["plan_sha256"] == plan_hash() and data["flags_sha256"] == checksum(folder / "flags.json"),
           "The report does not belong to this plan")
     fresh = json.loads(json.dumps(summarize(flags)))
-    check({k: data[k] for k in fresh} == fresh, "The report differs from its flags")
+    check(same({k: data[k] for k in fresh}, fresh), "The report differs from its flags")
     pp = lambda r: f"{100 * r['delta']:+.2f} points ({100 * r['low']:+.2f} to {100 * r['high']:+.2f})"
     print(f"{data['stage']}: {data['questions']} questions. Verdict: {data['verdict']}. "
           f"GRPO minus SFT-3000 {pp(data['primary'])}")
