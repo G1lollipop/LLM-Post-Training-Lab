@@ -97,18 +97,25 @@ Comparison semantics
   ``'0'``, and ``b''`` never collide.
 - Integers and floats compare numerically with configurable tolerance
   (default ``rel_tol=1e-9, abs_tol=1e-9``), so ``1`` equals ``1.0`` and minor
-  floating-point drift matches. Exact ``int`` pairs and integers above
-  ``2**53`` are compared with full precision so ``9007199254740993`` does not
-  match ``9007199254740992`` or ``9007199254740992.0``. ``-0.0`` normalizes to
-  ``0.0``; ``NaN`` matches ``NaN``; ``+inf`` and ``-inf`` are distinct.
-- Multiset matching runs an exact O(N) Counter pass first (normalizing all
-  finite integral floats, including values above ``2**53``, to exact integer
-  keys). When exact counts differ and tolerances are non-zero, full numeric
-  groups sharing an identical non-numeric cell signature are matched without
-  cancelling exact pairs first (avoiding chaining/re-pairing false negatives).
-  Single-numeric-column groups are matched exactly by sorting; multi-numeric
-  groups use exact bipartite matching up to 200 rows and a deterministic
-  sorted-tuple heuristic beyond 200 rows.
+  floating-point drift matches. When both tolerances are ``0.0``, integer pairs
+  and all finite integral floats (including values above ``2**53``) normalize
+  to exact integer keys and compare with full precision. When tolerances are
+  non-zero, ``math.isclose`` applies to float comparisons (so distinct large
+  integral floats such as ``9007199254740994.0`` and ``9007199254740996.0``
+  match under default ``rel_tol=1e-9``), while ``int``/``int`` pairs and
+  ``int`` vs ``float`` comparisons with ``abs(int) > 2**53`` remain exact.
+  ``-0.0`` normalizes to ``0.0``; ``NaN`` matches ``NaN``; ``+inf`` and
+  ``-inf`` are distinct.
+- For core ``INTEGER``, ``TEXT``, and ``NULL`` workloads requiring exact typed
+  multiset comparison, pass ``VerifierConfig(float_rel_tol=0.0, float_abs_tol=0.0)``.
+- Multiset matching runs an exact O(N) Counter pass first. When exact counts
+  differ and tolerances are non-zero, full numeric groups sharing an identical
+  non-numeric cell signature are checked in aligned order first, then reduced
+  by isolating exact-count keys unreachable via ``_rows_equal`` from any
+  differing key (avoiding both chaining/re-pairing false negatives and blowing
+  up bipartite matching with distant identical rows). The active component is
+  checked by sorted pairing and, up to 200 active rows, exact bipartite
+  matching.
 
 JSON test-case format
 ---------------------
@@ -179,6 +186,8 @@ _BLOCKED_FUNCTIONS = frozenset(
         "fts3_tokenizer",
         "randomblob",
         "zeroblob",
+        "printf",
+        "format",
         "edit",
         "writefile",
         "readfile",
@@ -229,6 +238,7 @@ _MISSING_SCHEMA_SUBSTRINGS = ("has no column named",)
 
 _EXACT_FLOAT_INT_LIMIT = 1 << 53
 _MAX_BIPARTITE_GROUP_SIZE = 200
+_MAX_BFS_CHECKS = 200_000
 _FETCH_CHUNK_SIZE = 256
 
 EXECUTION_ERROR_TYPES = frozenset(
@@ -1090,6 +1100,75 @@ def _row_numeric_sort_key(row: Sequence[tuple[str, Any]]) -> tuple[int | float, 
     return tuple(cell[1] for cell in row if cell[0] == "num")
 
 
+def _row_rep_key(row: Sequence[tuple[str, Any]]) -> tuple[tuple[str, bool, Any], ...]:
+    """Key distinguishing int vs float types so tolerance adjacency is uniform."""
+    return tuple((tag, type(val) is int, val) for tag, val in row)
+
+
+def _isolate_tolerance_component(
+    g_list: Sequence[tuple[tuple[str, Any], ...]],
+    c_list: Sequence[tuple[tuple[str, Any], ...]],
+    g_keys: Sequence[tuple[tuple[str, Any], ...]],
+    c_keys: Sequence[tuple[tuple[str, Any], ...]],
+    rel_tol: float,
+    abs_tol: float,
+) -> tuple[list[tuple[tuple[str, Any], ...]], list[tuple[tuple[str, Any], ...]]]:
+    """Return active sub-multisets connected to exact-count diffs.
+
+    Exact keys that have equal counts on both sides and are unreachable via
+    ``_rows_equal`` from any differing key cannot participate in any valid
+    cross-component edge. Removing them preserves exact equivalence while
+    preventing distant identical rows from inflating bipartite matching.
+    """
+    g_counts = Counter(g_keys)
+    c_counts = Counter(c_keys)
+    active_keys = {k for k in g_counts.keys() | c_counts.keys() if g_counts[k] != c_counts[k]}
+
+    key_to_reps: dict[tuple[tuple[str, Any], ...], set[tuple[tuple[str, bool, Any], ...]]] = defaultdict(set)
+    rep_to_row: dict[tuple[tuple[str, bool, Any], ...], tuple[tuple[str, Any], ...]] = {}
+    rep_to_key: dict[tuple[tuple[str, bool, Any], ...], tuple[tuple[str, Any], ...]] = {}
+
+    for row, key in zip(g_list, g_keys):
+        rep = _row_rep_key(row)
+        key_to_reps[key].add(rep)
+        rep_to_row.setdefault(rep, row)
+        rep_to_key[rep] = key
+    for row, key in zip(c_list, c_keys):
+        rep = _row_rep_key(row)
+        key_to_reps[key].add(rep)
+        rep_to_row.setdefault(rep, row)
+        rep_to_key[rep] = key
+
+    inactive_reps = {
+        rep for key, reps in key_to_reps.items() if key not in active_keys for rep in reps
+    }
+    queue = [rep for key in active_keys for rep in key_to_reps[key]]
+    checks = 0
+    head = 0
+    while head < len(queue) and inactive_reps:
+        cur_row = rep_to_row[queue[head]]
+        head += 1
+        newly_active_keys: list[tuple[tuple[str, Any], ...]] = []
+        for other_rep in tuple(inactive_reps):
+            checks += 1
+            if checks > _MAX_BFS_CHECKS:
+                return list(g_list), list(c_list)
+            if _rows_equal(cur_row, rep_to_row[other_rep], rel_tol, abs_tol):
+                newly_active_keys.append(rep_to_key[other_rep])
+        for nkey in newly_active_keys:
+            if nkey not in active_keys:
+                active_keys.add(nkey)
+                for rep in key_to_reps[nkey]:
+                    if rep in inactive_reps:
+                        inactive_reps.remove(rep)
+                        queue.append(rep)
+
+    return (
+        [row for row, key in zip(g_list, g_keys) if key in active_keys],
+        [row for row, key in zip(c_list, c_keys) if key in active_keys],
+    )
+
+
 def _multisets_equal(
     gold_rows: Sequence[tuple[tuple[str, Any], ...]],
     cand_rows: Sequence[tuple[tuple[str, Any], ...]],
@@ -1110,8 +1189,7 @@ def _multisets_equal(
     if rel_tol == 0.0 and abs_tol == 0.0:
         return False
 
-    # Group full rows (do not cancel exact pairs first, which breaks tolerance
-    # chaining/re-pairing such as {0, 9e-10} vs {9e-10, 1.8e-9}).
+    # Group rows by identical non-numeric signature.
     gold_groups: dict[tuple[tuple[int, tuple[str, Any]], ...], list[int]] = defaultdict(list)
     cand_groups: dict[tuple[tuple[int, tuple[str, Any]], ...], list[int]] = defaultdict(list)
     for idx, row in enumerate(gold_rows):
@@ -1126,24 +1204,35 @@ def _multisets_equal(
         c_indices = cand_groups[sig]
         if len(g_indices) != len(c_indices):
             return False
-        if Counter(gold_keys[i] for i in g_indices) == Counter(cand_keys[i] for i in c_indices):
+        g_group_keys = [gold_keys[i] for i in g_indices]
+        c_group_keys = [cand_keys[i] for i in c_indices]
+        if Counter(g_group_keys) == Counter(c_group_keys):
             continue
         num_cols = sum(1 for cell in gold_rows[g_indices[0]] if cell[0] == "num")
         if num_cols == 0:
             return False
         g_list = [gold_rows[i] for i in g_indices]
         c_list = [cand_rows[i] for i in c_indices]
-        # For 1 numeric column, sorting gives exact tolerance pairing in O(M log M).
-        # For multi-column groups above _MAX_BIPARTITE_GROUP_SIZE, fall back to
-        # sorted-tuple linear comparison.
-        if num_cols == 1 or len(g_list) > _MAX_BIPARTITE_GROUP_SIZE:
-            g_sorted = sorted(g_list, key=_row_numeric_sort_key)
-            c_sorted = sorted(c_list, key=_row_numeric_sort_key)
-            if not all(_rows_equal(g, c, rel_tol, abs_tol) for g, c in zip(g_sorted, c_sorted)):
+
+        # Fast path: aligned order already proves a valid pairing.
+        if all(_rows_equal(g, c, rel_tol, abs_tol) for g, c in zip(g_list, c_list)):
+            continue
+
+        # Isolate only exact keys reachable from differing keys so distant
+        # identical rows do not inflate bipartite matching, while preserving
+        # tolerance chaining and mixed int/float pairing.
+        active_g, active_c = _isolate_tolerance_component(
+            g_list, c_list, g_group_keys, c_group_keys, rel_tol, abs_tol
+        )
+        g_sorted = sorted(active_g, key=_row_numeric_sort_key)
+        c_sorted = sorted(active_c, key=_row_numeric_sort_key)
+        if all(_rows_equal(g, c, rel_tol, abs_tol) for g, c in zip(g_sorted, c_sorted)):
+            continue
+        if len(active_g) <= _MAX_BIPARTITE_GROUP_SIZE:
+            if not _bipartite_rows_match(active_g, active_c, rel_tol, abs_tol):
                 return False
         else:
-            if not _bipartite_rows_match(g_list, c_list, rel_tol, abs_tol):
-                return False
+            return False
 
     return True
 

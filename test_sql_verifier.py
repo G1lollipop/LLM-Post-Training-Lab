@@ -399,6 +399,9 @@ class SecurityAndReadOnlyTests(unittest.TestCase):
             "SELECT randomblob(1000000)",
             "SELECT zeroblob(1000000)",
             "SELECT fts3_tokenizer('simple')",
+            "SELECT printf('%5000s', 'a')",
+            "SELECT format('%5000s', 'a')",
+            "SELECT length(printf('%5000s', 'a')) IS NULL",
             "SELECT * FROM pragma_table_info('customers')",
         ]
         for sql in blocked:
@@ -408,6 +411,31 @@ class SecurityAndReadOnlyTests(unittest.TestCase):
                 self.assertFalse(res.execution_ok)
                 self.assertFalse(res.result_match)
                 self.assertEqual(res.error_type, "forbidden_statement")
+
+    def test_printf_and_format_fail_closed_on_both_sides(self):
+        cfg = VerifierConfig(max_bytes=4096, timeout_seconds=1.0)
+        for fn in ("printf", "format"):
+            expr = f"SELECT {fn}('%5000s', 'a')"
+            with self.subTest(fn=fn, side="candidate"):
+                res_cand = verify_sql_on_db("SELECT NULL", expr, self.db, config=cfg)
+                self.assertFalse(res_cand.result_match)
+                self.assertFalse(res_cand.syntax_valid)
+                self.assertFalse(res_cand.execution_ok)
+                self.assertEqual(res_cand.error_type, "forbidden_statement")
+            with self.subTest(fn=fn, side="gold"):
+                res_gold = verify_sql_on_db(expr, "SELECT NULL", self.db, config=cfg)
+                self.assertFalse(res_gold.result_match)
+                self.assertEqual(res_gold.error_type, "gold_error")
+                self.assertEqual(res_gold.gold_error_type, "forbidden_statement")
+            with self.subTest(fn=fn, side="length_isnull"):
+                res_len = verify_sql_on_db(
+                    "SELECT 1",
+                    f"SELECT length({fn}('%5000s', 'a')) IS NULL",
+                    self.db,
+                    config=cfg,
+                )
+                self.assertFalse(res_len.result_match)
+                self.assertEqual(res_len.error_type, "forbidden_statement")
 
     def test_multiple_statements_rejected(self):
         cases = [
@@ -583,9 +611,12 @@ class TimeoutAndSizeLimitTests(unittest.TestCase):
                 self.assertEqual(conn.getlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH), 64)
                 self.assertEqual(conn.getlimit(sqlite3.SQLITE_LIMIT_ATTACHED), 0)
                 self.assertEqual(conn.getlimit(sqlite3.SQLITE_LIMIT_LIKE_PATTERN_LENGTH), 4096)
-                # Oversized printf is bounded at engine level instead of allocating 5000 bytes.
-                row = conn.execute("SELECT printf('%5000s', 'a')").fetchone()
-                self.assertIsNone(row[0])
+                # Engine length limit raises SQLITE_TOOBIG for oversized string construction.
+                with self.assertRaises(sqlite3.DataError):
+                    conn.execute("SELECT '" + "a" * 3000 + "' || '" + "a" * 3000 + "'").fetchall()
+                # printf/format are denied before execution so they cannot silently return NULL.
+                with self.assertRaises(sqlite3.OperationalError):
+                    conn.execute("SELECT printf('%5000s', 'a')").fetchall()
             finally:
                 conn.close()
 
@@ -660,6 +691,40 @@ class NumericAndValueEdgeCaseTests(unittest.TestCase):
         )
         self.assertFalse(res_too_far.result_match)
         self.assertEqual(res_too_far.error_type, "value_mismatch")
+
+    def test_mixed_int_float_two_row_unordered_and_reversed(self):
+        gold = "VALUES (3000000000), (3000000001.0)"
+        for cand in (
+            "VALUES (3000000002.0), (3000000001)",
+            "VALUES (3000000001), (3000000002.0)",
+        ):
+            with self.subTest(cand=cand):
+                res = verify_sql_on_db(gold, cand, self.db, order_sensitive=False)
+                self.assertTrue(res.result_match, res.error_message)
+        res_ordered = verify_sql_on_db(
+            gold,
+            "VALUES (3000000002.0), (3000000001)",
+            self.db,
+            order_sensitive=True,
+        )
+        self.assertTrue(res_ordered.result_match, res_ordered.error_message)
+
+    def test_large_mixed_numeric_group_over_200_rows_aligned_and_shuffled(self):
+        # 199 identical (2, 2) rows plus 2 tolerance-paired rows = 201 rows total.
+        pad = ", ".join(["(2, 2)"] * 199)
+        gold = f"VALUES (0.0, 0), (5e-10, 1), {pad}"
+        cand_aligned = f"VALUES (5e-10, 0), (0.0, 1), {pad}"
+        pad_front = ", ".join(["(2, 2)"] * 100)
+        pad_back = ", ".join(["(2, 2)"] * 99)
+        cand_shuffled = f"VALUES {pad_front}, (0.0, 1), {pad_back}, (5e-10, 0)"
+        cand_bad = f"VALUES (5e-10, 0), (0.0, 2), {pad}"
+
+        self.assertTrue(verify_sql_on_db(gold, cand_aligned, self.db, order_sensitive=True).result_match)
+        self.assertTrue(verify_sql_on_db(gold, cand_aligned, self.db, order_sensitive=False).result_match)
+        self.assertTrue(verify_sql_on_db(gold, cand_shuffled, self.db, order_sensitive=False).result_match)
+        res_bad = verify_sql_on_db(gold, cand_bad, self.db, order_sensitive=False)
+        self.assertFalse(res_bad.result_match)
+        self.assertEqual(res_bad.error_type, "value_mismatch")
 
     def test_large_integral_float_exact_match_with_zero_tolerance(self):
         zero_tol = VerifierConfig(float_rel_tol=0.0, float_abs_tol=0.0)
