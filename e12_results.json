@@ -1,0 +1,809 @@
+{
+  "plan_sha256": "aa5f79e600cc4c1f8cfe61ef27330af97d7e8a8be33a7a0ce4a6120ea9d1c905",
+  "environment": {
+    "gpu": "NVIDIA GeForce RTX 5060 Laptop GPU",
+    "gpu_memory": 8518041600,
+    "cuda": "12.8",
+    "python": "3.12.16",
+    "system": "Windows",
+    "versions": {
+      "torch": "2.11.0+cu128",
+      "transformers": "5.27.1",
+      "peft": "0.22.0",
+      "accelerate": "1.16.0",
+      "tokenizers": "0.23.3",
+      "safetensors": "0.8.0",
+      "numpy": "2.5.5"
+    },
+    "sources": {
+      "e12_env": "62cc3efaa0a8d6251be0c9227b15b7a6cbf0a2d2aacba7f2e140b2d8ede9dc8b",
+      "e12_tasks": "345cc6723701931c36076a4ec1470723d2de4b0527c3c34535548b665aca520e",
+      "e12_rollout": "48dbf6e57e80e37948fb4febae93f91316ba200b6626b44ae668ea0fac35b02b",
+      "e12_data": "c60d88ed3f45cc8ad3c07384eff664705e1aeb9839c27508f8f7fb439f17a1d2",
+      "e12_train": "51e9ebbd3bf425942b780e21891a60196f371aab13d7000af9f16ea16964fee0",
+      "e12_eval": "3e408e0d73a74b8e8d7b77f8f50fa7c1498883c44d658f398dadee51ae0e2506",
+      "e12_run": "3d44d1e5d62c48779ca4a0ce2af17a2f8dc4f71c86e6a5e82bac7b07bd2b7e33",
+      "e12_report": "ca278ceafca35c0af00c191ff0c3ff8f85de92ca1b6b2b704a59ca0d06985daf",
+      "e12_stats": "a11831564231381415ee40af33137f61a4c163362db152c1debecff8c9236e5c",
+      "e10_data": "4abb14c8d33f7013e6f6740f8ee8fc068fe404a638e49ead26833ccac097a4cc",
+      "e10_stats": "d12f0f76514af4523e28cb4d011137208be39abf1a4fecb53c063b12829e30d5",
+      "night_worker": "f64a6390f9b2835774e89b448da3ded18d018218075672f355c27c1f77c30744",
+      "train_grpo": "745394fbf68cb7045decaafc01ea51c53a8620db62f1f0e17b4e0e82a84aa7c4",
+      "train_gsm8k": "afdef89f230b529682d5b6a9ffc8af35afcd04928de43ca26e9668718f1ad969",
+      "gsm8k_metrics": "4e7b5bc14eb2e232cdf809880d6efcddf72eab6b30549fd98b0a62ea0e67e590",
+      "evaluate_gsm8k": "d283a3885df4dc48b166961cba2b24d211d5b0ac4ca7abe20d48bb2f7541584f",
+      "preference_data": "16b4f5abfeb90f2dd104ac951c85845c74a3dfd659b227c377b00dc3d6e21ed4",
+      "fetch_gsm8k": "18a72d68d6f3d6cd5013e7b88a9134c2b4363db32a24bc2bc5df420e661acf10"
+    },
+    "plan_sha256": "aa5f79e600cc4c1f8cfe61ef27330af97d7e8a8be33a7a0ce4a6120ea9d1c905"
+  },
+  "verdict": "improves",
+  "primary": {
+    "delta": 0.13573232323232323,
+    "low": 0.005070456986294158,
+    "high": 0.2663941894783523,
+    "seed_deltas": [
+      0.07575757575757575,
+      0.20265151515151517,
+      0.12878787878787878
+    ]
+  },
+  "contrasts": {
+    "tool_access": {
+      "hard": {
+        "delta": 0.10984848484848485,
+        "low": -0.004110498326390058,
+        "high": 0.22380746802335977,
+        "seed_deltas": [
+          0.10984848484848485
+        ]
+      },
+      "easy": {
+        "delta": 0.32954545454545453,
+        "low": 0.10815797898638141,
+        "high": 0.5509329301045276,
+        "seed_deltas": [
+          0.32954545454545453
+        ]
+      }
+    },
+    "tool_access_sft3000": {
+      "hard": {
+        "delta": 0.015151515151515154,
+        "low": -0.019313791927928307,
+        "high": 0.04961682223095861,
+        "seed_deltas": [
+          0.015151515151515154
+        ]
+      },
+      "easy": {
+        "delta": 0.1534090909090909,
+        "low": 0.027803418160883886,
+        "high": 0.27901476365729794,
+        "seed_deltas": [
+          0.1534090909090909
+        ]
+      }
+    },
+    "traces": {
+      "hard": {
+        "delta": 0.441919191919192,
+        "low": 0.2192738953409947,
+        "high": 0.6645644884973892,
+        "seed_deltas": [
+          0.518939393939394,
+          0.35037878787878785,
+          0.456439393939394
+        ]
+      },
+      "easy": {
+        "delta": 0.1590909090909091,
+        "low": -0.06702542704666581,
+        "high": 0.385207245228484,
+        "seed_deltas": [
+          0.16477272727272727,
+          0.11931818181818182,
+          0.19318181818181818
+        ]
+      }
+    },
+    "online": {
+      "hard": {
+        "delta": 0.13573232323232323,
+        "low": 0.005070456986294158,
+        "high": 0.2663941894783523,
+        "seed_deltas": [
+          0.07575757575757575,
+          0.20265151515151517,
+          0.12878787878787878
+        ]
+      },
+      "easy": {
+        "delta": 0.08901515151515153,
+        "low": -0.019880743811805685,
+        "high": 0.19791104684210875,
+        "seed_deltas": [
+          0.08522727272727272,
+          0.14204545454545456,
+          0.03977272727272727
+        ]
+      },
+      "hard_new_structure": {
+        "delta": 0.11265432098765434,
+        "low": -0.07078008088394587,
+        "high": 0.2960887228592545,
+        "seed_deltas": [
+          0.013888888888888888,
+          0.20833333333333334,
+          0.11574074074074076
+        ]
+      }
+    },
+    "more_traces": {
+      "hard": {
+        "delta": 0.10479797979797982,
+        "low": -0.2076290004871012,
+        "high": 0.41722496008306087,
+        "seed_deltas": [
+          -0.0643939393939394,
+          0.2651515151515152,
+          0.11363636363636362
+        ]
+      },
+      "easy": {
+        "delta": -0.15719696969696972,
+        "low": -0.2723117218219282,
+        "high": -0.04208221757201125,
+        "seed_deltas": [
+          -0.125,
+          -0.14204545454545456,
+          -0.20454545454545456
+        ]
+      }
+    },
+    "online_vs_more": {
+      "hard": {
+        "delta": 0.03093434343434344,
+        "low": -0.16379611314166548,
+        "high": 0.22566480001035238,
+        "seed_deltas": [
+          0.14015151515151517,
+          -0.0625,
+          0.015151515151515154
+        ]
+      },
+      "easy": {
+        "delta": 0.24621212121212124,
+        "low": 0.09729464192585419,
+        "high": 0.3951296004983883,
+        "seed_deltas": [
+          0.21022727272727273,
+          0.2840909090909091,
+          0.24431818181818182
+        ]
+      }
+    }
+  },
+  "arms": {
+    "original-off": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.01893939393939394,
+        "call_rate": 0.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 195,
+        "capped": 20,
+        "mean_tokens": 42.71212121212121,
+        "tokens_per_success": 2255.2
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.21022727272727273,
+        "call_rate": 0.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 84,
+        "capped": 12,
+        "mean_tokens": 43.40909090909091,
+        "tokens_per_success": 206.48648648648648
+      },
+      "unnecessary_call_rate": 0.0,
+      "batched_seconds_per_success": 6.027313202128503
+    },
+    "original-on": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.12878787878787878,
+        "call_rate": 0.06818181818181818,
+        "invalid_action_rate": 0.001893939393939394,
+        "no_answer": 20,
+        "capped": 22,
+        "mean_tokens": 77.54166666666667,
+        "tokens_per_success": 602.0882352941177
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.5397727272727273,
+        "call_rate": 0.017045454545454544,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 72.30113636363636,
+        "tokens_per_success": 133.94736842105263
+      },
+      "unnecessary_call_rate": 0.017045454545454544,
+      "batched_seconds_per_success": 2.1897496374230583
+    },
+    "sft3000-off": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.17803030303030304,
+        "call_rate": 0.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 88.73484848484848,
+        "tokens_per_success": 498.4255319148936
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.7215909090909091,
+        "call_rate": 0.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 1,
+        "mean_tokens": 61.88068181818182,
+        "tokens_per_success": 85.75590551181102
+      },
+      "unnecessary_call_rate": 0.0,
+      "batched_seconds_per_success": 2.0771975348417397
+    },
+    "sft3000-on": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.19318181818181818,
+        "call_rate": 0.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 2,
+        "capped": 1,
+        "mean_tokens": 97.54924242424242,
+        "tokens_per_success": 504.96078431372547
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.875,
+        "call_rate": 0.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 1,
+        "mean_tokens": 69.5909090909091,
+        "tokens_per_success": 79.53246753246754
+      },
+      "unnecessary_call_rate": 0.0,
+      "batched_seconds_per_success": 1.8576760093748703
+    },
+    "seed-51-traces": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.6477272727272727,
+        "call_rate": 0.9640151515151515,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 4,
+        "mean_tokens": 57.97537878787879,
+        "tokens_per_success": 89.50584795321637
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.7045454545454546,
+        "call_rate": 0.7386363636363636,
+        "invalid_action_rate": 0.017045454545454544,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 41.49431818181818,
+        "tokens_per_success": 58.895161290322584
+      },
+      "unnecessary_call_rate": 0.7386363636363636,
+      "batched_seconds_per_success": 1.0650709860515606
+    },
+    "seed-51-online": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.7234848484848485,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 55.78030303030303,
+        "tokens_per_success": 77.09947643979058
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.7897727272727273,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 43.63068181818182,
+        "tokens_per_success": 55.24460431654676
+      },
+      "unnecessary_call_rate": 1.0,
+      "batched_seconds_per_success": 0.7051765243761631
+    },
+    "seed-51-more": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.5833333333333334,
+        "call_rate": 0.9924242424242424,
+        "invalid_action_rate": 0.001893939393939394,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 55.547348484848484,
+        "tokens_per_success": 95.22402597402598
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.5795454545454546,
+        "call_rate": 0.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 2,
+        "capped": 0,
+        "mean_tokens": 37.09090909090909,
+        "tokens_per_success": 64.0
+      },
+      "unnecessary_call_rate": 0.0,
+      "batched_seconds_per_success": 0.9171110034145119
+    },
+    "seed-52-traces": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.4791666666666667,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.05113636363636364,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 55.26136363636363,
+        "tokens_per_success": 115.32806324110672
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.6590909090909091,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.045454545454545456,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 42.22727272727273,
+        "tokens_per_success": 64.06896551724138
+      },
+      "unnecessary_call_rate": 1.0,
+      "batched_seconds_per_success": 1.030779155555527
+    },
+    "seed-52-online": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.6818181818181818,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 55.84659090909091,
+        "tokens_per_success": 81.90833333333333
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.8011363636363636,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 43.52272727272727,
+        "tokens_per_success": 54.326241134751776
+      },
+      "unnecessary_call_rate": 1.0,
+      "batched_seconds_per_success": 0.7660446487026853
+    },
+    "seed-52-more": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.7443181818181818,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 54.66477272727273,
+        "tokens_per_success": 73.44274809160305
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.5170454545454546,
+        "call_rate": 0.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 34.16477272727273,
+        "tokens_per_success": 66.07692307692308
+      },
+      "unnecessary_call_rate": 0.0,
+      "batched_seconds_per_success": 0.7286931719008111
+    },
+    "seed-53-traces": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.5852272727272727,
+        "call_rate": 0.9981060606060606,
+        "invalid_action_rate": 0.01893939393939394,
+        "no_answer": 0,
+        "capped": 1,
+        "mean_tokens": 57.083333333333336,
+        "tokens_per_success": 97.54045307443366
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.7329545454545454,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.03409090909090909,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 43.05113636363637,
+        "tokens_per_success": 58.736434108527135
+      },
+      "unnecessary_call_rate": 1.0,
+      "batched_seconds_per_success": 1.0383768337898351
+    },
+    "seed-53-online": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.7140151515151515,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 55.38257575757576,
+        "tokens_per_success": 77.56498673740053
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.7727272727272727,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 43.18181818181818,
+        "tokens_per_success": 55.88235294117647
+      },
+      "unnecessary_call_rate": 1.0,
+      "batched_seconds_per_success": 0.7191806382066879
+    },
+    "seed-53-more": {
+      "hard": {
+        "tasks": 528,
+        "success": 0.6988636363636364,
+        "call_rate": 1.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 54.84659090909091,
+        "tokens_per_success": 78.47967479674797
+      },
+      "easy": {
+        "tasks": 176,
+        "success": 0.5284090909090909,
+        "call_rate": 0.0,
+        "invalid_action_rate": 0.0,
+        "no_answer": 0,
+        "capped": 0,
+        "mean_tokens": 35.72727272727273,
+        "tokens_per_success": 67.61290322580645
+      },
+      "unnecessary_call_rate": 0.0,
+      "batched_seconds_per_success": 0.7644217735929622
+    }
+  },
+  "training": {
+    "seed-51-traces": {
+      "updates": 8,
+      "seconds": 46.704264640808105,
+      "tokens": 6239,
+      "gate": {
+        "updates": 8,
+        "valid_call_rate": 0.96875,
+        "mixed_groups": 0.6875,
+        "passed": true
+      },
+      "adapter_sha256": "c7b04a51e9a11ed7699969eaa37c5e692218bcbc1de3fb8d699bffaa0bc6be26"
+    },
+    "seed-51-online": {
+      "updates": 64,
+      "seconds": 5389.337984323502,
+      "tokens": 208633,
+      "gate": {},
+      "adapter_sha256": "c046812d384421157bc518f52da801055b39db626e2eea4513f6e2ba2e002bcf",
+      "mixed_groups": 171,
+      "reward": [
+        0.5469,
+        0.6719,
+        0.875,
+        0.8281,
+        0.7188,
+        0.7812,
+        0.7969,
+        0.8125,
+        0.8438,
+        0.8906,
+        0.7812,
+        0.8438,
+        0.875,
+        0.9062,
+        0.9531,
+        0.9844,
+        0.9844,
+        0.9531,
+        0.9688,
+        0.9844,
+        0.9844,
+        0.9375,
+        0.9219,
+        0.9688,
+        0.9531,
+        0.9688,
+        0.9844,
+        0.9531,
+        1.0,
+        0.9531,
+        1.0,
+        0.9844,
+        1.0,
+        0.9844,
+        0.9531,
+        0.9375,
+        0.9688,
+        0.9688,
+        0.9844,
+        0.9531,
+        0.9844,
+        0.9688,
+        1.0,
+        0.9531,
+        0.9844,
+        1.0,
+        1.0,
+        0.9844,
+        0.9375,
+        0.9688,
+        0.9844,
+        0.9688,
+        1.0,
+        1.0,
+        0.9844,
+        0.9844,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.9375,
+        1.0,
+        0.9844,
+        1.0
+      ],
+      "final_kl": 0.036989947719228054
+    },
+    "seed-51-more": {
+      "updates": 64,
+      "seconds": 494.12035059928894,
+      "tokens": 48805,
+      "gate": {},
+      "adapter_sha256": "017632cae4c103f49a678900f3f8ba4d4b9c56b76edf2e13ff8756923e02e03b"
+    },
+    "seed-52-traces": {
+      "updates": 8,
+      "seconds": 45.71922302246094,
+      "tokens": 6121,
+      "gate": {
+        "updates": 8,
+        "valid_call_rate": 1.0,
+        "mixed_groups": 0.4791666666666667,
+        "passed": true
+      },
+      "adapter_sha256": "e688ca9ef86da0a4d30b0954b9ae5b2136a751e9711cfdb3e1b31252910f7849"
+    },
+    "seed-52-online": {
+      "updates": 64,
+      "seconds": 4673.019155502319,
+      "tokens": 208830,
+      "gate": {},
+      "adapter_sha256": "697a5d96683391c246c3eda276994b38c86a1928120b6aa823902690c4bc1d3f",
+      "mixed_groups": 111,
+      "reward": [
+        0.8438,
+        0.6562,
+        0.7656,
+        0.8438,
+        0.7188,
+        0.9062,
+        0.8438,
+        0.9375,
+        0.9375,
+        0.875,
+        0.9219,
+        0.9531,
+        0.9219,
+        0.9062,
+        0.9375,
+        0.9062,
+        0.9688,
+        0.9688,
+        0.9219,
+        0.9062,
+        0.9688,
+        1.0,
+        0.9531,
+        0.9844,
+        1.0,
+        0.9844,
+        1.0,
+        0.9219,
+        1.0,
+        0.9531,
+        0.9844,
+        0.9688,
+        1.0,
+        0.9844,
+        0.9844,
+        1.0,
+        1.0,
+        0.9531,
+        0.9531,
+        1.0,
+        0.9688,
+        0.9531,
+        1.0,
+        1.0,
+        0.9688,
+        0.9844,
+        1.0,
+        1.0,
+        0.9844,
+        0.9688,
+        1.0,
+        1.0,
+        0.9844,
+        1.0,
+        0.9844,
+        1.0,
+        1.0,
+        1.0,
+        0.9688,
+        0.9844,
+        1.0,
+        1.0,
+        1.0,
+        0.9844
+      ],
+      "final_kl": 0.019481405720744336
+    },
+    "seed-52-more": {
+      "updates": 64,
+      "seconds": 496.11715745925903,
+      "tokens": 48781,
+      "gate": {},
+      "adapter_sha256": "0c9b537c15e00a058648b3fd75c48fe60291fc9734393ad14214b3492092ac04"
+    },
+    "seed-53-traces": {
+      "updates": 8,
+      "seconds": 47.20777869224548,
+      "tokens": 6261,
+      "gate": {
+        "updates": 8,
+        "valid_call_rate": 1.0,
+        "mixed_groups": 0.3333333333333333,
+        "passed": true
+      },
+      "adapter_sha256": "21ed4ba87f05a1dbc3d13f1b09edaffcaf455d3bf7ff24d41f9353298e12afb3"
+    },
+    "seed-53-online": {
+      "updates": 64,
+      "seconds": 4582.032076358795,
+      "tokens": 207505,
+      "gate": {},
+      "adapter_sha256": "5e7832eb06625a68e2097d1f58cae217c03bc325af0b0de5bb89783a0b7e5cd1",
+      "mixed_groups": 97,
+      "reward": [
+        0.7969,
+        0.875,
+        0.875,
+        0.9062,
+        0.9062,
+        0.9219,
+        0.875,
+        0.8594,
+        0.9688,
+        0.875,
+        0.9375,
+        0.9219,
+        0.9531,
+        1.0,
+        0.9219,
+        0.9844,
+        0.9844,
+        0.9375,
+        0.9844,
+        0.9688,
+        0.9844,
+        0.9688,
+        0.9375,
+        0.9531,
+        1.0,
+        0.9844,
+        0.9844,
+        0.9844,
+        1.0,
+        1.0,
+        0.9844,
+        0.9844,
+        0.9844,
+        0.9688,
+        1.0,
+        0.9844,
+        0.9844,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.9531,
+        1.0,
+        0.9844,
+        0.9844,
+        1.0,
+        0.9844,
+        1.0,
+        0.9844,
+        0.9844,
+        1.0,
+        0.9688,
+        0.9844,
+        1.0,
+        0.9219,
+        1.0,
+        0.9844,
+        0.9219,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "final_kl": 0.008188350635898407
+    },
+    "seed-53-more": {
+      "updates": 64,
+      "seconds": 496.4631371498108,
+      "tokens": 48823,
+      "gate": {},
+      "adapter_sha256": "4f70775c3b9c0a7ee4d90de9b3979a0b61fe27b22b8c33a3054be2a330a9d63a"
+    }
+  },
+  "phase_seconds": {
+    "seed-51/traces": 196.0,
+    "seed-52/traces": 156.2,
+    "seed-53/traces": 174.8,
+    "eval/original-off": 294.1,
+    "eval/original-on": 367.6,
+    "eval/sft3000-off": 475.4,
+    "eval/sft3000-on": 491.5,
+    "eval/seed-51-traces": 509.5,
+    "seed-51/online": 5444.9,
+    "eval/seed-51-online": 408.6,
+    "seed-51/more": 541.2,
+    "eval/seed-51-more": 395.1,
+    "eval/seed-52-traces": 402.0,
+    "seed-52/online": 4728.8,
+    "eval/seed-52-online": 404.3,
+    "seed-52/more": 543.0,
+    "eval/seed-52-more": 372.4,
+    "eval/seed-53-traces": 473.1,
+    "seed-53/online": 1795.3,
+    "eval/seed-53-online": 386.0,
+    "seed-53/more": 539.0,
+    "eval/seed-53-more": 370.0
+  }
+}

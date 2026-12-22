@@ -1,0 +1,299 @@
+{
+ "original-off": {
+  "split": "train",
+  "cap": 256,
+  "tasks_sha256": "8a8958024ac8cf7b59d8d8876249e44a4b669462d7bb4c87242c65861e093a99",
+  "seconds": [
+   18.4,
+   17.4,
+   18.0,
+   17.7
+  ],
+  "peak_bytes": 2994676224,
+  "summary": {
+   "hard": {
+    "tasks": 72,
+    "samples": 72,
+    "success": 0.0,
+    "status": {
+     "no_answer": 29,
+     "wrong": 37,
+     "capped": 6
+    },
+    "tokens": 51.0
+   },
+   "easy": {
+    "tasks": 48,
+    "samples": 48,
+    "success": 0.25,
+    "status": {
+     "no_answer": 26,
+     "correct": 12,
+     "wrong": 8,
+     "capped": 2
+    },
+    "tokens": 33.3
+   }
+  }
+ },
+ "original-on": {
+  "split": "train",
+  "cap": 256,
+  "tasks_sha256": "8a8958024ac8cf7b59d8d8876249e44a4b669462d7bb4c87242c65861e093a99",
+  "seconds": [
+   15.1,
+   15.3,
+   18.8,
+   18.9
+  ],
+  "peak_bytes": 4304192000,
+  "summary": {
+   "hard": {
+    "tasks": 72,
+    "samples": 72,
+    "success": 0.125,
+    "status": {
+     "wrong": 54,
+     "no_answer": 6,
+     "correct": 9,
+     "capped": 3
+    },
+    "tokens": 58.8,
+    "call_rate": 0.2083,
+    "valid_call_rate": 0.2083,
+    "success_when_called": 0.5333,
+    "errors": {}
+   },
+   "easy": {
+    "tasks": 48,
+    "samples": 48,
+    "success": 0.5,
+    "status": {
+     "correct": 24,
+     "wrong": 23,
+     "no_answer": 1
+    },
+    "tokens": 52.0,
+    "call_rate": 0.0417,
+    "valid_call_rate": 0.0417,
+    "success_when_called": 0.0,
+    "errors": {}
+   }
+  }
+ },
+ "original-groups": {
+  "split": "train",
+  "cap": 256,
+  "tasks_sha256": "6663f3d4b1b564f9f33c337528bee83529fc94f160ebbaf01f8d691d20040e7a",
+  "seconds": [
+   25.1,
+   18.9,
+   20.0,
+   22.2,
+   18.1,
+   23.0
+  ],
+  "peak_bytes": 4304192000,
+  "summary": {
+   "hard": {
+    "tasks": 48,
+    "samples": 192,
+    "success": 0.0938,
+    "status": {
+     "no_answer": 22,
+     "wrong": 132,
+     "correct": 18,
+     "capped": 18,
+     "repeated_call": 2
+    },
+    "tokens": 95.8,
+    "call_rate": 0.0938,
+    "valid_call_rate": 0.0938,
+    "success_when_called": 0.5,
+    "errors": {},
+    "mixed_groups": 0.3125
+   }
+  }
+ },
+ "original-forced": {
+  "split": "train",
+  "cap": 256,
+  "tasks_sha256": "6663f3d4b1b564f9f33c337528bee83529fc94f160ebbaf01f8d691d20040e7a",
+  "seconds": [
+   20.1,
+   12.2,
+   19.0,
+   21.0,
+   8.3,
+   19.8
+  ],
+  "peak_bytes": 4614190592,
+  "summary": {
+   "hard": {
+    "tasks": 48,
+    "samples": 192,
+    "success": 0.4115,
+    "status": {
+     "correct": 79,
+     "wrong": 73,
+     "repeated_call": 21,
+     "no_answer": 17,
+     "capped": 2
+    },
+    "tokens": 48.0,
+    "call_rate": 1.0,
+    "valid_call_rate": 0.9792,
+    "success_when_called": 0.4115,
+    "errors": {
+     "syntax": 4
+    },
+    "mixed_groups": 0.6458
+   }
+  }
+ },
+ "sft3000-off": {
+  "split": "train",
+  "cap": 256,
+  "tasks_sha256": "8a8958024ac8cf7b59d8d8876249e44a4b669462d7bb4c87242c65861e093a99",
+  "seconds": [
+   16.0,
+   20.0,
+   19.1,
+   17.6
+  ],
+  "peak_bytes": 3016518144,
+  "summary": {
+   "hard": {
+    "tasks": 72,
+    "samples": 72,
+    "success": 0.1667,
+    "status": {
+     "correct": 12,
+     "wrong": 60
+    },
+    "tokens": 77.5
+   },
+   "easy": {
+    "tasks": 48,
+    "samples": 48,
+    "success": 0.7708,
+    "status": {
+     "correct": 37,
+     "wrong": 11
+    },
+    "tokens": 55.5
+   }
+  }
+ },
+ "sft3000-on": {
+  "split": "train",
+  "cap": 256,
+  "tasks_sha256": "8a8958024ac8cf7b59d8d8876249e44a4b669462d7bb4c87242c65861e093a99",
+  "seconds": [
+   14.9,
+   14.0,
+   15.1,
+   17.3
+  ],
+  "peak_bytes": 4326361600,
+  "summary": {
+   "hard": {
+    "tasks": 72,
+    "samples": 72,
+    "success": 0.1806,
+    "status": {
+     "correct": 13,
+     "wrong": 59
+    },
+    "tokens": 82.7,
+    "call_rate": 0.0,
+    "valid_call_rate": 0.0,
+    "success_when_called": null,
+    "errors": {}
+   },
+   "easy": {
+    "tasks": 48,
+    "samples": 48,
+    "success": 0.8333,
+    "status": {
+     "correct": 40,
+     "wrong": 8
+    },
+    "tokens": 59.7,
+    "call_rate": 0.0,
+    "valid_call_rate": 0.0,
+    "success_when_called": null,
+    "errors": {}
+   }
+  }
+ },
+ "sft3000-groups": {
+  "split": "train",
+  "cap": 256,
+  "tasks_sha256": "6663f3d4b1b564f9f33c337528bee83529fc94f160ebbaf01f8d691d20040e7a",
+  "seconds": [
+   23.2,
+   21.5,
+   31.4,
+   23.8,
+   30.6,
+   30.3
+  ],
+  "peak_bytes": 4326361600,
+  "summary": {
+   "hard": {
+    "tasks": 48,
+    "samples": 192,
+    "success": 0.1094,
+    "status": {
+     "correct": 21,
+     "wrong": 160,
+     "no_answer": 8,
+     "capped": 3
+    },
+    "tokens": 95.1,
+    "call_rate": 0.0,
+    "valid_call_rate": 0.0,
+    "success_when_called": null,
+    "errors": {},
+    "mixed_groups": 0.2083
+   }
+  }
+ },
+ "sft3000-forced": {
+  "split": "train",
+  "cap": 256,
+  "tasks_sha256": "6663f3d4b1b564f9f33c337528bee83529fc94f160ebbaf01f8d691d20040e7a",
+  "seconds": [
+   30.2,
+   24.5,
+   29.6,
+   27.3,
+   26.3,
+   50.9
+  ],
+  "peak_bytes": 4620982784,
+  "summary": {
+   "hard": {
+    "tasks": 48,
+    "samples": 192,
+    "success": 0.3333,
+    "status": {
+     "correct": 64,
+     "wrong": 93,
+     "repeated_call": 31,
+     "no_answer": 3,
+     "capped": 1
+    },
+    "tokens": 77.2,
+    "call_rate": 0.9375,
+    "valid_call_rate": 0.7708,
+    "success_when_called": 0.3556,
+    "errors": {
+     "syntax": 32
+    },
+    "mixed_groups": 0.4167
+   }
+  }
+ }
+}
