@@ -1,6 +1,6 @@
 # One-time evaluation on the official GSM8K test split
 
-Proposed on 21 December 2026. **Nothing has run, and nobody on this project has opened the test file.** The plan is fixed once the owner merges it. Any run needs a separate approval.
+Proposed on 21 December 2026. **The final run has not started, and nobody on this project has opened the test file.** The owner approved this plan on the same day. Any run needs a separate approval.
 
 [`official_test_plan.json`](official_test_plan.json) holds the same choices in machine-readable form. Its SHA-256, with LF line endings, is `2dbf92fa545522fdeb38cb7ac0562d6a0243e5b3bc1ee96ec608afe9ecf6faa3`. A CI test compares the two files. Every job records the hash and refuses to continue if the plan or code changes.
 
@@ -119,16 +119,19 @@ The ceiling assumes that every model uses its full time cap (15 minutes, or 5 fo
 **Upload:** only the published E8 adapter, three files and 22 MB, goes to the private volume `llm-lab-e10-inputs`. SFT-3000 and the base model are already there, and the five E10 adapters are on `llm-lab-e10-runs`. Both volumes are mounted read-only. Modal also receives the Python files, the two plan files and the E10 question hashes.
 
 ```powershell
-# 1. Upload the E8 adapter.
+# 0. The launcher needs the project packages and the pinned Modal client in one environment.
+uv pip install --python .venv\Scripts\python.exe -r requirements-modal.txt
+
+# 1. Upload the E8 adapter. Done on 21 December 2026.
 foreach ($file in 'adapter_model.safetensors', 'adapter_config.json', 'progress.json') {
     uvx --python 3.12 modal@1.7.1 volume put llm-lab-e10-inputs "results/overnight/20261218T0610Z/control/step-64/$file" "/results/e8/step-64/$file"
 }
 
 # 2. Rehearse the whole path on old training questions. This cannot open the test file.
-uvx --python 3.12 modal@1.7.1 run --detach official_test_modal.py::main --stage rehearsal --approve-usd 3.05
+.\.venv\Scripts\modal.exe run --detach official_test_modal.py::main --stage rehearsal --approve-usd 3.05 --rehearsal-id rehearsal-2
 
 # 3. The one-time run. Repeat the same command to resume.
-uvx --python 3.12 modal@1.7.1 run --detach official_test_modal.py::main --stage final --approve-usd 4.80
+.\.venv\Scripts\modal.exe run --detach official_test_modal.py::main --stage final --approve-usd 4.80
 
 # 4. Fetch the scores, not the answers, then check and print them.
 foreach ($file in 'report.json', 'flags.json') {
@@ -137,6 +140,15 @@ foreach ($file in 'report.json', 'flags.json') {
 .\.venv\Scripts\python.exe official_test_report.py show results/official-test
 ```
 
-The rehearsal is recommended because the Modal path, the GPU check and the removal of the adapter have only been tested on a CPU with a tiny model. If it shows a bug, fix it before the final run and rehearse again with `--rehearsal-id rehearsal-2`. Its scores are not evidence for anything.
+### First rehearsal, 21 December 2026
+
+`rehearsal-1` found a packaging bug, so the final run did not start and the test file stayed closed.
+
+- **What failed:** the joint report. The container image lacked four Python files that the report imports. All eight models had finished before that.
+- **What passed:** the launch, the GPU and package check, all adapter hashes, hidden scores and the time caps. Each model took about 1 minute of its 5. SFT-3000 gave the same 128 answers, character for character, as in the E10 smoke run. The unchanged report code worked on the downloaded rehearsal answers. The rehearsal cost $0.16.
+- **What changed:** the image now has every file, a container stops at startup if the report cannot load, and a CI test imports the code from a folder with only the packaged files. The launch command also changed, because the first version ran in an environment without PyTorch and could not start.
+- **What did not change:** the machine-readable plan and its hash, the models, data, scoring, comparisons and limits.
+
+A second rehearsal needs its own approval. Rehearsal scores are not evidence for anything.
 
 `report.json` holds aggregates and can be published. `flags.json` holds one row of flags and a question hash per question, with no text.

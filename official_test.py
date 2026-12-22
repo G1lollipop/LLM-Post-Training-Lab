@@ -22,7 +22,9 @@ from evaluate_gsm8k import DEFAULT_MODEL, _atomic_json, _question_hash
 from preference_data import SFT
 
 PLAN = HERE / "official_test_plan.json"
-SOURCES = ("official_test", "official_test_report", "official_test_modal", "e10_modal")
+# Everything the container needs beyond the E10 image, plus the E10 launcher that defines that image.
+SOURCES = ("official_test", "official_test_report", "official_test_modal", "e10_modal", "e10_report",
+           "report_validation", "report_sft", "audit_gsm8k")
 APPROVED = "OFFICIAL_TEST_APPROVED_PLAN"  # Set to the plan hash by run_job after it checks the approval.
 TRAIN = Path(".data/gsm8k/train.jsonl")
 STAGES = ("rehearsal", "final")
