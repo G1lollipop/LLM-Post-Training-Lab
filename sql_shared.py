@@ -61,7 +61,8 @@ class SharedPrompt:
 
 
 def sample(model, tok, tasks, *, group, cap, temperature):
-    """sql_train.sample, with every prompt computed once."""
+    """sql_train.sample, with every prompt computed once. In bfloat16 rounding could change the answers."""
+    check(all(p.dtype == torch.float32 for p in model.parameters()), "The shared sampler needs a float32 model")
     return _sample(SharedPrompt(model, group), tok, tasks, group=group, cap=cap, temperature=temperature)
 
 

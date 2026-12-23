@@ -8,6 +8,7 @@ from pathlib import Path
 import random
 import shutil
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 
@@ -62,8 +63,8 @@ class SameSamples(Tiny):
         for model in (self.model, sql_shared.SharedPrompt(self.model, group)):
             torch.random.set_rng_state(state)
             rows = [p for p in prompts for _ in range(group)]
-            answers, logps = shared_check.record(lambda: _generate(model, self.tok, rows, cap, TEMP))
-            found.append((answers, torch.stack(logps), torch.random.get_rng_state()))
+            answers, drawn = shared_check.record(lambda: _generate(model, self.tok, rows, cap, TEMP))
+            found.append((answers, torch.stack([row[1] for row in drawn]), torch.random.get_rng_state()))
         old, new = found
         self.assertEqual(old[0], new[0])
         self.assertLessEqual((old[1] - new[1]).abs().max().item(), 1e-3)
@@ -149,6 +150,45 @@ class SameSamples(Tiny):
         changed = continued(cache)
         self.assertTrue(torch.equal(clean[others], changed[others]))
         self.assertFalse(torch.equal(clean[1], changed[1]))
+
+    def measured_faults(self, fault, tasks=4, cap=12):
+        """The verdict on the sampling when `fault` is active in the new sampler only."""
+        torch.manual_seed(8)
+        batch = [dict(prompt="".join(chr(97 + n % 26) for n in p)) for p in self.prompts(*range(20, 20 + 9 * tasks, 9))]
+        for order in (0, 1):
+            found, rows = [], ()
+            for new in (order, 1 - order):
+                draw = sql_shared.sample if new else sql_train.sample
+                torch.manual_seed(9)
+                with fault() if new else ExitStack():
+                    found.append(shared_check.record(lambda: draw(self.model, self.tok, batch, group=8, cap=cap, temperature=TEMP), rows))
+                rows = found[-1][1]
+            events = [dict(e, **shared_check.compare_samples(*found)) if e["kind"] == "sampling" else e for e in good_events()]
+            yield shared_check.verdict(events)["sampling"]
+
+    def test_planted_sampler_faults_fail_the_measurement(self):
+        shared, generate = sql_shared.shared_cache, sql_shared.SharedPrompt.generate
+
+        def next_task(model, ids, mask, group):            # The fault that the review of the pull request planted.
+            cache = shared(model, ids, mask, group)
+            cache.reorder_cache(torch.arange(len(ids)).roll(-group))
+            return cache
+
+        def other_random_numbers(*args, **options):        # Right probabilities, but nearly every answer differs at once.
+            torch.rand(1)
+            return generate(*args, **options)
+        for result in self.measured_faults(ExitStack):
+            self.assertEqual(result["state"], "passed", result)
+        for result in self.measured_faults(lambda: patch.object(sql_shared, "shared_cache", next_task)):
+            self.assertEqual(result["state"], "failed", result)
+            self.assertIn("log-probability", result["broken"])
+        for result in self.measured_faults(lambda: patch.object(sql_shared.SharedPrompt, "generate", other_random_numbers)):
+            self.assertEqual((result["state"], result["broken"]), ("failed", ["first differences"]), result)
+
+    def test_only_float32_is_accepted(self):
+        with patch.object(self.model, "parameters", lambda: iter([torch.zeros(1), torch.zeros(1, dtype=torch.bfloat16)])):
+            with self.assertRaisesRegex(ValueError, "float32"):
+                sql_shared.sample(self.model, self.tok, [dict(prompt="x")], group=2, cap=2, temperature=TEMP)
 
     def test_each_prompt_is_computed_once(self):
         sizes, forward = [], self.model.get_base_model().model.forward
@@ -243,7 +283,8 @@ def good_events():
     events = [dict(kind="sampling", batch=n, seconds=dict(old=37, new=24), peak=dict(old=5 * gib, new=5 * gib), difference=1e-5,
                    compared=999, tokens=1000, diverged=1) for n in range(c.BATCHES)]
     for arm in c.ARMS:
-        events += [dict(kind="start", arm=arm, memory=15 * gib), dict(kind="cap", arm=arm, seconds=30, peak=9 * gib)]
+        events += [dict(kind="start", arm=arm, memory=15 * gib), dict(kind="cap", arm=arm, seconds=30, peak=9 * gib),
+                   dict(kind="worst", arm=arm, seconds=60, peak=13 * gib, memory_error=False)]
         events += [dict(kind="gradient", arm=arm, number=n, seconds=dict(old=90, fast=15), peak=dict(old=9 * gib, fast=12 * gib),
                         difference={"clipped": 1e-4, "before clipping": 1e-4}) for n in range(c.GRADIENTS)]
         events += [dict(kind="step", arm=arm, step=n, seconds=dict(old=90, old8=90, fast=15), distance=dict(old8=6e-4, fast=7e-4),
@@ -263,6 +304,59 @@ class Verdict(unittest.TestCase):
     def test_good_run_passes(self):
         self.assertEqual(self.states(), ("passed", "passed"))
 
+    def test_step_limit(self):
+        for old8, fast, expected in ((0, 0.01, "passed"), (0, 0.0101, "failed"), (0.0063, 0.0126, "passed"), (0.0063, 0.0127, "failed"),
+                                     (0.01, 0.02, "passed"), (0.01, 0.0201, "failed"), (0.0101, 0.001, "incomplete"),
+                                     (0.0101, 0.5, "incomplete"), (None, 0.001, "incomplete"), (0.001, None, "incomplete")):
+            for at in (-1, shared_check.MATCHED - 1):      # The last step of each arm.
+                events = good_events()
+                [e for e in events if e["kind"] == "step"][at]["distance"] = dict(old8=old8, fast=fast)
+                result = shared_check.verdict(events)
+                self.assertEqual(result["update"]["state"], expected, (old8, fast))
+                self.assertIn(dict(old8=old8, fast=fast), result["step_distances"].values())
+
+    def test_a_broken_limit_counts_more_than_missing_numbers(self):
+        events = [e for e in good_events() if e["kind"] != "step"]
+        self.assertEqual(shared_check.verdict(events)["update"]["state"], "incomplete")
+        gradients = [e for e in events if e["kind"] == "gradient"]
+        gradients[0]["difference"]["clipped"], gradients[1]["difference"]["clipped"] = 0.5, None
+        self.assertEqual(shared_check.verdict(events)["update"]["state"], "failed")
+
+    def test_largest_update(self):
+        error = dict(seconds=None, peak=None, memory_error=True)
+
+        def full(name, run):
+            raise torch.OutOfMemoryError("full")
+        self.assertEqual(shared_check.survive(full, None), error)
+        self.assertEqual(shared_check.survive(lambda name, run: (run(), 1, 2), lambda: 0), dict(seconds=1, peak=2, memory_error=False))
+        for change, expected in ((error, "failed"), (dict(peak=int(14.6 * 2 ** 30)), "failed"), (dict(peak=int(14.4 * 2 ** 30)), "passed"),
+                                 (dict(peak=None), "incomplete")):
+            events = good_events()
+            next(e for e in events if e["kind"] == "worst").update(change)
+            result = shared_check.verdict(events)
+            self.assertEqual((result["update"]["state"], result["sampling"]["state"]), (expected, "passed"))
+            self.assertEqual(result["update"]["broken"], ["free GiB"] * (expected == "failed"))
+        batch = shared_check.largest_batch([[1], [2] * 5, [3] * 9, [4] * 7], 2, 3, 20)
+        self.assertEqual([(len(ids), sum(flags), ids[0]) for ids, flags in batch], [(29, 20, 3)] * 3 + [(27, 20, 4)] * 3)
+
+    def test_one_rare_first_difference_is_allowed(self):
+        for flips, expected in (([1], "passed"), ([4, 5, 5, 5], "passed"), ([5, 5, 5, 6], "failed"), ([64], "failed")):
+            events = good_events()
+            batches = [e for e in events if e["kind"] == "sampling"]
+            for i, e in enumerate(batches):                # 9,990 comparable tokens, so 0.2% are 20.
+                e["diverged"] = flips[i] if i < len(flips) else 0
+            self.assertEqual(shared_check.verdict(events)["sampling"]["state"], expected, flips)
+
+    def test_failed_installation_is_reported(self):
+        import e13_kernel
+        with TemporaryDirectory() as folder, patch.object(shared_check, "OUT", Path(folder)), redirect_stdout(io.StringIO()), \
+                patch.object(e13_kernel, "install", side_effect=RuntimeError("Packages failed with code 1: no network")):
+            with self.assertRaises(RuntimeError):
+                shared_check.session(Path(folder), time.time())
+            result = read(Path(folder) / "result.json")
+        self.assertEqual((result["update"]["state"], result["sampling"]["state"]), ("incomplete", "incomplete"))
+        self.assertEqual([(e["type"], e["message"]) for e in result["errors"]], [("RuntimeError", "Packages failed with code 1: no network")])
+
     def test_every_limit(self):
         def put(value, *keys, at=-1):
             def change(events):
@@ -275,13 +369,13 @@ class Verdict(unittest.TestCase):
         for kind, change, expected in (
                 ("gradient", put(0.0011, "difference", "clipped"), ("failed", "passed")),
                 ("gradient", put(0.0011, "difference", "before clipping", at=0), ("failed", "passed")),
-                ("step", put(7.6e-4, "distance", "fast"), ("failed", "passed")),
+                ("step", put(0.011, "distance", "fast"), ("failed", "passed")),
                 ("step", put(14.6 * gib, "peak", "fast", at=0), ("failed", "passed")),
                 ("step", put(15.1 * gib, "peak", "fast", at=0), ("failed", "passed")),
                 ("sampling", put(0.0011, "difference", at=3), ("passed", "failed")),
                 ("sampling", put(200, "seconds", "new", at=3), ("passed", "failed")),
                 ("sampling", put(900, "compared", at=3), ("passed", "incomplete")),
-                ("step", put(0, "distance", "old8"), ("incomplete", "passed"))):
+                ("step", put(0, "distance", "old8"), ("passed", "passed"))):
             self.assertEqual(self.states(change, kind), expected, (kind, expected))
             for bad in (math.nan, math.inf, None):
                 self.assertNotIn("passed", self.states(put(bad, "distance", "fast"), "step")[:1])
@@ -310,11 +404,18 @@ class Verdict(unittest.TestCase):
             self.assertEqual(shared_check.load(path), [dict(kind="start")])
 
     def test_samples_are_compared_up_to_the_first_different_token(self):
-        def result(answers, rows):
-            return (None, [([9, 9] + a, [0, 0] + [1] * len(a)) for a in answers]), [torch.tensor(r) for r in rows]
-        old = result([[1, 2, 3], [4, 5]], [[-1., -1], [-1, -2], [-1, 0]])
-        new = result([[1, 7], [4, 5]], [[-1., -1], [-9, -2.5], [-9, 0]])
-        self.assertEqual(shared_check.compare_samples(old, new), dict(difference=0.5, compared=3, tokens=5, diverged=1))
+        def run(answers, *rows):
+            return (None, [([9, 9] + a, [0, 0] + [1] * len(a)) for a in answers]), [[None] + [torch.tensor(v) for v in r] for r in rows]
+        first = run([[1, 2, 3], [4, 5]], [[-1., -1]], [[-1., -2]], [[-1., 0]])
+        # At the first different token, the second run is asked for the token of the first. Later rows do not count.
+        second = run([[1, 7], [4, 5]], [[0., 0], [-1., -1]], [[0., 0], [-1.25, -2]], [[0., 0], [-9., -9]])
+        self.assertEqual(shared_check.compare_samples(first, second), dict(difference=0.25, compared=3, tokens=5, diverged=1))
+
+    def test_impossible_token_is_a_large_finite_difference(self):
+        probs = torch.tensor([[1., 0.]])
+        first = shared_check.record(lambda: torch.multinomial(probs, num_samples=1))[1]
+        second = shared_check.record(lambda: torch.multinomial(probs.flip(1), num_samples=1), first)[1]
+        self.assertGreater((first[0][1] - second[0][2]).abs().item(), 60)
 
 
 class Build(unittest.TestCase):

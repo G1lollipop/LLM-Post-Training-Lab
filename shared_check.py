@@ -1,7 +1,7 @@
 """One private Kaggle measurement of sql_shared.py on two T4s, in float32. Written on 23 December 2026, not started.
 
 It is an engineering check and no experiment. It uses practice seed 0, which E13 does not use, and compares no arms.
-**It needs Herbert's yes and GPU quota:** about 0.7 h expected, 1.0 h at most. E13 uses the same quota.
+**It needs Herbert's yes and GPU quota:** about 0.7 h expected, 0.9 h if slow, 1.0 h at most. E13 uses the same quota.
 
     python shared_check.py build FOLDER --owner OWNER      # local, about a minute. Uploads nothing
     kaggle kernels push -p FOLDER -t 3600 --accelerator NvidiaTeslaT4
@@ -13,17 +13,27 @@ Each T4 takes one arm. Seconds as measured on 23 December, sampling with the sha
     16 warm-up updates, so that answers are partly right        235
     5 of the 10 task batches, old and new sampler               310
     new sampler, longest prompt, every answer at the cap         40
+    one fast update of the largest size                          60  (a guess, never measured)
     gradients of the old and the fast update, three batches     280
     8 matched steps: old, old with 8 rows, fast                1410
-    in all, about                                              2400
+    in all, about                                              2460
 
 The steps start only if the time left covers all of them. The workers are stopped RESERVE seconds before the end, so the
-verdict always has its time. result.json says `passed`, `failed` or `incomplete` for each part. Missing, repeated or
-nonfinite numbers make a part incomplete. No reward, answer or number of right answers is written or printed.
+verdict always has its time. result.json says for each part `failed` if a known number breaks a limit, otherwise
+`incomplete` if a number is missing, repeated or nonfinite, otherwise `passed`. If the installation fails, it has the reason.
+No reward, answer or number of right answers is written or printed.
 
-The limit STEPS divides by a distance that is itself only rounding. AdamW turns rounding in almost zero gradients into
-full steps, so the ratio can be above 1.25 although both distances are far below 1%. In the CPU rehearsal it always is,
-because the CPU gives the old update nearly the same bits with 8 rows. result.json therefore shows both distances.
+Rule for the steps. AdamW turns rounding in almost zero gradients into full steps, so a correct update also moves away
+from the old one. The old update with 8 rows shows how far rounding goes on this card. After 8 steps the distance of fast
+to old may be at most min(0.02, max(0.01, 2 x distance of old with 8 rows)). If the latter is above 0.01, it is too noisy
+to judge, and the part is `incomplete`. Both distances are always reported.
+
+Rule for the samples. Up to and including the first different token of an answer, both samplers have the same text before
+them. So their probabilities must agree there, also at that token itself:
+- the log-probability of each token that the first sampler drew may differ by at most LOGPROB in the second one,
+- a difference of LOGPROB changes at most about 2 x LOGPROB of the draws. More first differences than that, per token
+  compared, are a fault, even if the probabilities agree. One in the whole run is always allowed.
+Tokens after a first difference cannot be compared. If they are more than 1%, the part is not complete.
 """
 import argparse
 import base64
@@ -40,11 +50,13 @@ import zipfile
 
 # Limits, fixed before the run.
 GRADIENT = 0.001          # Relative difference between fast and old, before and after clipping, every batch and arm.
-STEPS = 1.25              # After 8 steps, distance of fast to old over the distance of old with 8 rows to old, each arm.
-FREE_GIB = 0.5            # Card memory minus the highest allocation of the fast update.
+STEPS = 0.01, 0.02        # Smallest and largest limit for the distance of fast to old after 8 steps, each arm. See above.
+NOISE = 0.01              # Largest distance of old with 8 rows to old that still allows a judgement.
+FREE_GIB = 0.5            # Card memory minus the highest allocation of the fast update, also at its largest size.
 LOGPROB = 0.001           # Largest difference of the log-probability of a sampled token.
+FLIPS = 2 * LOGPROB       # First differences per compared token.
 SAMPLING = 0.75           # Seconds of the new sampler over those of the old one, summed over the ten batches.
-COMPARED = 0.99           # Rounding can change a draw. Tokens after that cannot be compared. Fewer than this is incomplete.
+COMPARED = 0.99           # Share of the tokens before a difference. Fewer than this is incomplete.
 
 ARMS = ("grpo", "positive")
 SEED, LR = 0, 1e-4        # The largest learning rate of E13.
@@ -52,6 +64,7 @@ BATCHES, GRADIENTS, MATCHED, WARMUP = 10, 3, 8, 16
 SIZE, GROUP, CAP, MICRO = 8, 8, 160, 16
 BUDGET, RESERVE = 3500, 120
 METHODS = ("old", "old8", "fast")
+OUT = Path("/kaggle/working")
 
 KERNEL = '''"""Built by shared_check.py."""
 import base64, hashlib, io, sys, time, zipfile
@@ -117,9 +130,10 @@ def build(folder, owner, rehearse=False):
 def session(tmp, began):
     """Install, run one worker per T4, stop them in time and write the verdict."""
     rehearse = (tmp / "tiny.py").exists()
-    out = Path(os.environ["SHARED_OUT"]) if rehearse else Path("/kaggle/working")
+    out = Path(os.environ["SHARED_OUT"]) if rehearse else OUT
     budget = float(os.environ.get("SHARED_BUDGET", BUDGET)) if rehearse else BUDGET
     stop, workers = began + budget - min(RESERVE, budget / 10), []
+    failure = []
     env = dict(os.environ, PYTHONPATH=str(tmp), HF_HUB_OFFLINE="1", HF_HUB_DISABLE_PROGRESS_BARS="1", TQDM_DISABLE="1",
                TOKENIZERS_PARALLELISM="false", TRANSFORMERS_VERBOSITY="error")
     try:
@@ -138,6 +152,9 @@ def session(tmp, began):
             if any(w.poll() for w in workers):         # Without one arm nothing can pass. Save the quota.
                 break
             time.sleep(1)
+    except Exception as error:                         # Before any training, so the text cannot tell a result.
+        failure = [dict(kind="error", doing="installation or start", type=type(error).__name__, message=str(error)[-1000:])]
+        raise
     finally:
         for w in workers:
             if w.poll() is None:
@@ -145,6 +162,7 @@ def session(tmp, began):
             w.wait()
         events = [e for arm in ARMS for e in load(out / f"events-{arm}.jsonl")]
         result = dict(verdict(events), seconds=round(time.time() - began), exit_codes=[w.returncode for w in workers])
+        result["errors"] += failure
         (out / "result.json").write_text(json.dumps(result, indent=1))
         print("RESULT", json.dumps(result), flush=True)
 
@@ -166,12 +184,14 @@ def verdict(events):
         return type(x) in (int, float) and math.isfinite(x) and x >= 0
 
     def judge(points):
-        """points: name -> (value, limit, passes). A missing value is None."""
-        missing = [n for n, (value, _, _) in points.items() if not number(value)]
-        broken = [n for n, (value, _, ok) in points.items() if number(value) and not ok(value)]
-        state = "incomplete" if missing else "failed" if broken else "passed"
-        return dict(state=state, missing=missing, broken=broken, values={n: v[0] for n, v in points.items()},
-                    limits={n: v[1] for n, v in points.items()})
+        """points: name -> (numbers, limit, passes) and which number to show. One broken limit decides, whatever is missing."""
+        points = {n: (list(values), *rest) for n, (values, *rest) in points.items()}
+        known = {n: [v for v in p[0] if number(v)] for n, p in points.items()}
+        missing = [n for n, p in points.items() if not p[0] or len(known[n]) < len(p[0])]
+        broken = [n for n, p in points.items() if not all(map(p[2], known[n]))]
+        return dict(state="failed" if broken else "incomplete" if missing else "passed", missing=missing, broken=broken,
+                    values={n: (p[3] if len(p) > 3 else max)(known[n], default=None) for n, p in points.items()},
+                    limits={n: p[1] for n, p in points.items()})
 
     def largest(values):
         values = list(values)
@@ -185,33 +205,43 @@ def verdict(events):
         for key in keys:
             event = event.get(key) if isinstance(event, dict) else None
         return event
-    update, seconds, distances, fast = {}, {}, {}, []
+    cards = [e["memory"] for e in events if e["kind"] == "start"]
+    card = min(cards) if cards and all(map(number, cards)) else None
+
+    def free(event, *keys):
+        """GiB left on the card. Nothing is left after a memory error."""
+        peak = 2 ** 60 if field(event, "memory_error") else field(event, *keys)
+        return max(card - peak, 0) / 2 ** 30 if number(card) and number(peak) else None
+    update, seconds, distances, left = {}, {}, {}, []
     for arm in ARMS:
         gradients = [pick("gradient", arm=arm, number=n) for n in range(GRADIENTS)]
         steps = [pick("step", arm=arm, step=n) for n in range(1, MATCHED + 1)]
-        update[f"gradient, {arm}"] = largest(field(g, "difference", k) for g in gradients for k in ("clipped", "before clipping")), \
+        update[f"gradient, {arm}"] = [field(g, "difference", k) for g in gradients for k in ("clipped", "before clipping")], \
             GRADIENT, lambda v: v <= GRADIENT
         distances[arm] = field(steps[-1], "distance")
-        last = [field(steps[-1], "distance", m) for m in ("fast", "old8")]
-        ratio = last[0] / last[1] if all(map(number, last)) and last[1] > 0 and all(steps) else None
-        update[f"steps, {arm}"] = ratio, STEPS, lambda v: v <= STEPS
-        fast += [field(e, "peak", "fast") for e in gradients + steps]
+        moved, noise = (field(steps[-1], "distance", m) for m in ("fast", "old8"))
+        judged = all(steps) and number(noise) and noise <= NOISE
+        limit = min(STEPS[1], max(STEPS[0], 2 * noise)) if judged else None
+        update[f"steps, {arm}"] = [moved if judged else None], limit, lambda v, limit=limit: v <= limit
+        left += [free(e, "peak", "fast") for e in gradients + steps] + [free(pick("worst", arm=arm), "peak")]
         for m in METHODS:
             seconds[f"{m}, {arm}"] = total(field(e, "seconds", m) for e in steps)
-    cards = {e["memory"] for e in events if e["kind"] == "start"}
-    peak, out_of_memory = largest(fast), {e["doing"] for e in events if e["kind"] == "error" and e["type"] == "OutOfMemoryError"}
-    free = max(min(cards) - peak, 0) / 2 ** 30 if peak is not None and all(map(number, cards)) and cards else None
-    update["free GiB"] = free, FREE_GIB, lambda v: v >= FREE_GIB
+    update["free GiB"] = left, FREE_GIB, lambda v: v >= FREE_GIB, min
     batches = [pick("sampling", batch=n) for n in range(BATCHES)]
     old, new = (total(field(b, "seconds", m) for b in batches) for m in ("old", "new"))
-    tokens, compared = (total(field(b, k) for b in batches) for k in ("tokens", "compared"))
-    sampling = {"log-probability": (largest(field(b, "difference") for b in batches), LOGPROB, lambda v: v <= LOGPROB),
-                "time": (new / old if number(old) and number(new) and old else None, SAMPLING, lambda v: v <= SAMPLING),
-                # Too few comparable tokens are missing evidence, not a broken limit.
-                "compared": (compared / tokens if number(tokens) and tokens and number(compared) and compared >= COMPARED * tokens
-                             else None, COMPARED, lambda v: True),
-                "cap peak": (largest(field(pick("cap", arm=a), "peak") for a in ARMS), None, lambda v: True)}
+    found = [[field(b, k) for k in ("tokens", "compared", "diverged")] for b in batches]
+    complete = [f for f in found if all(map(number, f))]
+    gap = [None] * (len(complete) < BATCHES)
+    tokens, compared, flips = (sum(f[k] for f in complete) for k in range(3))
+    share = compared / tokens if tokens else 0
+    sampling = {"log-probability": ([field(b, "difference") for b in batches], LOGPROB, lambda v: v <= LOGPROB),
+                "first differences": ([flips / max(compared + flips, 1)] + gap, FLIPS, lambda v: v <= FLIPS or flips <= 1),
+                "time": ([new / old if number(old) and number(new) and old else None], SAMPLING, lambda v: v <= SAMPLING),
+                # Missing evidence, not a broken limit. The differences themselves are judged above.
+                "compared": ([share if share >= COMPARED else None] + gap, COMPARED, lambda v: True),
+                "cap peak": ([field(pick("cap", arm=a), "peak") for a in ARMS], None, lambda v: True)}
     result = dict(update=judge(update), sampling=judge(sampling))
+    out_of_memory = {e["doing"] for e in events if e["kind"] == "error" and e["type"] == "OutOfMemoryError"}
     for part, name in (("update", "fast"), ("sampling", "new")):
         if name in out_of_memory:
             result[part].update(state="failed", broken=result[part]["broken"] + ["memory error"])
@@ -228,34 +258,54 @@ def relative(value, reference):
     return ((value - reference).norm() / size).item() if size > 0 else None
 
 
-def record(work):
-    """Run `work` and also return the log-probability of every drawn token, one row per generated position."""
+def record(work, other=()):
+    """Run `work`. Also return for every generated position the drawn tokens and their log-probabilities, one per row, and
+    the log-probabilities of the tokens that the `other` run drew there."""
     import torch
     from unittest.mock import patch
     rows, draw = [], torch.multinomial
 
     def multinomial(probs, **options):
         tokens = draw(probs, **options)
-        rows.append(probs.gather(1, tokens).log().squeeze(1))
+        asked = [tokens, other[len(rows)][0]] if len(rows) < len(other) else [tokens]
+        # A probability of 0 must give a large difference, not an infinite one, which would count as missing.
+        rows.append([tokens] + [probs.gather(1, t).clamp(min=1e-30).log().squeeze(1) for t in asked])
         return tokens
     with patch.object(torch, "multinomial", multinomial):
         return work(), rows
 
 
-def compare_samples(old, new):
-    """Largest log-probability difference up to the first different token of each answer, and how much that covers."""
+def compare_samples(first, second):
+    """`second` was recorded with the rows of `first`. See the rule for the samples at the top."""
     import torch
-    (_, a), (_, b) = old[0], new[0]
-    first, second = (torch.stack(rows).cpu() for rows in (old[1], new[1]))
+    (_, a), (_, b) = first[0], second[0]
+    drawn = torch.stack([row[1] for row in first[1]]).cpu()
+    again = torch.stack([row[2] for row in second[1] if len(row) > 2]).cpu()
     difference = compared = tokens = diverged = 0
     for i, ((x, flags), (y, other)) in enumerate(zip(a, b, strict=True)):
         x, y = x[flags.index(1):], y[other.index(1):]
         same = next((k for k, (u, v) in enumerate(zip(x, y)) if u != v), min(len(x), len(y)))
         diverged += x != y
         tokens, compared = tokens + len(x), compared + same
-        if same:
-            difference = max(difference, (first[:same, i] - second[:same, i]).abs().max().item())
+        until = min(same + (x != y), len(drawn), len(again))
+        difference = max(difference, (drawn[:until, i] - again[:until, i]).abs().max().item())
     return dict(difference=difference, compared=compared, tokens=tokens, diverged=diverged)
+
+
+def largest_batch(prompts, groups, group, cap):
+    """The longest prompts, each with `group` made-up answers at the cap."""
+    longest = sorted(prompts, key=len, reverse=True)[:groups]
+    return [(p + (p * cap)[:cap], [0] * len(p) + [1] * cap) for p in longest for _ in range(group)]
+
+
+def survive(measured, run):
+    """Seconds and peak of a run that may need more memory than the card has. That is a result, and the worker goes on."""
+    import torch
+    try:
+        _, seconds, peak = measured("worst", run)
+        return dict(seconds=seconds, peak=peak, memory_error=False)
+    except torch.OutOfMemoryError:
+        return dict(seconds=None, peak=None, memory_error=True)
 
 
 def work(arm, out, stop):
@@ -321,14 +371,15 @@ def work(arm, out, stop):
 
     def samples(number):
         """One task batch with both samplers and the same random numbers. The old answers are kept for the updates."""
-        batch, found, seconds, peaks = tasks[number * SIZE:][:size], {}, {}, {}
+        batch, found, seconds, peaks, rows = tasks[number * SIZE:][:size], {}, {}, {}, ()
         order = ("old", "new") if number // 2 % 2 else ("new", "old")
         for name in order:
             draw = sql_train.sample if name == "old" else sql_shared.sample
             torch.manual_seed(sql_train.step_seed(SEED, number + 1))
             found[name], seconds[name], peaks[name] = measured(name, lambda: record(
-                lambda: draw(model, tok, batch, group=group, cap=cap, temperature=e12_train.TEMP)))
-        note(kind="sampling", batch=number, seconds=seconds, peak=peaks, **compare_samples(found["old"], found["new"]))
+                lambda: draw(model, tok, batch, group=group, cap=cap, temperature=e12_train.TEMP), rows))
+            rows = found[name][1]
+        note(kind="sampling", batch=number, seconds=seconds, peak=peaks, **compare_samples(*(found[n] for n in order)))
         answers, sequences = found["old"][0]
         rewards = [[a["score"] for a in r["samples"]] for r in sql_data.grade(batch, answers, group)]
         if rehearse:                                   # A random model is never right.
@@ -347,6 +398,18 @@ def work(arm, out, stop):
         with torch.no_grad():
             for p, v in zip(params, values, strict=True):
                 p.copy_(v)
+
+    def worst():
+        """The fast update at its largest: every answer has a weight. As update 1 of a run, it also computes KL and entropy."""
+        extra = [sql_train.prompt_ids(tok, t) for t in tasks] + [tok.encode(tok.apply_chat_template(
+            m, tokenize=False, add_generation_prompt=True, enable_thinking=False), add_special_tokens=False)
+            for m, _ in json.loads((here / "warmup.json").read_text(encoding="utf-8"))]
+        sequences = largest_batch(extra, size, group, cap)
+        opt = torch.optim.AdamW(params, lr=LR, weight_decay=0.)
+        note(kind="worst", arm=arm, **survive(measured, lambda: sql_update.online_update(
+            model, opt, params, sequences, torch.ones(len(sequences)), tok.pad_token_id, diagnosed=True, max_tokens=limit)))
+        opt.zero_grad(set_to_none=True)
+        model.set_adapter("default")                   # A memory error can leave the reference active.
 
     def flat(values):
         return torch.cat([v.detach().cpu().double().flatten() for v in values])
@@ -411,7 +474,8 @@ def work(arm, out, stop):
             time.sleep(1)
         data = [(s, torch.tensor(r, dtype=torch.float)) for s, r in (json.loads(p.read_text()) for p in paths)]
         origin = [p.detach().cpu().clone() for p in params]
-        slowest = gradients(data)
+        worst()
+        slowest = gradients(data)                      # Puts the weights back first.
         needed = MATCHED * (2.1 * slowest["old"] + slowest["fast"]) * 1.1 + 60 * (not rehearse)
         if time.time() + needed > stop:
             note(kind="skipped", part="steps", needed=round(needed), left=round(stop - time.time()))
