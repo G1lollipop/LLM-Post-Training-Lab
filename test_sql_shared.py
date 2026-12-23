@@ -18,6 +18,7 @@ import shared_check
 import sql_data
 import sql_shared
 import sql_train
+import sql_update
 from e10_data import read
 from e12_rollout import _generate
 from e12_train import TEMP
@@ -336,8 +337,15 @@ class Verdict(unittest.TestCase):
             result = shared_check.verdict(events)
             self.assertEqual((result["update"]["state"], result["sampling"]["state"]), (expected, "passed"))
             self.assertEqual(result["update"]["broken"], ["free GiB"] * (expected == "failed"))
-        batch = shared_check.largest_batch([[1], [2] * 5, [3] * 9, [4] * 7], 2, 3, 20)
-        self.assertEqual([(len(ids), sum(flags), ids[0]) for ids, flags in batch], [(29, 20, 3)] * 3 + [(27, 20, 4)] * 3)
+
+    def test_largest_update_fills_its_passes(self):
+        limit = sql_shared.UPDATE["max_tokens"]
+        prompts = [[i] * n for i, n in enumerate((90, 246, 242, 243, 244, 242, 245, 242, 246, 200))]  # As long as the real ones.
+        batch = shared_check.largest_batch(prompts, shared_check.SIZE, shared_check.GROUP, shared_check.CAP, limit)
+        self.assertEqual([sum(flags) for _, flags in batch], [160] * 64)
+        passes = [len(prompt) + len(answers) * max(map(len, answers))
+                  for prompt, answers, _ in sql_update.batches(batch, range(len(batch)), limit)]
+        self.assertEqual((max(passes), passes.count(700), len(passes)), (700, 16, 24))
 
     def test_one_rare_first_difference_is_allowed(self):
         for flips, expected in (([1], "passed"), ([4, 5, 5, 5], "passed"), ([5, 5, 5, 6], "failed"), ([64], "failed")):

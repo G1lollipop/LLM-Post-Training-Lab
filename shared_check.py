@@ -292,9 +292,13 @@ def compare_samples(first, second):
     return dict(difference=difference, compared=compared, tokens=tokens, diverged=diverged)
 
 
-def largest_batch(prompts, groups, group, cap):
-    """The longest prompts, each with `group` made-up answers at the cap."""
+def largest_batch(prompts, groups, group, cap, limit):
+    """The longest prompts, cut so that whole answers at the cap fill a pass of `limit` tokens, each with `group` such answers."""
     longest = sorted(prompts, key=len, reverse=True)[:groups]
+    # The longest prompt is not the worst case: 246 tokens leave room for two answers of 160, a pass of 566. With 220 tokens
+    # a third one fits, and the pass has all 700.
+    size = limit - math.ceil((limit - len(longest[0])) / cap) * cap
+    longest = [p[:size] for p in longest]
     return [(p + (p * cap)[:cap], [0] * len(p) + [1] * cap) for p in longest for _ in range(group)]
 
 
@@ -404,7 +408,7 @@ def work(arm, out, stop):
         extra = [sql_train.prompt_ids(tok, t) for t in tasks] + [tok.encode(tok.apply_chat_template(
             m, tokenize=False, add_generation_prompt=True, enable_thinking=False), add_special_tokens=False)
             for m, _ in json.loads((here / "warmup.json").read_text(encoding="utf-8"))]
-        sequences = largest_batch(extra, size, group, cap)
+        sequences = largest_batch(extra, size, group, cap, limit)
         opt = torch.optim.AdamW(params, lr=LR, weight_decay=0.)
         note(kind="worst", arm=arm, **survive(measured, lambda: sql_update.online_update(
             model, opt, params, sequences, torch.ones(len(sequences)), tok.pad_token_id, diagnosed=True, max_tokens=limit)))
