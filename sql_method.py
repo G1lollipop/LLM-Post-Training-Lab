@@ -15,7 +15,9 @@ def update_settings(phase, recipe):
     `shared_prompt` of sql_update, with exactly the keys of PROPOSED. It has no micro-batches.
     """
     if phase == "warmup" or "update" not in recipe:
-        return dict(method="trace_update" if phase == "warmup" else "grpo_update", dtype="bfloat16", micro=recipe["micro"])
+        dtype = recipe.get("dtype", "bfloat16")
+        check(dtype in ("float32", "bfloat16"), "Invalid number format")
+        return dict(method="trace_update" if phase == "warmup" else "grpo_update", dtype=dtype, micro=recipe["micro"])
     update = recipe["update"]
     check(set(update) == {"method", "dtype", "max_tokens", "diagnosed"} and update["method"] == "shared_prompt", "Unknown update method")
     check("micro" not in recipe, "shared_prompt does not use micro. Remove it from the recipe")

@@ -4,6 +4,7 @@ The arms `grpo` and `positive` differ only in weights(). The optimiser step is t
 """
 import json
 import math
+import os
 from pathlib import Path
 import time
 from types import SimpleNamespace
@@ -68,18 +69,26 @@ def load_tokenizer(path):
     return tok
 
 
-def load_base(path):
+def pause_point():
+    if time.time() >= float(os.environ.get("E13_STOP_AT", "inf")):
+        raise SystemExit(75)
+
+
+def load_base(path, dtype="bfloat16"):
+    check(dtype in ("bfloat16", "float32"), "Unexpected model precision")
     from transformers import AutoModelForCausalLM
-    return load_tokenizer(path), AutoModelForCausalLM.from_pretrained(str(path), dtype=torch.bfloat16, local_files_only=True,
+    return load_tokenizer(path), AutoModelForCausalLM.from_pretrained(str(path), dtype=getattr(torch, dtype), local_files_only=True,
                                                      use_kernels=False, attn_implementation="sdpa")
 
 
-def load_policy(path, start):
+def load_policy(path, start, dtype="bfloat16"):
     """A trainable policy: a new LoRA if start is None, otherwise that adapter plus a frozen copy called `reference`."""
     from peft import LoraConfig, PeftModel, get_peft_model
-    tok, base = load_base(path)
+    tok, base = load_base(path, dtype)
     if start:
-        check(read(Path(start) / "progress.json")["adapter_sha256"] == checksum(Path(start) / "adapter_model.safetensors"),
+        progress = read(Path(start) / "progress.json")
+        check(progress["settings"]["update"]["dtype"] == dtype, "Warm-up number format changed")
+        check(progress["adapter_sha256"] == checksum(Path(start) / "adapter_model.safetensors"),
               "Adapter checksum mismatch")
         model = PeftModel.from_pretrained(base, str(start), is_trainable=True, local_files_only=True)
         model.load_adapter(str(start), adapter_name="reference", is_trainable=False, local_files_only=True)
@@ -143,9 +152,12 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_fi
               checksum(folder / "adapter/adapter_model.safetensors"), "Changed training result")
         return
     seed_everything(seed)
-    tok, model, names, params = load_policy(model_path, start)
+    tok, model, names, params = load_policy(model_path, start, update["dtype"])
     check(str(model.get_base_model().dtype) == "torch." + update["dtype"], "The model was not loaded in the number format of the settings")
-    if fast:                                       # Now, and not in the middle of a run.
+    if update["dtype"] == "float32":
+        check(all(p.dtype == torch.float32 for p in model.parameters()), "Model or adapter precision changed")
+    if fast:
+        model.get_base_model().gradient_checkpointing_disable()
         check(max(len(prompt_ids(tok, t)) for t in tasks[:last * size]) + recipe["cap"] <= update["max_tokens"],
               "The longest prompt with a full answer is longer than max_tokens")
     opt = torch.optim.AdamW(params, lr=recipe["lr"], weight_decay=0.)
@@ -154,8 +166,12 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_fi
     if keep_finite and states:
         check(checksum(states[-1]) == read(states[-1].with_suffix(".sha256")), "Changed optimizer checkpoint")
     steps = restore(states[-1], state, params, opt) if states else []
+    if os.environ.get("E13_RESTART_CHECK") and states:
+        from e13_session import verify_restore
+        verify_restore(states[-1], params, opt)
     divergence = folder / "nonfinite.json"
     while len(steps) < last and not divergence.exists():
+        pause_point()
         done = len(steps)
         seed_everything(step_seed(seed, done + 1))
         if torch.cuda.is_available():
@@ -217,6 +233,8 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_fi
         else:
             save_state(target, state, steps, params, opt)
         prune(folder, done + 1, ())
+        if os.environ.get("E13_RESTART_CHECK") == "pause" and done == 0:
+            raise SystemExit(75)
         print(json.dumps({k: stats[k] for k in ("step", "seconds", "tokens", "reserved")}), flush=True)
     # Only here, from the restored steps too. So a crash after the last saved state cannot lose an update.
     _atomic_json(folder / "metrics.json", dict(steps=steps))
@@ -240,8 +258,9 @@ def evaluate(folder, model_path, adapter, tasks, recipe, seed):
         for number, at in enumerate(range(0, len(tasks), size), 1):
             path, batch = folder / f"{mode}-{number:03}.json", tasks[at:at + size]
             if not path.exists():
+                pause_point()
                 if model is None:
-                    tok, model = load_base(model_path)
+                    tok, model = load_base(model_path, recipe.get("dtype", "bfloat16"))
                     model = load_adapter(model, adapter).to("cuda")
                 seed_everything(step_seed(seed, number))
                 began = time.perf_counter()
