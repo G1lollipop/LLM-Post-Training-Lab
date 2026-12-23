@@ -17,6 +17,7 @@ from e12_train import grpo_update, trace_update
 from evaluate_gsm8k import _atomic_json, _atomic_jsonl
 from night_worker import restore, save_state
 from sql_data import grade, guard, messages
+from sql_score import task_hash
 from train_grpo import TEMP, advantages
 
 ARMS = ("grpo", "positive")
@@ -155,6 +156,8 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_fi
         if online:
             group = recipe["group"]
             answers, sequences = sample(model, tok, batch, group=group, cap=recipe["cap"], temperature=recipe["temperature"])
+            if keep_finite and done == 0:
+                freeze(folder / "first_tokens.json", dict(sha256=task_hash(sequences)))
             sampled = time.perf_counter()
             records = grade(batch, answers, group)
             scored = time.perf_counter()

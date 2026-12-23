@@ -56,17 +56,21 @@ def report(tasks, scores):
             if include(t):
                 groups.setdefault(t["structure"], []).append(i)
         for index, metric in enumerate(("visible", "all_eight")):
+            def records(pair, arm):
+                values = scores[f"{pair}/{arm}"]
+                return [dict(id=tasks[i]["id"], structure=structure, correct=values[i][index])
+                        for structure, ids in groups.items() for i in ids]
+
             means = {a: [[fmean(scores[f"{p}/{a}"][i][index] for i in ids) for ids in groups.values()]
                          for p in pairs] for a in (*e13.ARMS, "warmup")}
             item = {a: fmean(map(fmean, values)) for a, values in means.items()}
             for left, right in [e13.ARMS, ("grpo", "warmup"), ("positive", "warmup")]:
-                change = [[a-b for a, b in zip(x, y, strict=True)]
-                          for x, y in zip(means[left], means[right], strict=True)]
+                change = [stats.change_row(records(p, left), records(p, right)) for p in pairs]
                 result = stats.analyze(change)
                 if (name, metric, right) != ("final_new", "all_eight", "positive"):
                     result.pop("verdict")
                     result.pop("below_useful")
-                item[f"{left}_minus_{right}"] = dict(result, per_seed=list(map(fmean, change)))
+                item[f"{left}_minus_{right}"] = result
             for value in (0, 1):
                 item[f"both_at_{value}"] = sum(all(row[j] == value for a in e13.ARMS for row in means[a])
                                                 for j in range(len(groups)))
@@ -98,9 +102,10 @@ def finish(root):
         diagnostics = {}
         for phase in answers:
             steps = read(root / phase / "metrics.json")["steps"]
-            diagnostics[phase] = dict(attempted=len(steps), applied=sum(s["applied"] for s in steps),
+            failed = (root / phase / "nonfinite.json").exists()
+            diagnostics[phase] = dict(attempted=len(steps)+int(failed), applied=sum(s["applied"] for s in steps),
                                       clipped=sum(s["clipped"] for s in steps),
-                                      nonfinite=(root / phase / "nonfinite.json").exists())
+                                      nonfinite=failed)
         result = dict(report=report(tasks, scores), scores=scores, diagnostics=diagnostics,
                       ids=[t["id"] for t in tasks], rate=choice["rate"])
         freeze(receipt, dict(seal=key, result=result, sha256=task_hash(result)))

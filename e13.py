@@ -243,7 +243,7 @@ def verify_training(folder, ticket, plan):
             for i, step in enumerate(rows, 1):
                 check(step["step"] == i and checksum(base / f"rollout-{i:03}.jsonl") == step["sha256"],
                       "Missing or changed rollout")
-            first.append(rows[0]["sha256"])
+            first.append((rows[0]["sha256"], read(base / "first_tokens.json")["sha256"]))
     check(len(set(first)) <= 1, "Initial samples or rewards differ")
 
 

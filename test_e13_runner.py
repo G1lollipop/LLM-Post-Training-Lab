@@ -229,11 +229,26 @@ class Rehearsal(unittest.TestCase):
                     raise InterruptedError
 
             for job, (month, _, _) in e13.schedule(plan).items():
+                if job == "tune-1":
+                    # One ineligible rate. The first rollout still has to match its paired arm.
+                    update = sql_train.grpo_update
+                    failures = [True]
+
+                    def diverge(*args):
+                        if failures:
+                            failures.pop()
+                            raise ValueError("Nonfinite loss")
+                        return update(*args)
+                    with patch.object(sql_train, "grpo_update", diverge):
+                        run(job, month)
+                    self.assertEqual(read(root / job / "grpo/adapter/progress.json")["updates"], 0)
+                    continue
                 if job == first:
                     with patch.object(sql_train, "prune", interrupt):
                         self.assertRaises(InterruptedError, run, job, month)
                     state = root / job / "grpo/state-001.pt"
                     before = checksum(state)
+                    self.assertNotEqual(read(root / plan["tuning"]["selection_file"])["rate_index"], 0)
                 if job == "final":
                     calls = []
 
@@ -246,7 +261,11 @@ class Rehearsal(unittest.TestCase):
                         self.assertRaises(InterruptedError, run, job, month)
                     self.assertFalse((root / "e13_result.json").exists())
                     self.assertRaises(ValueError, e13.collect, root / job, plan, read(root / job / "ticket.json"))
+                    saved_batch = root / job / first / "warmup/0000.json"
+                    modified = saved_batch.stat().st_mtime_ns
                 run(job, month)
+                if job == "final":
+                    self.assertEqual(saved_batch.stat().st_mtime_ns, modified)
                 if job == first:
                     self.assertEqual(checksum(state), before)
                     self.assertEqual(e13.phases(plan, job)[1], "grpo")
