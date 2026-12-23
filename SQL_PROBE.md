@@ -11,7 +11,7 @@ The later experiment asks: when only the final answer can be checked, is online 
 
 **Gate, already agreed:** at least 25% of the development tasks have mixed samples, spread over several structures. "Several" is not yet a number. The code uses at least 10 of 58 structures as a proposal.
 
-`learnable` gives one flag per model: `go`, `mixed in too few structures`, `too easy` or `too hard`. It also reports greedy success, always right and always wrong for each structure, and how many rewarded answers fail on the hidden databases. If both models pass, the choice between them stays with the owner. It refuses to start until `fit` has finished with a projection inside its time cap.
+`learnable` gives one flag per model: `go`, `mixed in too few structures`, `too easy` or `too hard`. The flag uses all development tasks together. The same numbers are also reported for the 72 tasks with new structures (`dev_new`) and the 92 with training structures on new schemas (`dev_seen`), and for each structure. The report also shows greedy success, always right and always wrong, and how many rewarded answers fail on the hidden databases. If both models pass, the choice between them stays with the owner. It refuses to start until `fit` has finished with a projection inside its time cap.
 
 ## The two arms
 
@@ -52,8 +52,9 @@ Recorded for every update: positive and negative weight sums, gradient norm befo
 | Other | LoRA rank 8, AdamW, clip 1 | The same, temperature 0.8, at most 160 tokens |
 
 - Seed 9001 is only for the probe. Thinking is off. Model revisions and file hashes are in [`sql_probe.json`](sql_probe.json).
-- Before PR 17 changed, the longest prompt had 246 tokens and the longest correct query 88.
+- The longest prompt has 246 tokens and the longest correct query 88, so the cap of 160 leaves room.
 - **Development tasks only.** The tasks are built on the owner's computer, and the cloud gets only a file with the warm-up, practice and development sets. The code that can make the final tasks is never uploaded. A test runs the uploaded files without it.
+- **Checks on the task file.** `sql_score.load_file` compares the file with the hash in the plan, and every set with its own saved hash in `sql_tasks.json`. It refuses final sets by name, and a relabelled final set fails the hash. Only tasks that pass can be scored, and only unchanged. Tests cover each case.
 
 ## Cost
 
@@ -117,11 +118,11 @@ uvx --python 3.12 modal@1.7.1 volume get llm-lab-sql-probe-runs sql-probe-1 resu
 
 Repeat a command to resume. Finished updates, batches and phases are skipped.
 
-**Uploaded to the private Modal workspace:** the task file (about 13 MB), the Python files named in `SOURCES`, and the E10 image files.
+**Uploaded to the private Modal workspace:** the task file (about 13 MB), `sql_tasks.json` (names and hashes only), the Python files named in `SOURCES`, and the E10 image files.
 
 ## Open choices
 
-1. How many structures count as "several" (proposal: at least 10).
+1. How many structures count as "several" (proposal: at least 10), and whether the gate must also hold for new and seen structures separately. The report shows both, but only the total sets the flag.
 2. Group size 8 with 8 tasks per update. E12 used 4 samples and 16 tasks. Eight matches the gate, and gives fewer different tasks per update.
 3. Length of the warm-up. 16 updates see 256 tasks once. A result of `too easy` or `too hard` is also about this choice, not only about the model.
 4. How to treat the step size, options (a) to (c) above.

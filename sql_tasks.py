@@ -31,7 +31,7 @@ SETS = dict(warmup=("train", "train", WARMUP), online=("train", "train", ONLINE)
             final_new=("final", "train", 12), final_seen=("train", "final", 4))
 TRAINING, FINAL = ("warmup", "online"), ("final_new", "final_seen")
 PRACTICE = TRAINING + ("dev_new", "dev_seen")
-SEEDS = (0,)           # Training seeds with a saved hash. Add the seeds of an experiment and run --write before its first model run.
+SEEDS = (0, 9001)      # Training seeds with a saved hash. Add the seeds of an experiment and run --write before its first model run.
 
 COMPARE = {"<": "less than", ">": "more than", "<=": "at most", ">=": "at least"}
 SYSTEM = "You translate questions into SQLite queries."

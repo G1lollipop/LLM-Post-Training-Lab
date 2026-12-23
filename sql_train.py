@@ -14,7 +14,7 @@ from e12_rollout import _generate, load_adapter
 from e12_train import grpo_update, trace_update
 from evaluate_gsm8k import _atomic_json, _atomic_jsonl
 from night_worker import restore, save_state
-from sql_data import grade, guard
+from sql_data import grade, guard, messages
 from train_grpo import TEMP, advantages
 
 ARMS = ("grpo", "positive")
@@ -34,7 +34,7 @@ def weights(rewards, arm):
 
 
 def prompt_ids(tok, task):
-    text = tok.apply_chat_template(task["messages"], tokenize=False, add_generation_prompt=True, enable_thinking=False)
+    text = tok.apply_chat_template(messages(task), tokenize=False, add_generation_prompt=True, enable_thinking=False)
     return tok.encode(text, add_special_tokens=False)
 
 

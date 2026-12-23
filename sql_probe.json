@@ -32,7 +32,7 @@
    }
   }
  },
- "tasks_sha256": null,
+ "tasks_sha256": "1d5ca69b392f382f5f889a9c121f3852f559b5e9b86eb88e10e493e0a1ebc447",
  "warmup": {"batch": 16, "updates": 16, "lr": 1e-4, "micro": 16},
  "online": {"batch": 8, "group": 8, "updates": 3, "lr": 1e-5, "micro": 16, "cap": 160, "temperature": 0.8},
  "fit": {"model": "2b", "warmup_updates": 3},

@@ -13,7 +13,9 @@ from sql_data import build
 LIMITS, RUN_ID = read(PLAN)["limits"], read(PLAN)["run_id"]
 INPUTS, RUNS = "/sql-inputs", "/sql-runs"
 
-image = e10_image.add_local_python_source("sql_probe_modal", *SOURCES).add_local_file(PLAN, "/root/sql_probe.json")
+# sql_tasks.json holds only names and hashes. The scoring checks the task file against it.
+image = (e10_image.add_local_python_source("sql_probe_modal", *SOURCES).add_local_file(PLAN, "/root/sql_probe.json")
+         .add_local_file(HERE / "sql_tasks.json", "/root/sql_tasks.json"))
 app = modal.App("llm-lab-sql-probe", image=image, include_source=False)
 inputs = modal.Volume.from_name("llm-lab-sql-probe-inputs", create_if_missing=True, version=2)
 runs = modal.Volume.from_name("llm-lab-sql-probe-runs", create_if_missing=True, version=2)

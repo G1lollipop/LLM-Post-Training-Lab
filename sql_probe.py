@@ -12,7 +12,7 @@ import sys
 from e10_data import HERE, check, checksum, freeze, read
 from e10_job import Ledger, rate, supervise
 from evaluate_gsm8k import _atomic_json
-from sql_data import build, tasks_from
+from sql_data import build, messages, tasks_from
 
 PLAN = HERE / "sql_probe.json"
 STAGES = dict(prepare=["prepare"], fit=["fit"], learnable=["learnable-0.8b", "learnable-2b"])
@@ -61,7 +61,7 @@ def phases(job):
 
 
 def longest(tasks, count):
-    return sorted(tasks, key=lambda t: (-sum(len(m["content"]) for m in t["messages"]) - len(t["sql"]), t["id"]))[:count]
+    return sorted(tasks, key=lambda t: (-sum(len(m["content"]) for m in messages(t)) - len(t["sql"]), t["id"]))[:count]
 
 
 def run_phase(folder, job, phase, inputs):
@@ -106,7 +106,7 @@ def shares(records, greedy):
 
 
 def learnable_report(records, gate):
-    """Shares over all development tasks, for each set and for each structure, plus the outcome flags."""
+    """Shares over all development tasks, for new and seen structures and for each structure, plus the outcome flags."""
     greedy = {r["id"]: r["samples"][0]["score"] for r in records["greedy"]}
     sampled = records["sampled"]
     check([r["id"] for r in sampled] == list(greedy), "Greedy and sampled tasks differ")
@@ -115,11 +115,22 @@ def learnable_report(records, gate):
         return {k: shares([r for r in sampled if r[key] == k], greedy) for k in sorted({r[key] for r in sampled})}
     total, structures = shares(sampled, greedy), split("structure")
     answers = [a for r in sampled for a in r["samples"]]
-    spread = sum(s["mixed"] > 0 for s in structures.values())
+
+    def spread_of(rows):
+        return len({r["structure"] for r in rows if 0 < sum(a["score"] for a in r["samples"]) < len(r["samples"])})
+    # dev_new: new structures on training schemas. dev_seen: training structures on new schemas.
+    kinds = {}
+    for name, key in (("new_structures", "dev_new"), ("seen_structures", "dev_seen")):
+        rows = [r for r in sampled if r["set"] == key]
+        if rows:
+            part = shares(rows, greedy)
+            kinds[name] = dict(part, enough_mixed=part["mixed"] >= gate["mixed_tasks"], structures=len({r["structure"] for r in rows}),
+                               structures_with_mixed=spread_of(rows))
+    spread = spread_of(sampled)
     enough, wide = total["mixed"] >= gate["mixed_tasks"], spread >= gate["structures_with_mixed"]
     flag = ("go" if enough and wide else "mixed in too few structures" if enough
             else "too easy" if total["always_right"] > total["always_wrong"] else "too hard")
-    return dict(flag=flag, enough_mixed=enough, spread_ok=wide, structures_with_mixed=spread, all=total, sets=split("set"),
+    return dict(flag=flag, enough_mixed=enough, spread_ok=wide, structures_with_mixed=spread, all=total, **kinds,
                 structures=structures, capped=sum(a["status"] == "capped" for a in answers) / len(answers),
                 # Right on the visible databases, wrong on a hidden one: a reward for a wrong query.
                 false_rewards=sum(a.get("hidden") == 0 for a in answers))

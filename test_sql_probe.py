@@ -21,6 +21,7 @@ import sql_tasks
 import sql_train
 from e10_data import checksum, read
 from e12_train import collate
+from sql_score import score
 from sql_train import weights
 from test_e12 import tiny_model
 from train_grpo import advantages, surrogate, token_stats
@@ -29,12 +30,22 @@ REWARDS = torch.tensor([[1., 0, 0, 0], [1, 1, 1, 0], [0, 0, 0, 0], [1, 1, 1, 1]]
 
 
 def tasks_for(name, count):
-    """Real tasks with a short prompt, because the tiny tokenizer works on characters."""
+    """Real tasks that belong to no saved set."""
     structures = sql_tasks.structure_splits()["dev" if name == "dev_new" else "train"]
     schemas = [sql_tasks.schemas_for(s, "train")[0] for s in structures]
-    return [dict(sql_tasks.make_task(s, schema, f"test:{name}:{i}", hidden=name.startswith("dev")), set=name,
-                 messages=[dict(role="user", content=f"{name} {'x' * i}")])
+    return [dict(sql_tasks.make_task(s, schema, f"test:{name}:{i}", hidden=name.startswith("dev")), set=name)
             for i, (s, schema) in enumerate(zip(structures[:count], schemas))]
+
+
+def write_file(path, sets):
+    """A task file with short prompts, because the tiny tokenizer works on characters."""
+    prompts = {t["id"]: [dict(role="user", content=f"{t['set']} {'x' * i}")] for v in sets.values() for i, t in enumerate(v)}
+    path.write_text(json.dumps(dict(sets=sets, messages=prompts)))
+    return checksum(path)
+
+
+def write_hashes(path, sets):
+    path.write_text(json.dumps(dict(sets={k: dict(sha256=sql_tasks.set_hash(v)) for k, v in sets.items()})))
 
 
 class WeightTests(unittest.TestCase):
@@ -69,7 +80,7 @@ class WeightTests(unittest.TestCase):
 
 class RefusalTests(unittest.TestCase):
     def test_final_tasks_are_refused_everywhere(self):
-        final = [dict(id="a", set="final_new", messages=[])]
+        final = [dict(id="a", set="final_new")]
         for name in ("final_new", "final_seen", "other"):
             self.assertRaises(ValueError, sql_data.build_set, name, 1)
             self.assertRaises(ValueError, sql_data.tasks_from, "missing", name, "x")
@@ -78,13 +89,44 @@ class RefusalTests(unittest.TestCase):
                      lambda: sql_train.train("x", "grpo", "x", 1, final, {}, "start"),
                      lambda: sql_train.evaluate("x", "x", "x", final, {}, 1)):
             self.assertRaisesRegex(ValueError, "Only tasks from", call)
-        with TemporaryDirectory() as d:
+        self.assertRaisesRegex(ValueError, "Only tasks from the task file", sql_data.messages, final[0])
+
+    def test_task_file_accepts_only_saved_practice_sets(self):
+        """A wrong file hash, a final set, a relabelled final task or another change is refused, and nothing gets registered."""
+        with TemporaryDirectory() as d, patch.object(sql_score, "_from_file", set()):
             path = Path(d) / "tasks.json"
-            path.write_text(json.dumps(dict(dev_new=final)))
-            self.assertRaisesRegex(ValueError, "Only tasks", sql_data.tasks_from, path, "dev_new", checksum(path))
-            for expected in (None, "0"):
-                self.assertRaisesRegex(ValueError, "differs", sql_data.tasks_from, path, "dev_new", expected)
-                self.assertRaisesRegex(ValueError, "plan says", sql_data.build, path, 1, expected)
+            final = [dict(sql_tasks.make_task("filter_and", "hotels", "t", hidden=True), set="final_new")]
+            relabelled = [dict(final[0], set="dev_new")]
+            for sets, message in ((dict(final_new=final), "may not come from a file"), (dict(dev_new=final), "saved hash"),
+                                  (dict(dev_new=relabelled), "saved hash"), ({"online:1": relabelled}, "saved hash")):
+                self.assertRaisesRegex(ValueError, message, sql_score.load_file, path, write_file(path, sets))
+                for expected in (None, "0"):
+                    self.assertRaisesRegex(ValueError, "expected hash", sql_score.load_file, path, expected)
+                    self.assertRaisesRegex(ValueError, "plan says", sql_data.build, path, 1, expected)
+            # Even a final set with a correct saved hash is refused by name.
+            write_hashes(Path(d) / "hashes.json", dict(final_new=final))
+            with patch.object(sql_score, "SAVED_HASHES", Path(d) / "hashes.json"):
+                self.assertRaisesRegex(ValueError, "may not", sql_score.load_file, path, write_file(path, dict(final_new=final)))
+            self.assertFalse(sql_score._from_file)
+            for task in (final[0], relabelled[0]):
+                self.assertRaisesRegex(ValueError, "Unknown or altered", score, [task], [task["sql"]])
+
+    def test_a_changed_task_from_the_file_is_not_scored(self):
+        with TemporaryDirectory() as d, patch.object(sql_score, "_from_file", set()), \
+                patch.object(sql_score, "SAVED_HASHES", Path(d) / "hashes.json"):
+            tasks = tasks_for("online", 1)
+            write_hashes(sql_score.SAVED_HASHES, {"online:1": tasks})
+            sql_score.load_file(Path(d) / "tasks.json", write_file(Path(d) / "tasks.json", {"online:1": tasks}))
+            self.assertEqual(score(tasks, [tasks[0]["sql"]])[0]["score"], 1)
+            for change in (dict(sql="SELECT 1"), dict(set="dev_new"), dict(databases=[])):
+                self.assertRaisesRegex(ValueError, "Unknown or altered", score, [dict(tasks[0], **change)], ["SELECT 1"])
+
+    def test_probe_seed_has_saved_hashes(self):
+        plan, saved = read(sql_probe.PLAN), read(sql_tasks.PLAN)["sets"]
+        self.assertIn(plan["seed"], sql_tasks.SEEDS)
+        self.assertTrue({f"warmup:{plan['seed']}", f"online:{plan['seed']}"} <= set(saved))
+        self.assertEqual(plan["projection"]["dev_tasks"], saved["dev_new"]["tasks"] + saved["dev_seen"]["tasks"])
+        self.assertEqual(plan["projection"]["final_tasks"], saved["final_new"]["tasks"] + saved["final_seen"]["tasks"])
 
     def test_training_and_development_sets_do_not_mix(self):
         for name, phase, start in (("online", "warmup", None), ("warmup", "grpo", "s"), ("dev_new", "positive", "s")):
@@ -99,9 +141,27 @@ class RefusalTests(unittest.TestCase):
                 shutil.copy(e10_data.HERE / f"{name}.py", d)
             for name in ("e10_plan.json", "e10_ids.json", "e10_requirements.txt", "sql_probe.json"):
                 shutil.copy(e10_data.HERE / name, d)
-            code = ("import sql_probe_modal, sql_train, sql_score, importlib.util as u; "
-                    "assert not u.find_spec('sql_tasks') and not u.find_spec('sql_structures'); print(sql_score.score([], []))")
-            subprocess.run([sys.executable, "-c", code], cwd=d, check=True, capture_output=True)
+            root, tasks = Path(d), tasks_for("dev_new", 1)
+            write_hashes(root / "sql_tasks.json", dict(dev_new=tasks))
+            sha = write_file(root / "file.json", dict(dev_new=tasks))
+            code = """
+import importlib.util, sys, sql_probe_modal, sql_train, sql_data, sql_score
+assert not any(importlib.util.find_spec(n) for n in ("sql_tasks", "sql_structures", "sql_mutations"))
+task, = sql_data.tasks_from("file.json", "dev_new", sys.argv[1])
+assert sql_data.messages(task)
+print([r["score"] for r in sql_score.score([task] * 2, [task["sql"], "SELECT 1"], hidden=True)])
+try:
+    sql_score.score([dict(task, set="final_new")], ["SELECT 1"])
+except ValueError as error:
+    print(error)
+"""
+            # The verifier pin must hold for Linux and for Windows line endings.
+            text = (root / "sql_verifier.py").read_bytes().replace(b"\r\n", b"\n")
+            for content in (text, text.replace(b"\n", b"\r\n")):
+                (root / "sql_verifier.py").write_bytes(content)
+                out = subprocess.run([sys.executable, "-c", code, sha], cwd=d, check=True, capture_output=True, text=True).stdout
+                self.assertIn("[1, 0]", out)
+                self.assertIn("Unknown or altered task", out)
 
 
 class CostTests(unittest.TestCase):
@@ -121,7 +181,7 @@ class CostTests(unittest.TestCase):
             for job, value in seconds.items():
                 self.assertLess(value, plan["limits"]["seconds"][job])
 
-    def test_launch_needs_approval_and_a_task_hash(self):
+    def test_launch_needs_approval_and_the_right_task_file(self):
         main = sql_probe_modal.main.info.raw_f
         with patch.object(sql_probe_modal, "job") as job, patch.object(sql_probe_modal, "prepare") as prepare, \
                 patch.object(sql_probe_modal, "git_revision", lambda: "abc"), redirect_stdout(io.StringIO()):
@@ -129,7 +189,11 @@ class CostTests(unittest.TestCase):
             job.spawn_map.assert_not_called()
             main("learnable", 2)
             job.spawn_map.assert_called_once_with(["learnable-0.8b", "learnable-2b"], [2, 2])
-            self.assertRaises(ValueError, main, "prepare", 1)  # No task file, or no fixed hash for it.
+            with TemporaryDirectory() as d, patch.object(sql_probe_modal, "HERE", Path(d)):
+                self.assertRaisesRegex(ValueError, "Build the task file", main, "prepare", 1)
+                (Path(d) / "results/sql-probe").mkdir(parents=True)
+                (Path(d) / "results/sql-probe/tasks.json").write_text("{}")
+                self.assertRaisesRegex(ValueError, "plan says", main, "prepare", 1)
             prepare.remote.assert_not_called()
             with patch.object(sql_probe_modal, "git_revision", lambda: "abc-dirty"):
                 self.assertRaisesRegex(ValueError, "Commit", main, "fit", 2)
@@ -159,6 +223,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(report["flag"], "go")
         self.assertEqual(report["all"], dict(tasks=4, greedy=0.5, sampled=0.5, mixed=0.5, always_right=0.25, always_wrong=0.25))
         self.assertEqual(report["structures"]["s0"]["mixed"], 1)
+        self.assertEqual((report["new_structures"]["structures_with_mixed"], report["new_structures"]["enough_mixed"]), (2, True))
         self.assertEqual(self.report("10", "11", "00", "00")["flag"], "mixed in too few structures")
         self.assertEqual(self.report("11", "11", "00")["flag"], "too easy")
         self.assertEqual(self.report("11", "00", "00")["flag"], "too hard")
@@ -167,6 +232,7 @@ class ReportTests(unittest.TestCase):
 class GradeTests(unittest.TestCase):
     def test_real_scoring(self):
         task = tasks_for("dev_new", 1)[0]
+        sql_tasks.allow_for_tests_only([task])
         texts = [(task["sql"], True), ("SELECT 1", True), (task["sql"], False), (f"```sql\n{task['sql']}\n```", True)]
         answers = [dict(text=t, ended=e) for t, e in texts]
         record, = sql_data.grade([task], answers, 4, hidden=True)
@@ -185,7 +251,10 @@ class TinyRunTests(unittest.TestCase):
         tiny_model(cls.root)
         for name in ("0.8b", "2b"):
             shutil.copytree(cls.root / ".models/Qwen3.5-0.8B", cls.root / ".models" / name)
-        (cls.root / "tasks.json").write_text(json.dumps({n: tasks_for(n, 4) for n in sql_data.ALLOWED}))
+        cls.tasks = {n: tasks_for(n, 4) for n in sql_data.ALLOWED}
+        sets = {n if n.startswith("dev") else f"{n}:9001": v for n, v in cls.tasks.items()}
+        write_file(cls.root / "tasks.json", sets)
+        write_hashes(cls.root / "hashes.json", sets)
         plan = read(sql_probe.PLAN)
         plan["warmup"].update(batch=2, updates=2, micro=2)
         plan["online"].update(batch=2, group=4, updates=2, micro=4, cap=8, lr=1e-3)
@@ -202,7 +271,8 @@ class TinyRunTests(unittest.TestCase):
         for target, name, value in (
                 (torch.Tensor, "cuda", lambda t, *a, **k: t), (torch.cuda, "is_available", lambda: False),
                 (torch.nn.Module, "to", lambda m, *a, **k: m if a and a[0] == "cuda" else move(m, *a, **k)),
-                (sql_score, "score", fake_score), (sql_probe, "PLAN", cls.root / "plan.json"),
+                (sql_data, "score", fake_score), (sql_score, "SAVED_HASHES", cls.root / "hashes.json"),
+                (sql_score, "_from_file", set()), (sql_probe, "PLAN", cls.root / "plan.json"),
                 # A random model almost never writes the end token.
                 (sql_train, "_generate", lambda *a: [(t, True) for t, _ in generate(*a)])):
             cls.stack.enter_context(patch.object(target, name, value))
@@ -227,7 +297,7 @@ class TinyRunTests(unittest.TestCase):
 
     def test_only_answers_are_trainable(self):
         tok, model, _, _ = sql_train.load_policy(self.root / ".models/2b", None)
-        task = tasks_for("online", 1)[0]
+        task = self.tasks["online"][0]
         prompt = sql_train.prompt_ids(tok, task)
         ids, flags = sql_train.demonstration(tok, task)
         self.assertEqual(ids[:len(prompt)], prompt)
@@ -271,7 +341,7 @@ class TinyRunTests(unittest.TestCase):
                 self.assertTrue({"sample_s", "score_s", "train_s", "clipped", "moved"} <= set(s))
 
     def test_resume_matches_an_uninterrupted_run(self):
-        get = lambda name: read(self.root / "tasks.json")[name]
+        get = self.tasks.get
         model, start, save = self.root / ".models/2b", self.runs / "fit/warmup/adapter", sql_train.save_state
 
         def interrupt(*args):
@@ -298,7 +368,7 @@ class TinyRunTests(unittest.TestCase):
         path = folder / "sampled-002.json"
         saved = read(path)["records"]
         path.unlink()
-        tasks = read(self.root / "tasks.json")
+        tasks = self.tasks
         args = (self.root / ".models/0.8b", self.runs / "learnable-0.8b/warmup/adapter", tasks["dev_new"] + tasks["dev_seen"],
                 self.plan["evaluation"], self.plan["seed"])
         result = sql_train.evaluate(folder, *args)
@@ -308,7 +378,7 @@ class TinyRunTests(unittest.TestCase):
     def test_reports_and_finished_jobs(self):
         self.assertEqual(self.fit["stress"]["sequences"], 8)
         self.assertGreater(self.fit["five_seeds"]["usd"], 0)
-        self.assertEqual(self.learnable["all"]["tasks"], 8)
+        self.assertEqual([self.learnable[k]["tasks"] for k in ("all", "new_structures", "seen_structures")], [8, 4, 4])
         self.assertEqual(read(self.runs / "fit/ledger.json")["attempts"][-1]["state"], "done")
         with self.failing():
             self.assertEqual(sql_probe.run_job(self.runs, "fit", approve_usd=3, inputs=self.root), self.fit)
