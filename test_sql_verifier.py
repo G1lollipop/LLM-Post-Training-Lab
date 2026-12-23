@@ -644,110 +644,47 @@ class NumericAndValueEdgeCaseTests(unittest.TestCase):
         for g, c in [
             ("SELECT 1", "SELECT 1.0"),
             ("SELECT 0", "SELECT -0.0"),
-            ("SELECT 0.1 + 0.2", "SELECT 0.3"),
-            ("SELECT 1.00000000049", "SELECT 1.00000000051"),
+            ("SELECT 9007199254740994", "SELECT 9007199254740994.0"),
         ]:
             with self.subTest(g=g, c=c):
-                res = verify_sql_on_db(g, c, self.db)
-                self.assertTrue(res.result_match, res.error_message)
+                for ordered in (True, False):
+                    res = verify_sql_on_db(g, c, self.db, order_sensitive=ordered)
+                    self.assertTrue(res.result_match, res.error_message)
 
-    def test_float_mismatch_and_large_integer_precision(self):
+    def test_exact_float_mismatch_and_large_integer_precision(self):
         for g, c in [
             ("SELECT 1.0", "SELECT 1.0001"),
+            ("SELECT 0.1 + 0.2", "SELECT 0.3"),
+            ("SELECT 1.00000000049", "SELECT 1.00000000051"),
+            ("SELECT 1.0", "SELECT 1.0000000000000002"),
             ("SELECT 9007199254740993", "SELECT 9007199254740992"),
             ("SELECT 9007199254740993", "SELECT 9007199254740992.0"),
+            ("SELECT 9007199254740994.0", "SELECT 9007199254740996.0"),
             ("SELECT 1e308 * 10", "SELECT -1e308 * 10"),  # +inf vs -inf
         ]:
             with self.subTest(g=g, c=c):
-                res = verify_sql_on_db(g, c, self.db)
-                self.assertFalse(res.result_match)
-                self.assertEqual(res.error_type, "value_mismatch")
+                for ordered in (True, False):
+                    res = verify_sql_on_db(g, c, self.db, order_sensitive=ordered)
+                    self.assertFalse(res.result_match)
+                    self.assertEqual(res.error_type, "value_mismatch")
 
-    def test_bipartite_float_multiset_without_bucket_bug(self):
-        # Straddles the 1e-9 rounding boundary; must match as a multiset.
-        gold = "VALUES ('k', 1.00000000049, 2.0), ('k', 1.00000000051, 3.0)"
-        cand = "VALUES ('k', 1.00000000048, 3.0), ('k', 1.00000000050, 2.0)"
-        res = verify_sql_on_db(gold, cand, self.db)
-        self.assertTrue(res.result_match, res.error_message)
-
-    def test_unordered_tolerance_chaining_without_exact_cancellation(self):
-        gold = "VALUES (0.0), (0.0000000009)"
-        cand = "VALUES (0.0000000009), (0.0000000018)"
-        for ordered in (True, False):
-            with self.subTest(ordered=ordered):
-                res = verify_sql_on_db(gold, cand, self.db, order_sensitive=ordered)
-                self.assertTrue(res.result_match, res.error_message)
-
-        gold_multi = "VALUES ('k', 0.0, 2.0), ('k', 0.0000000009, 2.0)"
-        cand_multi = "VALUES ('k', 0.0000000009, 2.0), ('k', 0.0000000018, 2.0)"
-        res_multi = verify_sql_on_db(gold_multi, cand_multi, self.db, order_sensitive=False)
-        self.assertTrue(res_multi.result_match, res_multi.error_message)
-
-        res_too_far = verify_sql_on_db(
-            "VALUES (0.0), (0.0000000009)",
-            "VALUES (0.0000000009), (0.000000003)",
+    def test_exact_mixed_int_float_multiset_and_order(self):
+        res_unordered = verify_sql_on_db(
+            "VALUES (1), (2.5), (1)",
+            "VALUES (2.5), (1.0), (1)",
             self.db,
             order_sensitive=False,
         )
-        self.assertFalse(res_too_far.result_match)
-        self.assertEqual(res_too_far.error_type, "value_mismatch")
+        self.assertTrue(res_unordered.result_match, res_unordered.error_message)
 
-    def test_mixed_int_float_two_row_unordered_and_reversed(self):
-        gold = "VALUES (3000000000), (3000000001.0)"
-        for cand in (
-            "VALUES (3000000002.0), (3000000001)",
-            "VALUES (3000000001), (3000000002.0)",
-        ):
-            with self.subTest(cand=cand):
-                res = verify_sql_on_db(gold, cand, self.db, order_sensitive=False)
-                self.assertTrue(res.result_match, res.error_message)
-        res_ordered = verify_sql_on_db(
-            gold,
-            "VALUES (3000000002.0), (3000000001)",
+        res_order = verify_sql_on_db(
+            "VALUES (1), (2.5), (1)",
+            "VALUES (2.5), (1.0), (1)",
             self.db,
             order_sensitive=True,
         )
-        self.assertTrue(res_ordered.result_match, res_ordered.error_message)
-
-    def test_large_mixed_numeric_group_over_200_rows_aligned_and_shuffled(self):
-        # 199 identical (2, 2) rows plus 2 tolerance-paired rows = 201 rows total.
-        pad = ", ".join(["(2, 2)"] * 199)
-        gold = f"VALUES (0.0, 0), (5e-10, 1), {pad}"
-        cand_aligned = f"VALUES (5e-10, 0), (0.0, 1), {pad}"
-        pad_front = ", ".join(["(2, 2)"] * 100)
-        pad_back = ", ".join(["(2, 2)"] * 99)
-        cand_shuffled = f"VALUES {pad_front}, (0.0, 1), {pad_back}, (5e-10, 0)"
-        cand_bad = f"VALUES (5e-10, 0), (0.0, 2), {pad}"
-
-        self.assertTrue(verify_sql_on_db(gold, cand_aligned, self.db, order_sensitive=True).result_match)
-        self.assertTrue(verify_sql_on_db(gold, cand_aligned, self.db, order_sensitive=False).result_match)
-        self.assertTrue(verify_sql_on_db(gold, cand_shuffled, self.db, order_sensitive=False).result_match)
-        res_bad = verify_sql_on_db(gold, cand_bad, self.db, order_sensitive=False)
-        self.assertFalse(res_bad.result_match)
-        self.assertEqual(res_bad.error_type, "value_mismatch")
-
-    def test_large_integral_float_exact_match_with_zero_tolerance(self):
-        zero_tol = VerifierConfig(float_rel_tol=0.0, float_abs_tol=0.0)
-        for ordered in (True, False):
-            with self.subTest(ordered=ordered, case="equal"):
-                res = verify_sql_on_db(
-                    "SELECT 9007199254740994",
-                    "SELECT 9007199254740994.0",
-                    self.db,
-                    order_sensitive=ordered,
-                    config=zero_tol,
-                )
-                self.assertTrue(res.result_match, res.error_message)
-            with self.subTest(ordered=ordered, case="unequal"):
-                res = verify_sql_on_db(
-                    "SELECT 9007199254740993",
-                    "SELECT 9007199254740992.0",
-                    self.db,
-                    order_sensitive=ordered,
-                    config=zero_tol,
-                )
-                self.assertFalse(res.result_match)
-                self.assertEqual(res.error_type, "value_mismatch")
+        self.assertFalse(res_order.result_match)
+        self.assertEqual(res_order.error_type, "order_mismatch")
 
     def test_case_whitespace_unicode_blob_and_null_multiset(self):
         for g, c, expected in [
@@ -764,17 +701,21 @@ class NumericAndValueEdgeCaseTests(unittest.TestCase):
                 res = verify_sql_on_db(g, c, self.db)
                 self.assertEqual(res.result_match, expected)
 
-    def test_canonical_nan_and_inf_helpers(self):
+    def test_canonical_numeric_nan_and_inf_helpers(self):
+        self.assertEqual(sql_verifier._canonical_cell(1), ("num_int", 1))
+        self.assertEqual(sql_verifier._canonical_cell(1.0), ("num_int", 1))
+        self.assertEqual(sql_verifier._canonical_cell(-0.0), ("num_int", 0))
+        self.assertEqual(sql_verifier._canonical_cell(0.5), ("num_float", 0.5))
         self.assertEqual(sql_verifier._canonical_cell(float("nan")), ("nan", None))
         self.assertEqual(sql_verifier._canonical_cell(float("inf")), ("inf", 1))
         self.assertEqual(sql_verifier._canonical_cell(float("-inf")), ("inf", -1))
-        self.assertTrue(
-            sql_verifier._cells_equal(
-                sql_verifier._canonical_cell(math.nan),
-                sql_verifier._canonical_cell(math.nan),
-                1e-9,
-                1e-9,
-            )
+        self.assertEqual(
+            sql_verifier._canonical_cell(math.nan),
+            sql_verifier._canonical_cell(math.nan),
+        )
+        self.assertNotEqual(
+            sql_verifier._canonical_cell(float("inf")),
+            sql_verifier._canonical_cell(float("-inf")),
         )
 
 
@@ -879,10 +820,35 @@ class ConfigAndDatabaseValidationTests(unittest.TestCase):
             VerifierConfig(max_sql_length=True)  # type: ignore[arg-type]
         with self.assertRaises(ValueError):
             VerifierConfig(progress_steps=0)
-        with self.assertRaises(ValueError):
-            VerifierConfig(float_rel_tol=-1.0)
-        with self.assertRaises(ValueError):
-            VerifierConfig(float_abs_tol=True)  # type: ignore[arg-type]
+
+    def test_tolerance_transition_guard_accepts_only_zero(self):
+        default_cfg = VerifierConfig()
+        self.assertEqual(default_cfg.float_rel_tol, 0.0)
+        self.assertEqual(default_cfg.float_abs_tol, 0.0)
+        VerifierConfig(float_rel_tol=0, float_abs_tol=0)
+        VerifierConfig(float_rel_tol=0.0, float_abs_tol=0.0)
+
+        invalid_values = [
+            False,
+            True,
+            -0.0,
+            -1,
+            -1e-9,
+            1e-9,
+            0.1,
+            1,
+            10**400,
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+            "0",
+            None,
+        ]
+        for field in ("float_rel_tol", "float_abs_tol"):
+            for value in invalid_values:
+                with self.subTest(field=field, value=value):
+                    with self.assertRaises(ValueError):
+                        VerifierConfig(**{field: value})  # type: ignore[arg-type]
 
     def test_invalid_db_spec_rejected(self):
         with self.assertRaises(ValueError):

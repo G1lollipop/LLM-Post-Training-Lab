@@ -88,34 +88,23 @@ Known SQLite limitations and trust boundaries
 
 Comparison semantics
 --------------------
+- Exact typed comparison is the only supported mode.
 - Column names and aliases are ignored; column count (arity) is strictly
   enforced.
 - ``order_sensitive=False`` (default) uses duplicate-preserving multiset
-  comparison. ``order_sensitive=True`` requires identical row order.
+  comparison via ``Counter``. ``order_sensitive=True`` requires identical row
+  order.
 - ``None`` (``NULL``), numbers, ``str`` (case- and whitespace-sensitive), and
   ``bytes`` (``BLOB``) carry distinct type tags so ``NULL``, ``0``, ``''``,
   ``'0'``, and ``b''`` never collide.
-- Integers and floats compare numerically with configurable tolerance
-  (default ``rel_tol=1e-9, abs_tol=1e-9``), so ``1`` equals ``1.0`` and minor
-  floating-point drift matches. When both tolerances are ``0.0``, integer pairs
-  and all finite integral floats (including values above ``2**53``) normalize
-  to exact integer keys and compare with full precision. When tolerances are
-  non-zero, ``math.isclose`` applies to float comparisons (so distinct large
-  integral floats such as ``9007199254740994.0`` and ``9007199254740996.0``
-  match under default ``rel_tol=1e-9``), while ``int``/``int`` pairs and
-  ``int`` vs ``float`` comparisons with ``abs(int) > 2**53`` remain exact.
-  ``-0.0`` normalizes to ``0.0``; ``NaN`` matches ``NaN``; ``+inf`` and
-  ``-inf`` are distinct.
-- For core ``INTEGER``, ``TEXT``, and ``NULL`` workloads requiring exact typed
-  multiset comparison, pass ``VerifierConfig(float_rel_tol=0.0, float_abs_tol=0.0)``.
-- Multiset matching runs an exact O(N) Counter pass first. When exact counts
-  differ and tolerances are non-zero, full numeric groups sharing an identical
-  non-numeric cell signature are checked in aligned order first, then reduced
-  by isolating exact-count keys unreachable via ``_rows_equal`` from any
-  differing key (avoiding both chaining/re-pairing false negatives and blowing
-  up bipartite matching with distant identical rows). The active component is
-  checked by sorted pairing and, up to 200 active rows, exact bipartite
-  matching.
+- Exact numeric equality applies: integers and all finite integral floats
+  (including values above ``2**53``) normalize to exact integer keys (so
+  ``1 == 1.0`` and ``-0.0 == 0.0`` with full integer precision), while
+  non-integral finite floats compare for exact equality. ``NaN`` matches
+  ``NaN``; ``+inf`` and ``-inf`` are distinct.
+- ``VerifierConfig.float_rel_tol`` and ``VerifierConfig.float_abs_tol`` are
+  transitional compatibility parameters only: they default to ``0.0`` and
+  accept only ``0`` or ``0.0`` (raising ``ValueError`` otherwise).
 
 JSON test-case format
 ---------------------
@@ -151,7 +140,7 @@ At least one database entry must exist across ``databases`` and
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import asdict, dataclass
 import json
 import math
@@ -236,9 +225,6 @@ _MISSING_SCHEMA_PREFIXES = (
 
 _MISSING_SCHEMA_SUBSTRINGS = ("has no column named",)
 
-_EXACT_FLOAT_INT_LIMIT = 1 << 53
-_MAX_BIPARTITE_GROUP_SIZE = 200
-_MAX_BFS_CHECKS = 200_000
 _FETCH_CHUNK_SIZE = 256
 
 EXECUTION_ERROR_TYPES = frozenset(
@@ -257,15 +243,19 @@ EXECUTION_ERROR_TYPES = frozenset(
 
 @dataclass(frozen=True)
 class VerifierConfig:
-    """Resource limits and numeric comparison tolerances for SQL verification."""
+    """Resource limits for exact SQL verification.
+
+    ``float_rel_tol`` and ``float_abs_tol`` are transitional compatibility
+    parameters only; they default to ``0.0`` and accept only ``0`` or ``0.0``.
+    """
 
     timeout_seconds: float = 1.0
     max_rows: int = 10_000
     max_bytes: int = 10 * 1024 * 1024
     max_sql_length: int = DEFAULT_MAX_SQL_LENGTH
     progress_steps: int = 10_000
-    float_rel_tol: float = 1e-9
-    float_abs_tol: float = 1e-9
+    float_rel_tol: float = 0.0
+    float_abs_tol: float = 0.0
 
     def __post_init__(self) -> None:
         if (
@@ -291,20 +281,25 @@ class VerifierConfig:
             or self.progress_steps < 1
         ):
             raise ValueError("progress_steps must be an integer >= 1")
-        if (
-            isinstance(self.float_rel_tol, bool)
-            or not isinstance(self.float_rel_tol, (int, float))
-            or not math.isfinite(self.float_rel_tol)
-            or self.float_rel_tol < 0
-        ):
-            raise ValueError("float_rel_tol must be a non-negative finite number")
-        if (
-            isinstance(self.float_abs_tol, bool)
-            or not isinstance(self.float_abs_tol, (int, float))
-            or not math.isfinite(self.float_abs_tol)
-            or self.float_abs_tol < 0
-        ):
-            raise ValueError("float_abs_tol must be a non-negative finite number")
+        for name in ("float_rel_tol", "float_abs_tol"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(
+                    f"{name} is a transitional parameter and only accepts 0 or 0.0 "
+                    "(exact comparison is the only mode)"
+                )
+            if isinstance(value, float) and (
+                not math.isfinite(value) or math.copysign(1.0, value) < 0
+            ):
+                raise ValueError(
+                    f"{name} is a transitional parameter and only accepts 0 or 0.0 "
+                    "(exact comparison is the only mode)"
+                )
+            if value != 0:
+                raise ValueError(
+                    f"{name} is a transitional parameter and only accepts 0 or 0.0 "
+                    "(exact comparison is the only mode)"
+                )
 
 
 @dataclass(frozen=True)
@@ -977,21 +972,23 @@ def _execute_query(
 
 
 def _canonical_cell(value: Any) -> tuple[str, Any]:
-    """Convert one SQLite cell value into a strongly-typed canonical tuple."""
+    """Convert one SQLite cell value into an exact, strongly-typed canonical tuple."""
     if value is None:
         return ("null", None)
     if isinstance(value, bool):
-        return ("num", int(value))
+        return ("num_int", int(value))
     if isinstance(value, int):
-        return ("num", value)
+        return ("num_int", value)
     if isinstance(value, float):
         if math.isnan(value):
             return ("nan", None)
         if math.isinf(value):
             return ("inf", 1 if value > 0 else -1)
-        if value == 0.0:
-            return ("num", 0.0)
-        return ("num", value)
+        # Every finite IEEE-754 float with is_integer()==True represents an exact
+        # mathematical integer, including values above 2**53 (and -0.0 maps to 0).
+        if value.is_integer():
+            return ("num_int", int(value))
+        return ("num_float", value)
     if isinstance(value, str):
         return ("str", value)
     if isinstance(value, (bytes, bytearray, memoryview)):
@@ -999,252 +996,13 @@ def _canonical_cell(value: Any) -> tuple[str, Any]:
     return (type(value).__name__, repr(value))
 
 
-def _exact_cell_key(cell: tuple[str, Any]) -> tuple[str, Any]:
-    """Normalize exact-comparable integers and integral floats to one key."""
-    tag, val = cell
-    if tag != "num":
-        return cell
-    if isinstance(val, int):
-        return ("num_int", val)
-    # Every finite IEEE-754 float with is_integer()==True represents an exact
-    # mathematical integer, including values above 2**53.
-    if val.is_integer():
-        return ("num_int", int(val))
-    return ("num_float", val)
-
-
-def _numbers_equal(
-    left: int | float,
-    right: int | float,
-    rel_tol: float,
-    abs_tol: float,
-) -> bool:
-    """Compare two finite int/float values with exact large-int protection."""
-    if isinstance(left, int) and isinstance(right, int):
-        return left == right
-    if isinstance(left, int) and isinstance(right, float):
-        if abs(left) > _EXACT_FLOAT_INT_LIMIT:
-            return right.is_integer() and left == int(right)
-        return math.isclose(left, right, rel_tol=rel_tol, abs_tol=abs_tol)
-    if isinstance(left, float) and isinstance(right, int):
-        if abs(right) > _EXACT_FLOAT_INT_LIMIT:
-            return left.is_integer() and int(left) == right
-        return math.isclose(left, right, rel_tol=rel_tol, abs_tol=abs_tol)
-    return math.isclose(left, right, rel_tol=rel_tol, abs_tol=abs_tol)
-
-
-def _cells_equal(
-    left: tuple[str, Any],
-    right: tuple[str, Any],
-    rel_tol: float,
-    abs_tol: float,
-) -> bool:
-    if left[0] != right[0]:
-        return False
-    if left[0] == "num":
-        return _numbers_equal(left[1], right[1], rel_tol, abs_tol)
-    return left[1] == right[1]
-
-
-def _rows_equal(
-    left: Sequence[tuple[str, Any]],
-    right: Sequence[tuple[str, Any]],
-    rel_tol: float,
-    abs_tol: float,
-) -> bool:
-    if len(left) != len(right):
-        return False
-    return all(_cells_equal(a, b, rel_tol, abs_tol) for a, b in zip(left, right))
-
-
-def _non_numeric_signature(row: Sequence[tuple[str, Any]]) -> tuple[tuple[int, tuple[str, Any]], ...]:
-    """Extract positions and values of all non-numeric cells in a row."""
-    return tuple((idx, cell) for idx, cell in enumerate(row) if cell[0] != "num")
-
-
-def _bipartite_rows_match(
-    left: Sequence[tuple[tuple[str, Any], ...]],
-    right: Sequence[tuple[tuple[str, Any], ...]],
-    rel_tol: float,
-    abs_tol: float,
-) -> bool:
-    """Exact maximum-matching check between equal-sized row lists."""
-    n = len(left)
-    adj: list[list[int]] = []
-    for lrow in left:
-        neighbors = [j for j, rrow in enumerate(right) if _rows_equal(lrow, rrow, rel_tol, abs_tol)]
-        if not neighbors:
-            return False
-        adj.append(neighbors)
-
-    match_right = [-1] * n
-
-    def _augment(u: int, seen: list[bool]) -> bool:
-        for v in adj[u]:
-            if seen[v]:
-                continue
-            seen[v] = True
-            if match_right[v] == -1 or _augment(match_right[v], seen):
-                match_right[v] = u
-                return True
-        return False
-
-    for u in range(n):
-        seen = [False] * n
-        if not _augment(u, seen):
-            return False
-    return True
-
-
-def _row_numeric_sort_key(row: Sequence[tuple[str, Any]]) -> tuple[int | float, ...]:
-    return tuple(cell[1] for cell in row if cell[0] == "num")
-
-
-def _row_rep_key(row: Sequence[tuple[str, Any]]) -> tuple[tuple[str, bool, Any], ...]:
-    """Key distinguishing int vs float types so tolerance adjacency is uniform."""
-    return tuple((tag, type(val) is int, val) for tag, val in row)
-
-
-def _isolate_tolerance_component(
-    g_list: Sequence[tuple[tuple[str, Any], ...]],
-    c_list: Sequence[tuple[tuple[str, Any], ...]],
-    g_keys: Sequence[tuple[tuple[str, Any], ...]],
-    c_keys: Sequence[tuple[tuple[str, Any], ...]],
-    rel_tol: float,
-    abs_tol: float,
-) -> tuple[list[tuple[tuple[str, Any], ...]], list[tuple[tuple[str, Any], ...]]]:
-    """Return active sub-multisets connected to exact-count diffs.
-
-    Exact keys that have equal counts on both sides and are unreachable via
-    ``_rows_equal`` from any differing key cannot participate in any valid
-    cross-component edge. Removing them preserves exact equivalence while
-    preventing distant identical rows from inflating bipartite matching.
-    """
-    g_counts = Counter(g_keys)
-    c_counts = Counter(c_keys)
-    active_keys = {k for k in g_counts.keys() | c_counts.keys() if g_counts[k] != c_counts[k]}
-
-    key_to_reps: dict[tuple[tuple[str, Any], ...], set[tuple[tuple[str, bool, Any], ...]]] = defaultdict(set)
-    rep_to_row: dict[tuple[tuple[str, bool, Any], ...], tuple[tuple[str, Any], ...]] = {}
-    rep_to_key: dict[tuple[tuple[str, bool, Any], ...], tuple[tuple[str, Any], ...]] = {}
-
-    for row, key in zip(g_list, g_keys):
-        rep = _row_rep_key(row)
-        key_to_reps[key].add(rep)
-        rep_to_row.setdefault(rep, row)
-        rep_to_key[rep] = key
-    for row, key in zip(c_list, c_keys):
-        rep = _row_rep_key(row)
-        key_to_reps[key].add(rep)
-        rep_to_row.setdefault(rep, row)
-        rep_to_key[rep] = key
-
-    inactive_reps = {
-        rep for key, reps in key_to_reps.items() if key not in active_keys for rep in reps
-    }
-    queue = [rep for key in active_keys for rep in key_to_reps[key]]
-    checks = 0
-    head = 0
-    while head < len(queue) and inactive_reps:
-        cur_row = rep_to_row[queue[head]]
-        head += 1
-        newly_active_keys: list[tuple[tuple[str, Any], ...]] = []
-        for other_rep in tuple(inactive_reps):
-            checks += 1
-            if checks > _MAX_BFS_CHECKS:
-                return list(g_list), list(c_list)
-            if _rows_equal(cur_row, rep_to_row[other_rep], rel_tol, abs_tol):
-                newly_active_keys.append(rep_to_key[other_rep])
-        for nkey in newly_active_keys:
-            if nkey not in active_keys:
-                active_keys.add(nkey)
-                for rep in key_to_reps[nkey]:
-                    if rep in inactive_reps:
-                        inactive_reps.remove(rep)
-                        queue.append(rep)
-
-    return (
-        [row for row, key in zip(g_list, g_keys) if key in active_keys],
-        [row for row, key in zip(c_list, c_keys) if key in active_keys],
-    )
-
-
-def _multisets_equal(
-    gold_rows: Sequence[tuple[tuple[str, Any], ...]],
-    cand_rows: Sequence[tuple[tuple[str, Any], ...]],
-    rel_tol: float,
-    abs_tol: float,
-) -> bool:
-    """Compare two canonicalized row lists as duplicate-preserving multisets."""
-    if len(gold_rows) != len(cand_rows):
-        return False
-    if not gold_rows:
-        return True
-
-    # Fast exact O(N) pass using normalized exact keys.
-    gold_keys = [tuple(_exact_cell_key(c) for c in row) for row in gold_rows]
-    cand_keys = [tuple(_exact_cell_key(c) for c in row) for row in cand_rows]
-    if Counter(gold_keys) == Counter(cand_keys):
-        return True
-    if rel_tol == 0.0 and abs_tol == 0.0:
-        return False
-
-    # Group rows by identical non-numeric signature.
-    gold_groups: dict[tuple[tuple[int, tuple[str, Any]], ...], list[int]] = defaultdict(list)
-    cand_groups: dict[tuple[tuple[int, tuple[str, Any]], ...], list[int]] = defaultdict(list)
-    for idx, row in enumerate(gold_rows):
-        gold_groups[_non_numeric_signature(row)].append(idx)
-    for idx, row in enumerate(cand_rows):
-        cand_groups[_non_numeric_signature(row)].append(idx)
-
-    if gold_groups.keys() != cand_groups.keys():
-        return False
-
-    for sig, g_indices in gold_groups.items():
-        c_indices = cand_groups[sig]
-        if len(g_indices) != len(c_indices):
-            return False
-        g_group_keys = [gold_keys[i] for i in g_indices]
-        c_group_keys = [cand_keys[i] for i in c_indices]
-        if Counter(g_group_keys) == Counter(c_group_keys):
-            continue
-        num_cols = sum(1 for cell in gold_rows[g_indices[0]] if cell[0] == "num")
-        if num_cols == 0:
-            return False
-        g_list = [gold_rows[i] for i in g_indices]
-        c_list = [cand_rows[i] for i in c_indices]
-
-        # Fast path: aligned order already proves a valid pairing.
-        if all(_rows_equal(g, c, rel_tol, abs_tol) for g, c in zip(g_list, c_list)):
-            continue
-
-        # Isolate only exact keys reachable from differing keys so distant
-        # identical rows do not inflate bipartite matching, while preserving
-        # tolerance chaining and mixed int/float pairing.
-        active_g, active_c = _isolate_tolerance_component(
-            g_list, c_list, g_group_keys, c_group_keys, rel_tol, abs_tol
-        )
-        g_sorted = sorted(active_g, key=_row_numeric_sort_key)
-        c_sorted = sorted(active_c, key=_row_numeric_sort_key)
-        if all(_rows_equal(g, c, rel_tol, abs_tol) for g, c in zip(g_sorted, c_sorted)):
-            continue
-        if len(active_g) <= _MAX_BIPARTITE_GROUP_SIZE:
-            if not _bipartite_rows_match(active_g, active_c, rel_tol, abs_tol):
-                return False
-        else:
-            return False
-
-    return True
-
-
 def _compare_results(
     gold: _ExecutionOutcome,
     cand: _ExecutionOutcome,
     *,
     order_sensitive: bool,
-    config: VerifierConfig,
 ) -> tuple[bool, str, str]:
-    """Compare successful gold and candidate query outputs."""
+    """Compare successful gold and candidate query outputs using exact typed equality."""
     if gold.column_count != cand.column_count:
         return (
             False,
@@ -1262,23 +1020,20 @@ def _compare_results(
                 "value_mismatch",
                 f"Expected {len(gold_canon)} row(s), got {len(cand_canon)}",
             )
-        if all(
-            _rows_equal(g, c, config.float_rel_tol, config.float_abs_tol)
-            for g, c in zip(gold_canon, cand_canon)
-        ):
+        if gold_canon == cand_canon:
             return True, "none", ""
-        if _multisets_equal(gold_canon, cand_canon, config.float_rel_tol, config.float_abs_tol):
+        if Counter(gold_canon) == Counter(cand_canon):
             return False, "order_mismatch", "Rows match as a multiset but order differs"
         return False, "value_mismatch", "Row values differ from gold result"
 
-    if _multisets_equal(gold_canon, cand_canon, config.float_rel_tol, config.float_abs_tol):
-        return True, "none", ""
     if len(gold_canon) != len(cand_canon):
         return (
             False,
             "value_mismatch",
             f"Expected {len(gold_canon)} row(s), got {len(cand_canon)}",
         )
+    if Counter(gold_canon) == Counter(cand_canon):
+        return True, "none", ""
     return False, "value_mismatch", "Row values differ from gold result"
 
 
@@ -1337,7 +1092,6 @@ def verify_sql_on_db(
         gold,
         cand,
         order_sensitive=order_sensitive,
-        config=cfg,
     )
     return DBCheckResult(
         db_id=db_spec.db_id,
