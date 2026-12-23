@@ -212,21 +212,42 @@ class CostTests(unittest.TestCase):
 
 
 class ReportTests(unittest.TestCase):
-    def report(self, *patterns):
-        rows = [dict(id=str(i), set="dev_new", structure=f"s{i}", samples=[dict(score=int(c), status="x") for c in p])
-                for i, p in enumerate(patterns)]
+    def report(self, *patterns, **kinds):
+        rows = [dict(id=f"{name}{i}", set=name, structure=f"s{i}", samples=[dict(score=int(c), status="x") for c in p])
+                for name, group in (kinds or dict(dev_new=patterns)).items() for i, p in enumerate(group)]
         greedy = [dict(r, samples=r["samples"][:1]) for r in rows]
         return sql_probe.learnable_report(dict(greedy=greedy, sampled=rows), dict(mixed_tasks=0.25, structures_with_mixed=2))
 
     def test_shares_and_flags(self):
         report = self.report("10", "01", "11", "00")
-        self.assertEqual(report["flag"], "go")
+        self.assertEqual(report["flag"], "pass on the total")
         self.assertEqual(report["all"], dict(tasks=4, greedy=0.5, sampled=0.5, mixed=0.5, always_right=0.25, always_wrong=0.25))
         self.assertEqual(report["structures"]["s0"]["mixed"], 1)
         self.assertEqual((report["new_structures"]["structures_with_mixed"], report["new_structures"]["enough_mixed"]), (2, True))
         self.assertEqual(self.report("10", "11", "00", "00")["flag"], "mixed in too few structures")
         self.assertEqual(self.report("11", "11", "00")["flag"], "too easy")
         self.assertEqual(self.report("11", "00", "00")["flag"], "too hard")
+
+    def test_a_pass_on_the_total_warns_about_a_weak_kind(self):
+        new, seen = ("10", "01", "10"), ("11", "00", "11")
+        for kinds, warned in ((dict(dev_new=new, dev_seen=seen), "seen"), (dict(dev_new=seen, dev_seen=new), "new"),
+                              (dict(dev_new=new, dev_seen=new), None)):
+            report = self.report(**kinds)
+            self.assertEqual(report["flag"], "pass on the total")
+            self.assertEqual([w.split(" on their own")[0] for w in report["warnings"]],
+                             [f"WARNING: {warned} structures are below the 25% gate"] if warned else [])
+            self.assertEqual((report["new_structures"]["tasks"], report["seen_structures"]["tasks"]), (3, 3))
+
+    def test_projection_checks_the_cap_of_each_model(self):
+        plan = read(sql_probe.PLAN)
+        self.assertEqual({k: plan["limits"]["seconds"][k] for k in sql_probe.STAGES["learnable"]}, {"learnable-0.8b": 1200, "learnable-2b": 1800})
+        slow = sql_probe.project_learnable(plan, 10, 50)  # Fits only the larger cap.
+        self.assertEqual({k: (v["seconds"], v["within_cap"]) for k, v in slow["jobs"].items()},
+                         {"learnable-0.8b": (1480, False), "learnable-2b": (1480, True)})
+        self.assertEqual((slow["seconds"], slow["cap"], slow["within_caps"]), (2960, 3000, False))
+        self.assertTrue(sql_probe.project_learnable(plan, 10, 12)["within_caps"])
+        plan["limits"]["seconds"].update({"learnable-0.8b": 1800, "learnable-2b": 1200})
+        self.assertFalse(sql_probe.project_learnable(plan, 10, 50)["within_caps"])
 
 
 class GradeTests(unittest.TestCase):
@@ -309,6 +330,14 @@ class TinyRunTests(unittest.TestCase):
             self.assertEqual(answer["text"], tok.decode(ids[len(prompt):], skip_special_tokens=True))
         labels = collate(sequences, tok.pad_token_id)[2]
         self.assertTrue((labels[:, :len(prompt)] == -100).all())
+
+    def test_longest_tasks_are_ranked_by_tokens(self):
+        tok = sql_train.load_tokenizer(self.root / ".models/2b")
+        prompts = dict(a="x" * 9, b="x" * 5, c="x" * 7)  # One token per character.
+        tasks = [dict(id="b", sql="q" * 20), dict(id="a", sql="q"), dict(id="c", sql="q")]
+        with patch.object(sql_train, "messages", lambda t: [dict(role="user", content=prompts[t["id"]])]):
+            self.assertEqual([t["id"] for t in sql_train.longest(tok, tasks, 2)], ["a", "c"])
+            self.assertEqual([t["id"] for t in sql_train.longest(tok, tasks, 2, with_query=True)], ["b", "a"])
 
     def test_zero_weight_answers_have_no_gradient(self):
         torch.manual_seed(0)

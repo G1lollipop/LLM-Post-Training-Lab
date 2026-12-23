@@ -6,12 +6,12 @@ The later experiment asks: when only the final answer can be checked, is online 
 
 | Stage | Model | What it runs | What it decides |
 |---|---|---|---|
-| `fit` | 2B | 3 warm-up updates, then 3 online updates per arm, on the longest training prompts. One extra update with every answer at the token cap | Whether 2B fits, seconds per update, projected cost of `learnable` and of a 5-seed run |
+| `fit` | 2B | 3 warm-up updates, then 3 online updates per arm, on the longest training examples, ranked by tokens: prompt plus query for the warm-up, prompt for online. One extra update with every answer at the token cap | Whether 2B fits, seconds per update, projected cost of `learnable` and of a 5-seed run |
 | `learnable` | 0.8B and 2B | 16 warm-up updates, then 1 greedy and 8 sampled answers for each of the 164 development tasks | Which model, if any, has enough tasks with both right and wrong samples |
 
 **Gate, already agreed:** at least 25% of the development tasks have mixed samples, spread over several structures. "Several" is not yet a number. The code uses at least 10 of 58 structures as a proposal.
 
-`learnable` gives one flag per model: `go`, `mixed in too few structures`, `too easy` or `too hard`. The flag uses all development tasks together. The same numbers are also reported for the 72 tasks with new structures (`dev_new`) and the 92 with training structures on new schemas (`dev_seen`), and for each structure. The report also shows greedy success, always right and always wrong, and how many rewarded answers fail on the hidden databases. If both models pass, the choice between them stays with the owner. It refuses to start until `fit` has finished with a projection inside its time cap.
+`learnable` gives one flag per model: `pass on the total`, `mixed in too few structures`, `too easy` or `too hard`. The flag uses all development tasks together, so **a pass says nothing about new and seen structures separately**. The same numbers are also reported for the 72 tasks with new structures (`dev_new`) and the 92 with training structures on new schemas (`dev_seen`), and for each structure. If either kind is below 25% on its own, the report adds a plain warning, also when the total passes. The report also shows greedy success, always right and always wrong, and how many rewarded answers fail on the hidden databases. If both models pass, the choice between them stays with the owner. It refuses to start until `fit` has finished with a projection that fits the time cap of each model and of both together. The projection uses 2B times for both models, so it is cautious for 0.8B.
 
 ## The two arms
 
@@ -25,7 +25,7 @@ Both arms use one training loop ([`sql_train.py`](sql_train.py)). Start, tasks, 
 | 4 | +3.74 / -3.74 | 8 / 0 |
 | 8 | 0 / 0 | 8 / 0 |
 
-With the total of 8, `positive` is plain maximum likelihood on the correct samples, averaged within each question first.
+With the total of 8, `positive` minimises the temperature-scaled negative log-likelihood (temperature 0.8) of the correct samples. It is averaged over the tokens of each answer, then over the correct answers of a question. A question without a correct answer contributes zero.
 
 **Pairing.** Runs are paired by seed and tasks. Every update has its own random seed, so update 1 has identical samples in both arms. After that the weights differ, so the samples differ too.
 
@@ -122,7 +122,7 @@ Repeat a command to resume. Finished updates, batches and phases are skipped.
 
 ## Open choices
 
-1. How many structures count as "several" (proposal: at least 10), and whether the gate must also hold for new and seen structures separately. The report shows both, but only the total sets the flag.
+1. How many structures count as "several" (proposal: at least 10), and whether the gate must also hold for new and seen structures separately. The report shows both and warns, but only the total sets the flag.
 2. Group size 8 with 8 tasks per update. E12 used 4 samples and 16 tasks. Eight matches the gate, and gives fewer different tasks per update.
 3. Length of the warm-up. 16 updates see 256 tasks once. A result of `too easy` or `too hard` is also about this choice, not only about the model.
 4. How to treat the step size, options (a) to (c) above.

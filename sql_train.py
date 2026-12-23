@@ -25,7 +25,8 @@ def weights(rewards, arm):
 
     grpo:     centred and scaled within the question. Zero for a question with only right or only wrong answers.
     positive: correct answers share a total equal to the number of samples, wrong answers get 0. The loss is then the
-              negative log-likelihood of a question's correct answers, averaged within each question first.
+              temperature-scaled negative log-likelihood, averaged over the tokens of each answer, then over the correct
+              answers of a question. A question without a correct answer contributes zero.
     """
     if arm == "grpo":
         return advantages(rewards)
@@ -56,11 +57,16 @@ def sample(model, tok, tasks, *, group, cap, temperature):
     return answers, sequences
 
 
-def load_base(path):
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+def load_tokenizer(path):
+    from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(str(path), local_files_only=True)
     tok.padding_side = "left"
-    return tok, AutoModelForCausalLM.from_pretrained(str(path), dtype=torch.bfloat16, local_files_only=True,
+    return tok
+
+
+def load_base(path):
+    from transformers import AutoModelForCausalLM
+    return load_tokenizer(path), AutoModelForCausalLM.from_pretrained(str(path), dtype=torch.bfloat16, local_files_only=True,
                                                      use_kernels=False, attn_implementation="sdpa")
 
 
@@ -82,6 +88,13 @@ def load_policy(path, start):
     names, params = zip(*[(n, p) for n, p in model.named_parameters() if p.requires_grad])
     check(all(".default." in n and "lora_" in n for n in names), "Unexpected trainable parameters")
     return tok, model, names, params
+
+
+def longest(tok, tasks, count, *, with_query=False):
+    """The tasks with the most tokens in the templated prompt, or in prompt plus correct query for the warm-up."""
+    def tokens(task):
+        return len(demonstration(tok, task)[0] if with_query else prompt_ids(tok, task))
+    return sorted(tasks, key=lambda t: (-tokens(t), t["id"]))[:count]
 
 
 def step_seed(seed, step):
