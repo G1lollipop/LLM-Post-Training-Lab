@@ -1,9 +1,13 @@
-"""A faster online update for E13. The gradient and the optimiser step are those of e12_train.grpo_update up to rounding.
+"""A faster online update for E13, method `shared_prompt`. The gradient is that of e12_train.grpo_update up to rounding.
 
 Three things are left out, because they do not change the gradient:
 - samples with weight 0. The loss is still divided by the number of all samples,
 - repeated prompts. Every group of answers shares one pass through its prompt, and gradients flow back through that pass,
-- the frozen reference, KL and entropy, except at the updates in DIAGNOSED.
+- the frozen reference, KL and entropy, except at the diagnosed updates.
+
+Every update checks the loss, the gradient and the new weights for nonfinite values. Between diagnosed updates nobody sees
+a nonfinite value in the reference, in a sample with weight 0, or in the entropy or KL of a sample with a weight. An update
+without any weight then checks nothing, because it runs no model. The old update stopped in all of these cases.
 """
 from itertools import groupby
 import math
@@ -15,13 +19,14 @@ from e10_data import check
 from e12_train import finish
 from train_grpo import TEMP, surrogate, token_stats
 
-DIAGNOSED = (1, 16, 32, 48, 64)  # Update 1 is needed for the check that training starts at the reference.
-# Prompt plus padded answers in one pass. A larger group is split, and repeats its prompt. Without checkpointing autograd
-# keeps 7 to 9 MiB per token of 2B, so 700 tokens need about 6 GiB next to the weights (3.5 GiB in bf16, 7 GiB in fp32).
-MAX_TOKENS = 700
+# The proposed value of online.update in the plan. Update 1 is needed for the check that training starts at the reference.
+# max_tokens counts the prompt once plus the padded answers of one pass. A larger group is split, and repeats its prompt.
+# Without checkpointing autograd keeps 7 to 9 MiB per token of 2B, so 700 tokens need about 6 GiB next to the weights
+# (3.5 GiB in bf16, 7 GiB in fp32).
+PROPOSED = dict(method="shared_prompt", dtype="bfloat16", max_tokens=700, diagnosed=[1, 16, 32, 48, 64])
 
 
-def batches(sequences, chosen):
+def batches(sequences, chosen, max_tokens):
     """(prompt, answers, indices) for the chosen samples. Neighbours with the same prompt are together, unless too long."""
     def split(i):
         ids, flags = sequences[i]
@@ -31,7 +36,8 @@ def batches(sequences, chosen):
     for prompt, group in groupby(chosen, key=lambda i: split(i)[0]):
         part = []
         for i in sorted(group, key=lambda i: len(split(i)[1])):  # Short answers first, so the last one sets the width.
-            if part and len(prompt) + (len(part) + 1) * len(split(i)[1]) > MAX_TOKENS:
+            check(len(sequences[i][0]) <= max_tokens, "One sample is longer than max_tokens")
+            if part and len(prompt) + (len(part) + 1) * len(split(i)[1]) > max_tokens:
                 yield prompt, [split(j)[1] for j in part], part
                 part = []
             part.append(i)
@@ -64,10 +70,10 @@ def answer_states(model, prompt, answers, pad):
 
 
 @torch.no_grad()
-def diagnose(model, sequences, pad):
-    """Entropy, and KL from the reference to the policy, summed over the tokens of all samples, also those with weight 0."""
+def diagnose(model, sequences, pad, max_tokens):
+    """Entropy of the policy and KL(policy || reference), summed over the tokens of all samples, also those with weight 0."""
     head, found = model.get_base_model().lm_head, []
-    for prompt, answers, _ in batches(sequences, range(len(sequences))):
+    for prompt, answers, _ in batches(sequences, range(len(sequences)), max_tokens):
         states = {}
         for name in ("reference", "default"):
             model.set_adapter(name, inference_mode=name == "reference")
@@ -84,13 +90,13 @@ def action_logps(hidden, labels, head):
     return -torch.nn.functional.cross_entropy(logits, targets[mask], reduction="none"), mask.sum(1)
 
 
-def online_update(model, opt, params, sequences, weights, pad, *, diagnosed):
+def online_update(model, opt, params, sequences, weights, pad, *, diagnosed, max_tokens):
     """One update. `kl` and `entropy` are None unless diagnosed. `tokens` counts all answers, `trained` those with a weight."""
     check(len(sequences) == len(weights), "Need one weight per sample")
     model.eval()                                   # There is no dropout. This turns off checkpointing, which excludes a cache.
     total, stats = sum(sum(f) for _, f in sequences), dict(entropy=None, kl=None)
     if diagnosed:
-        entropy, kl = diagnose(model, sequences, pad)
+        entropy, kl = diagnose(model, sequences, pad, max_tokens)
         check(math.isfinite(entropy + kl), "Nonfinite loss")
         stats = dict(entropy=entropy / total, kl=kl / total)
     model.set_adapter("default")
@@ -98,7 +104,7 @@ def online_update(model, opt, params, sequences, weights, pad, *, diagnosed):
     check(bool(weights.isfinite().all()), "Nonfinite loss")
     opt.zero_grad(set_to_none=True)
     chosen, trained = weights.nonzero().flatten().tolist(), 0
-    for prompt, answers, indices in batches(sequences, chosen):
+    for prompt, answers, indices in batches(sequences, chosen, max_tokens):
         hidden, labels = answer_states(model, prompt, answers, pad)
         logps, lengths = action_logps(hidden, labels, model.get_base_model().lm_head)
         # surrogate divides by the samples of this batch. The result is the mean over all samples, also those left out.

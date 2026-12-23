@@ -32,3 +32,16 @@ If the container was killed, confirm the call ID and slot in the owner's launch 
 After final completion, download the entire `llm-lab-e13-runs` volume to a fresh private directory. Preserve every file and its bytes. Use `python e13_final.py DIRECTORY` on the same revision. It checks all seals and ordered answers before local scoring. It writes one result atomically. Repeating the command returns that result. If scoring is interrupted without a receipt, the lock stops a second evaluation pending manual reconciliation.
 
 The primary verdict uses all eight databases on new structures. Visible scores, seen structures, all structures and novelty classes are descriptive. Each structure gets equal weight within its set. Warm-up comparisons and per-seed differences are in the result. Training diagnostics count applied and clipped steps. The conclusions concern the shared selected rate.
+
+## Update method
+
+The old update of E12 is the default. A revised plan can choose the faster one in `sql_update.py` by adding `online.update` and removing `online.micro`:
+
+```json
+"update": {"method": "shared_prompt", "dtype": "bfloat16", "max_tokens": 700, "diagnosed": [1, 16, 32, 48, 64]}
+```
+
+- Method, number format, token limit and diagnosed updates are saved in `settings.json` and in every state. A resume with other values stops. `micro` is saved only for updates that use it.
+- `max_tokens` limits one pass: the prompt once, plus all answers with padding. The run stops at the start if the longest prompt with a full answer does not fit.
+- Use one method, number format and hardware for all runs, including tuning.
+- **Nonfinite values.** Every update checks the loss, gradient and new weights. Between diagnosed updates these go unnoticed: a nonfinite value in the reference model, in an answer without weight, or in the entropy or KL of an answer with a weight. An update without any weight checks nothing. The old update stops in all of these cases.

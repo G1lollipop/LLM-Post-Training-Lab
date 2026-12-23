@@ -8,7 +8,7 @@ import torch
 
 import sql_update
 from e12_train import grpo_update
-from sql_train import weights
+from sql_train import update_settings, weights
 from test_e12 import tiny_model
 
 # Questions x samples: mixed, all correct, all wrong, one correct.
@@ -67,9 +67,9 @@ class SameUpdate(unittest.TestCase):
             gradients.append([torch.zeros_like(p) if p.grad is None else p.grad.clone() for p in params])
         return stats, gradients, [p.detach() - s for p, s in zip(params, start)]
 
-    def compare(self, adv, gradient, step, dtype=torch.float32, **options):
+    def compare(self, adv, gradient, step, dtype=torch.float32, limit=700):
         old = self.run_updates(lambda m, o, p, w: grpo_update(m, o, p, samples(), w, 0, 16), adv, dtype)
-        new = self.run_updates(lambda m, o, p, w: sql_update.online_update(m, o, p, samples(), w, 0, diagnosed=True), adv, dtype)
+        new = self.run_updates(lambda m, o, p, w: sql_update.online_update(m, o, p, samples(), w, 0, diagnosed=True, max_tokens=limit), adv, dtype)
         self.assertLess(relative(old[1][0], new[1][0]), gradient)
         self.assertLess(relative(old[2], new[2]), step)  # After three optimiser steps.
         for a, b in zip(old[0], new[0], strict=True):
@@ -102,7 +102,7 @@ class SameUpdate(unittest.TestCase):
                 return grpo_update(model, opt, params, samples(), w, 0, 16)
 
             def new(model, opt, params, w):
-                return sql_update.online_update(model, opt, params, samples(), w, 0, diagnosed=False)
+                return sql_update.online_update(model, opt, params, samples(), w, 0, diagnosed=False, max_tokens=700)
             exact, *rounded = (self.run_updates(f, adv, dtype, 1)[1][0] for f, dtype in (
                 (old, torch.float32), (old, torch.bfloat16), (new, torch.bfloat16)))
             with self.subTest(arm):
@@ -110,16 +110,31 @@ class SameUpdate(unittest.TestCase):
 
     def test_split_groups(self):
         adv = weights(REWARDS, "grpo").flatten()
-        with patch.object(sql_update, "MAX_TOKENS", 150):
-            parts = list(sql_update.batches(samples(), range(16)))
-            self.assertGreater(len(parts), 4)
-            self.assertEqual(sorted(i for *_, indices in parts for i in indices), list(range(16)))
-            self.compare(adv, 3e-6, 2e-3)
+        parts = list(sql_update.batches(samples(), range(16), 200))
+        self.assertGreater(len(parts), 4)
+        self.assertEqual(sorted(i for *_, indices in parts for i in indices), list(range(16)))
+        self.assertLessEqual(max(len(p) + len(a) * max(map(len, a)) for p, a, _ in parts), 200)
+        self.compare(adv, 3e-6, 2e-3, limit=200)
+
+    def test_one_sample_above_the_limit(self):
+        """The longest sample has 195 tokens. It must stop the update, and not run above the limit."""
+        self.assertEqual(max(len(ids) for ids, _ in samples()), 195)
+        self.assertEqual(len(list(sql_update.batches(samples(), [14], 195))), 1)
+        self.assertRaisesRegex(ValueError, "longer than max_tokens", list, sql_update.batches(samples(), [14], 194))
+
+    def test_settings(self):
+        online = dict(updates=64, micro=16)
+        self.assertEqual(update_settings("grpo", online), dict(method="grpo_update", dtype="bfloat16", micro=16))
+        shared = dict(updates=64, update=sql_update.PROPOSED)
+        self.assertEqual(update_settings("positive", shared), sql_update.PROPOSED)
+        for change in (dict(method="fast"), dict(diagnosed=[2, 16]), dict(diagnosed=[]), dict(max_tokens=0), dict(dtype="float16"), dict(extra=1)):
+            self.assertRaises(ValueError, update_settings, "grpo", dict(shared, update=dict(sql_update.PROPOSED, **change)))
+        self.assertRaisesRegex(ValueError, "does not use micro", update_settings, "grpo", dict(shared, micro=16))
 
     def test_no_weight_changes_nothing(self):
         """After a real step, so that Adam has momentum that a wrong extra step would apply."""
         def update(model, opt, params, adv):
-            return sql_update.online_update(model, opt, params, samples(), adv, 0, diagnosed=False)
+            return sql_update.online_update(model, opt, params, samples(), adv, 0, diagnosed=False, max_tokens=700)
         model, params = self.policy(torch.float32)
         opt = torch.optim.AdamW(params, lr=1e-3, weight_decay=0.)
         first = update(model, opt, params, weights(REWARDS, "grpo").flatten())
@@ -135,11 +150,11 @@ class SameUpdate(unittest.TestCase):
     def test_nonfinite_weight(self):
         model, params = self.policy(torch.float32)
         with self.assertRaisesRegex(ValueError, "Nonfinite loss"):
-            sql_update.online_update(model, torch.optim.AdamW(params), params, samples(), torch.full((16,), torch.nan), 0, diagnosed=False)
+            sql_update.online_update(model, torch.optim.AdamW(params), params, samples(), torch.full((16,), torch.nan), 0, diagnosed=False, max_tokens=700)
         with torch.no_grad():
             params[0].fill_(torch.nan)
         with self.assertRaisesRegex((ValueError, RuntimeError), "Nonfinite loss|non-finite"):
-            sql_update.online_update(model, torch.optim.AdamW(params), params, samples(), torch.ones(16), 0, diagnosed=False)
+            sql_update.online_update(model, torch.optim.AdamW(params), params, samples(), torch.ones(16), 0, diagnosed=False, max_tokens=700)
 
 
 if __name__ == "__main__":

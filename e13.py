@@ -31,6 +31,9 @@ def schedule(plan):
     main = seeds["december"] + seeds["january"]
     check(len(set(main)) == len(main) == 10 and seeds["tuning"] not in main, "Expected ten distinct pairs")
     check(tuple(plan["arms"]) == ARMS and sorted(set(rates)) == rates and rates[0] > 0, "Invalid arms or rates")
+    if "update" in plan["online"]:
+        from sql_train import update_settings
+        check(update_settings("grpo", plan["online"])["dtype"] == "bfloat16", "The warm-up and the scoring only load bfloat16")
     jobs = {"start": ("december", seeds["tuning"], None)}
     for i, rate in enumerate(rates):
         jobs[f"tune-{i+1}"] = ("december", seeds["tuning"], rate)
@@ -202,11 +205,12 @@ def run_phase(folder, model, phase):
     else:
         source = folder.parent / "start" if job.startswith("tune-") else folder
         sql_train.train(folder / phase, phase, model, seed, tasks("online"),
-                        dict(plan["online"], lr=ticket["rate"]), source / "warmup/adapter", keep_finite=True, fast=True)
+                        dict(plan["online"], lr=ticket["rate"]), source / "warmup/adapter", keep_finite=True)
 
 
 def verify_training(folder, ticket, plan):
     """Check the actual saved updates and the two first rollouts before sealing the job."""
+    from sql_train import update_settings
     path = folder / "tasks.json"
     verify_tasks(path, ticket["payload"], ticket["seed"], plan)
     data = read(path)["sets"]
@@ -223,6 +227,7 @@ def verify_training(folder, ticket, plan):
         tasks = data[f"{key}:{ticket['seed']}"][:recipe["updates"] * recipe["batch"]]
         check(settings == progress["settings"] and settings["seed"] == ticket["seed"] and
               settings["phase"] == phase and settings["recipe"] == recipe and
+              settings["update"] == update_settings(phase, recipe) and
               settings["order_sha256"] == order_hash([t["id"] for t in tasks]), "Training settings changed")
         check(progress["adapter_sha256"] == checksum(base / "adapter/adapter_model.safetensors"), "Adapter changed")
         steps = read(base / "metrics.json")["steps"]

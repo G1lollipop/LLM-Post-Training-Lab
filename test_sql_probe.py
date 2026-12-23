@@ -19,6 +19,7 @@ import sql_probe
 import sql_score
 import sql_tasks
 import sql_train
+import sql_update
 from e10_data import checksum, read
 from e12_train import collate
 from sql_score import score
@@ -485,10 +486,13 @@ class TinyRunTests(unittest.TestCase):
         def interrupt(*args):
             save(*args)
             raise KeyboardInterrupt
-        for phase in ("warmup", *sql_train.ARMS):
-            args = ((phase, model, 7, get("warmup"), self.plan["warmup"]) if phase == "warmup" else
-                    (phase, model, 7, get("online"), self.plan["online"], start))
-            whole, parts = self.root / f"whole-{phase}", self.root / f"parts-{phase}"
+        shared = {k: v for k, v in self.plan["online"].items() if k != "micro"}
+        shared["update"] = dict(sql_update.PROPOSED, diagnosed=[1])
+        for phase, recipe in (("warmup", self.plan["warmup"]), *((a, r) for r in (shared, self.plan["online"]) for a in sql_train.ARMS)):
+            args = ((phase, model, 7, get("warmup"), recipe) if phase == "warmup" else
+                    (phase, model, 7, get("online"), recipe, start))
+            folder = f"{phase}-{'shared' if 'update' in recipe else 'old'}"
+            whole, parts = self.root / f"whole-{folder}", self.root / f"parts-{folder}"
             sql_train.train(whole, *args)
             with patch.object(sql_train, "save_state", interrupt):
                 self.assertRaises(KeyboardInterrupt, sql_train.train, parts, *args)
@@ -500,6 +504,23 @@ class TinyRunTests(unittest.TestCase):
         (parts / "adapter/progress.json").unlink()
         with self.assertRaisesRegex(ValueError, "settings.json differs"):
             sql_train.train(parts, "positive", model, 8, *args[3:])
+        # The unfinished run used the old update. It cannot go on with the other one, and the other one not with other settings.
+        shutil.copytree(self.root / "parts-positive-shared", self.root / "changed")
+        (self.root / "changed/adapter/progress.json").unlink()
+        limits = dict(shared, update=dict(shared["update"], max_tokens=600))
+        cadence = dict(shared, update=dict(shared["update"], diagnosed=[1, 2]))
+        for folder, recipe in ((parts, shared), (self.root / "changed", self.plan["online"]), (self.root / "changed", limits),
+                               (self.root / "changed", cadence)):
+            with self.assertRaisesRegex(ValueError, "settings.json differs"):
+                sql_train.train(folder, *args[:4], recipe, start)
+        recorded = read(self.root / "whole-grpo-shared/settings.json")
+        self.assertEqual(recorded["update"], shared["update"])
+        self.assertNotIn("micro", json.dumps(recorded))
+        self.assertEqual([s["kl"] is None for s in read(self.root / "whole-grpo-shared/metrics.json")["steps"]], [False, True])
+        for wrong, error in ((dict(max_tokens=9), "longer than max_tokens"), (dict(dtype="float32"), "number format")):
+            recipe = dict(shared, update=dict(shared["update"], **wrong))
+            with self.assertRaisesRegex(ValueError, error):
+                sql_train.train(self.root / f"wrong-{error[:6]}", *args[:4], recipe, start)
 
     def test_crash_after_the_last_saved_state_keeps_every_update(self):
         """The crash comes between the last state and metrics.json. The resumed run must still report all updates."""
