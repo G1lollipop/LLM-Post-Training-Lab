@@ -1,0 +1,44 @@
+{
+ "experiment": "E13",
+ "status": "Proposal of 22 December 2026. Not approved. Nothing has run.",
+ "question": "When only the final answer can be checked, is online GRPO better than learning only from the correct samples, with the same tasks, sampling and number of updates?",
+ "model": {"name": "2b", "repository": "Qwen/Qwen3.5-2B", "revision": "15852e8c16360a2fea060d615a32b45270f8a8fc", "files": "as in sql_probe.json"},
+ "arms": ["grpo", "positive"],
+ "seeds": {"tuning": 60, "december": [61, 62, 63, 64, 65], "january": [66, 67, 68, 69, 70]},
+ "warmup": {"batch": 16, "updates": 16, "lr": 1e-4, "micro": 16},
+ "online": {"batch": 8, "group": 8, "updates": 64, "micro": 16, "cap": 160, "temperature": 0.8, "lr": "frozen after tuning, one per arm"},
+ "tuning": {
+  "rates": [3e-6, 1e-5, 3e-5],
+  "extension": 1e-4,
+  "sets": ["dev_new", "dev_seen"],
+  "metric": "mean success over 8 samples per task, 58 structures with equal weight",
+  "samples": 8,
+  "tie": 0.02,
+  "sampling_se": 0.0113
+ },
+ "final": {
+  "structures": 35,
+  "tasks_per_structure": 12,
+  "primary": "grpo minus positive on final_new, greedy, structures with equal weight",
+  "decides": "correct on the 4 visible and the 4 hidden databases",
+  "classes": {"near": 16, "composition": 12, "departure": 7}
+ },
+ "decision": {"smallest_useful": 0.05, "better_or_worse": "95% interval excludes 0", "practically_equal": "90% interval inside -5 to +5 points"},
+ "extra_seeds": {
+  "width_from": "greedy development scores on dev_new, projected to 35 structures. The script prints only the width",
+  "wait_for_january_if_half_width_above": 0.05,
+  "development_structures": 12,
+  "development_tasks_per_structure": 6
+ },
+ "cost": {
+  "budget_usd": 11.5,
+  "stop_if_projected_usd_above": 10.6,
+  "cpu": [2, 4],
+  "memory_gib": [8, 16],
+  "usd_per_second": {"a10": 0.000275, "cpu_core": 0.0000131, "memory_gib": 0.00000222},
+  "measured_seconds": {"warmup_update": 2.8, "online_update": 22.6, "dev_sampled": 178, "dev_greedy": 24, "batch": 9.3, "process": 20},
+  "assumed_seconds": {"save_state": 1, "container": 60},
+  "final_batches": 10,
+  "limits": {"attempts": 2, "startup_seconds": 120, "slack_seconds": 60, "seconds": {"tune": 4200, "seed": 3900, "final": 2200}}
+ }
+}
