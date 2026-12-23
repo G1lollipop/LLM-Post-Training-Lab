@@ -4,7 +4,7 @@ Nothing here authorizes a cloud run. Get Herbert's approval for the exact plan h
 
 ## Offline checks
 
-On Python 3.12 with the repository dependencies, run `python -m unittest test_e13_runner test_e13_plan test_sql_probe`. The rehearsal uses a random two-layer model, synthetic tasks and synthetic rewards. It interrupts a pair after a saved update and final inference after a saved batch. It uses neither real evaluation tasks nor Modal.
+On Python 3.12 with the repository dependencies and the pinned client in `requirements-modal.txt`, run `python -m unittest test_e13_runner test_e13_plan test_sql_probe.WeightTests test_sql_probe.TinyRunTests`. Without the client, the queue tests are skipped. The rehearsal uses a random two-layer model, synthetic tasks and synthetic rewards. It interrupts a pair after a saved update and final inference after a saved batch. It uses neither real evaluation tasks nor Modal.
 
 `python sql_tasks.py --append-practice` adds missing training hashes only. All E13 training hashes are already saved. The older `--write` and `--check` commands also build evaluation tasks and are unnecessary here.
 
@@ -18,7 +18,7 @@ Use the pinned client in requirements-modal.txt. Replace the placeholders below.
 python -c "import e13_modal as m; m.initialize('SHA256')"
 ```
 
-Run one command for one job.
+Run one command per job. For the first job, replace JOB with `start` and MONTH with `december`.
 
 ```text
 modal run --detach e13_modal.py --job JOB --month MONTH --approve-plan SHA256 --approve-usd LIMIT --spent-usd SPENT
@@ -51,7 +51,7 @@ Inspect first. If the slot is already settled, leave it alone. Use the displayed
 
 ## One local result
 
-After final completion, download the entire `llm-lab-e13-runs` volume to a fresh private directory. Preserve every file and its bytes. Run `python e13_final.py DIRECTORY` on the same revision and owner account. It reads the settled seal from the journal and verifies all files and ordered answers before local scoring.
+After final completion, run `modal volume get llm-lab-e13-runs / DIRECTORY` with a new private destination path that does not yet exist. Preserve every file and its bytes. Run `python e13_final.py DIRECTORY` on the same revision and owner account. It reads the settled seal from the journal and verifies all files and ordered answers before local scoring.
 
 **The scoring registry protects one computer and one home directory.** Back up `~/.llm-post-training-lab/e13/PLAN_HASH/FINAL_SEAL` privately. After changing computers, accounts or home directories, or if the registry was deleted, restore its saved state before any scoring. If the backup is unavailable, stop. A fresh registry would allow another evaluation.
 
