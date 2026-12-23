@@ -12,7 +12,7 @@ Print the plan digest and job order offline with `python -c "import e13; print(e
 
 ## After approval only
 
-Use the pinned client in requirements-modal.txt. Replace the placeholders below. Initialize once, before the first submission, with the approved plan digest. Initialization requires empty run and journal volumes and an empty lock table. Never initialize to recover a previous experiment.
+Use the pinned client in requirements-modal.txt. Replace the placeholders below. Initialize once, before the first submission, with the approved plan digest. Initialization requires empty run and journal volumes and an empty lock table. If initialization stopped after saving only the pending plan, repeat the initialization command. Never initialize to recover a previous experiment.
 
 ```text
 python -c "import e13_modal as m; m.initialize('SHA256')"
@@ -32,13 +32,13 @@ modal run --detach e13_modal.py --job JOB --month MONTH --approve-plan SHA256 --
 
 ## Recover an unsettled slot
 
-The `llm-lab-e13-journal` Volume stores one append-only snapshot at initialization and after each claim, owner assignment and result. It includes the final seal. Back up this Volume alongside the runs. Each operation checks the sequence and compares the journal with the lock table. [Modal Dict entries expire after seven inactive days](https://modal.com/docs/sdk/py/latest/Dict). If only locks have expired, pause submissions and restore them from the verified journal before continuing or scoring.
+The `llm-lab-e13-journal` Volume stores one append-only snapshot at initialization and after each claim, owner assignment and result. It includes the final seal. Back up this Volume alongside the runs. Each operation checks the sequence and compares the journal with the lock table. [Modal Dict entries expire after seven inactive days](https://modal.com/docs/sdk/py/latest/Dict). Each writer saves a pending snapshot, locks its digest, then publishes the numbered snapshot. After an interruption or lock expiry, pause submissions and run the following command before continuing or scoring. For a restored backup, first verify the latest numbered filename against an independent record of the last journal snapshot. Stop if you cannot confirm the backup is current.
 
 ```text
 python -c "import e13_modal as m; m.read_queue(restore=True)"
 ```
 
-This command only fills missing locks. A broken journal, a conflicting lock or an interrupted snapshot write needs manual review. Preserve both stores and the reservation. Never discard an entry to force a retry.
+Repair never submits a job. It fills expired locks from published history and can publish the next pending snapshot only if its digest matches the winning lock and it extends the verified history by exactly one entry. A candidate saved before locking gives no authority to publish. If the lock expired before publication, the data conflicts, or submission is uncertain, preserve both stores and the reservation for review. Never discard an entry or mark an uncertain submission as unstarted to force a retry.
 
 Use the pinned client. The first command finds the unsettled slot even if submission failed before printing its number. Both commands run locally and submit no job.
 
@@ -47,7 +47,7 @@ python -c "import e13_modal as m; m.inspect_slot()"
 python -c "import e13_modal as m; m.reconcile(SLOT, 'OWNER')"
 ```
 
-Inspect first. If the slot is already settled, leave it alone. Use the displayed call ID as OWNER. Recovery polls that exact call even for a finished ledger, then checks the owner, ledger and queue again. A successful call requires a matching completed seal. Only [FunctionCallError or FunctionTimeoutError](https://modal.com/docs/sdk/py/latest/exception) can confirm remote failure. A live call, expired output, client error or conflicting evidence keeps the reservation locked. A confirmed failure with a missing or running ledger costs one attempt and time through reconciliation, up to the remaining cap. If the journal has no owner, confirm the launch was abandoned and use `unstarted`. This consumes the slot and blocks a late container from starting. Reconcile billing before retrying.
+Inspect first. If the slot is already settled, leave it alone. Use the displayed call ID as OWNER. Recovery polls that exact call even for a finished ledger, then checks the owner, ledger and queue again. A successful call requires a matching completed seal. The worker wraps remote exceptions, including a rejected restart, in FunctionCallError before returning them to the client. Only [FunctionCallError or FunctionTimeoutError](https://modal.com/docs/sdk/py/latest/exception) can confirm remote failure. A live call, expired output, client error or conflicting evidence keeps the reservation locked. A confirmed failure with a missing or running ledger costs one attempt and time through reconciliation, up to the remaining cap. If the journal has no owner, confirm the launch was abandoned and use `unstarted`. This consumes the slot and blocks a late container from starting. Reconcile billing before retrying.
 
 ## One local result
 
