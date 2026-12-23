@@ -247,7 +247,7 @@ Modal with an A10 in bfloat16, as in version `c699256` of this plan: $14.78 expe
 ## Before the first run
 
 - Finish the second Kaggle check and write `e13_update.json`.
-- Add seeds 60 to 70 to `SEEDS` in `sql_tasks.py` and save their hashes.
+- Merge PR 20. It already adds seeds 60 to 70 to `sql_tasks.py` and saves their hashes.
 - Adapt the runner to Kaggle and float32, with a CPU rehearsal and a separate review. It reads bfloat16 and the Modal costs today.
 - Pass the restart rehearsal.
 - Freeze this plan. Its hash and those of the code go into every result.
