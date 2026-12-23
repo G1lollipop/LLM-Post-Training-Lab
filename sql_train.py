@@ -233,7 +233,8 @@ def evaluate(folder, model_path, adapter, tasks, recipe, seed):
                 began = time.perf_counter()
                 answers, _ = sample(model, tok, batch, group=group, cap=recipe["cap"], temperature=temperature)
                 records = grade(batch, answers, group, hidden=True)
-                _atomic_json(path, dict(seconds=time.perf_counter() - began, records=records))
+                _atomic_json(path, dict(seconds=time.perf_counter() - began, records=records,
+                                        sha256=task_hash([folder.parent.name, folder.name, path.name, records])))
             result[mode] += read(path)["records"]
     return result
 
