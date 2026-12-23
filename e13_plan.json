@@ -1,0 +1,123 @@
+{
+ "experiment": "E13",
+ "status": "Proposal. It counts as approved only when the owner approves its hash. It is never edited after that",
+ "question": "When only the final answer can be checked, is online GRPO better than learning only from the correct samples, with the same tasks, sampling and number of updates?",
+ "model": {"name": "2b", "repository": "Qwen/Qwen3.5-2B", "revision": "15852e8c16360a2fea060d615a32b45270f8a8fc", "files": "as in sql_probe.json"},
+ "arms": ["grpo", "positive"],
+ "final_scoring": {
+  "default": "once, after all ten pairs. Missing quota pauses the plan",
+  "reduced": "only if the owner decides so, without knowing which arm leads. Once, labelled as a departure from the plan. No later additions and no rescoring",
+  "reduced_seeds": "e13_stats.scoring_seeds: the longest unbroken run of completed pairs from the first main seed. Pairs after a gap are left out, even if finished",
+  "completed_pair": "the warm-up and both arms have ended as planned. A diverged arm counts as ended, with its last finite checkpoint",
+  "minimum_pairs": 2,
+  "below_minimum": "nothing is scored and the plan stays paused",
+  "freeze": "the seed list is written to the protocol and to the runner's state before any access to the final tasks"
+ },
+ "seeds": {"tuning": 60, "main": [61, 62, 63, 64, 65, 66, 67, 68, 69, 70]},
+ "warmup": {"batch": 16, "updates": 16, "lr": 1e-4, "micro": 16},
+ "online": {"batch": 8, "group": 8, "updates": 64, "micro": 16, "cap": 160, "temperature": 0.8, "lr": "from e13_selection.json, the same for both arms"},
+ "tuning": {
+  "rates": [1e-5, 3e-5, 1e-4],
+  "sets": ["dev_new", "dev_seen"],
+  "success": "correct on the 4 visible and the 4 hidden databases",
+  "metric": "mean over the samples of a task, then the tasks of a structure, then the structures",
+  "tasks": 164,
+  "structures": 58,
+  "choice": "one rate for both arms: the highest mean score of the two arms among the rates where neither arm diverged",
+  "samples": 8,
+  "tie_break": "only an exact tie: a uniform draw with tie_seed",
+  "tie_seed": 20261225,
+  "no_rate_left": "stop and ask the owner",
+  "diverged_below_start": 0.10,
+  "diverged": "a non-finite value, or a score at least 10 points below the warm-up checkpoint. The rate is then out for both arms",
+  "selection_file": "e13_selection.json",
+  "selection_fields": ["plan_sha256", "score_sha256 of the warm-up and of all six runs", "scores", "rate_index", "rate"],
+  "sampling_se": 0.0113
+ },
+ "final": {
+  "structures": 35,
+  "tasks_per_structure": 12,
+  "primary": "grpo minus positive on final_new, greedy, structures with equal weight",
+  "decides": "correct on the 4 visible and the 4 hidden databases",
+  "secondary": ["grpo minus positive on all final tasks", "grpo minus positive on final_seen", "each arm minus the warm-up of the same seed, on the same tasks"],
+  "aggregation": "within a seed: tasks within a structure, then structures equally. Then seeds equally. All final tasks therefore weigh 35/81 new and 46/81 seen",
+  "classes": {"near": 16, "composition": 12, "departure": 7}
+ },
+ "decision": {
+  "smallest_useful": 0.05, "better_or_worse": "95% interval excludes 0", "practically_equal": "90% interval inside -5 to +5 points",
+  "no_spread": "if all seed means are equal and all structure means are equal, the interval is the mean alone",
+  "rounding": "means and limits are rounded to 12 decimals before every comparison",
+  "scope": "the two arms at the frozen shared rate, not each method at its best"
+ },
+ "platform": {
+  "service": "Kaggle, private script kernel",
+  "accelerator": "NvidiaTeslaT4",
+  "gpus": 2,
+  "gpu_name": "Tesla T4",
+  "gpu_memory_bytes": 15636037632,
+  "layout": {
+   "start": "one T4",
+   "tuning": "one rate at a time, one arm per T4. grpo runs on GPU 0 at the first and third rate and on GPU 1 at the second",
+   "pairs": "one pair per T4: warm-up, then both arms one after the other. Two pairs at once, in the order of the seeds",
+   "final": "15 models per T4, fewer in a reduced scoring"
+  },
+  "dtype": {"model": "float32", "adapter": "float32", "reference_adapter": "float32", "gradients": "float32", "optimizer": "float32"},
+  "autocast": false,
+  "grad_scaler": false,
+  "flags": {
+   "attn_implementation": "sdpa",
+   "use_kernels": false,
+   "torch.backends.cuda.matmul.allow_tf32": false,
+   "torch.backends.cudnn.allow_tf32": true,
+   "torch.backends.cudnn.benchmark": false,
+   "torch.backends.cudnn.deterministic": false,
+   "torch.are_deterministic_algorithms_enabled": false,
+   "torch.get_float32_matmul_precision": "highest",
+   "gradient_checkpointing": "warm-up and old update: on, without reentry. Fast update: off"
+  },
+  "batch_sizes": {"warmup_micro": 16, "sampling_sequences": 64, "old_update_micro": 16, "greedy_sequences": 64, "development_sequences": 64, "memory_error": "stops the job. No batch is made smaller"},
+  "packages": {"python": "3.12", "torch": "2.11.0+cu128", "transformers": "5.27.1", "peft": "0.22.0", "all": "e10_requirements.txt"},
+  "same_everywhere": "warm-up, tuning, main runs and all scoring. A run on another platform, in another number format or with another implementation is not part of E13"
+ },
+ "update_choice": {
+  "default": "old",
+  "old": {"method": "grpo_update", "micro": 16},
+  "fast": {"method": "shared_prompt", "dtype": "float32", "max_tokens": 700, "diagnosed": [1, 16, 32, 48, 64]},
+  "rule": "fast only if the second Kaggle check passes parts A and B of kaggle_e13/RULES.md completely. Anything failed, missing or cut off keeps old",
+  "choice_file": "e13_update.json",
+  "when": "once, before the warm-up of seed 60, for all runs. No switch later"
+ },
+ "resume": {
+  "save_after": "every update and every answer batch, with weights, optimizer, random states, metrics and answers",
+  "same_fingerprint": ["plan_sha256", "e13_update.json", "source hashes", "task and order hashes", "model and warm-up hashes", "platform.accelerator", "platform.gpu_name", "platform.gpu_memory_bytes", "platform.dtype", "platform.flags", "platform.batch_sizes", "package versions", "CUDA version", "GPU driver"],
+  "may_change": ["which of the T4s", "GPU serial number", "session number"],
+  "different_fingerprint": "stop and ask. Nothing is trained or scored",
+  "copy": "all files are downloaded to the owner's computer and checked by hash before the next session starts from that copy",
+  "failed_attempts_per_job": 2
+ },
+ "time": {
+  "source": "Kaggle speed test of 23 December 2026, 2B in float32. low, middle and high for each value",
+  "seconds": {
+   "sample_and_score": [31.4, 37, 53],
+   "train_old": [83.3, 93, 101.3],
+   "train_fast_grpo": [10.6, 15.4, 21.2],
+   "train_fast_positive": [4.8, 9.4, 11.9],
+   "diagnosed_extra": [17.6, 18.1, 24],
+   "warmup_update": [13.6, 14.5, 17.5],
+   "answer_batch": [30, 36.7, 42]
+  },
+  "assumed_seconds": {"save_state": 1, "process": 20},
+  "assumed_hours": {"session_setup": 0.05},
+  "dev_batches": 23.06,
+  "final_batches": 10,
+  "session_limit_hours": 12,
+  "planned_stop_hours": 11,
+  "wind_down_hours": 0.5,
+  "shortest_session_hours": 1,
+  "week_quota_hours": 30,
+  "limit_hours": {"old": 45, "fast": 24},
+  "final_reserve_hours": 3,
+  "guard": "e13_stats.planned_stop before every session. e13_stats.projected after the first tuning rate and after every session. If either stops, no other job runs instead"
+ },
+ "fallback": "Modal A10 in bfloat16, as in version c699256 of this plan: $14.78 expected. Needs its own approval and a new plan, and starts again from seed 60"
+}
