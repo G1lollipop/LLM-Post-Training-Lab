@@ -113,11 +113,14 @@ def peak():
     return dict(peak=torch.cuda.max_memory_allocated() if cuda else 0, reserved=torch.cuda.max_memory_reserved() if cuda else 0)
 
 
-def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_finite=False):
+def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_finite=False, fast=False):
     """Run `warmup`, `grpo` or `positive`. Repeating the call resumes after the last finished update.
 
     Every update has its own random seed. So both arms sample with the same random numbers at each update, although
     their answers differ once the weights do. Only update 1 is a comparison on identical samples.
+
+    fast=True uses sql_update for the online arms. It has the same gradient up to rounding, but `kl` and `entropy` are None
+    except at the updates in sql_update.DIAGNOSED, and recipe["micro"] is not used.
     """
     folder, online = Path(folder), phase in ARMS
     check(online or phase == "warmup", f"Unknown phase {phase}")
@@ -169,8 +172,13 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_fi
                 torch.cuda.empty_cache()
             training = time.perf_counter()
             try:
-                stats = grpo_update(model, opt, params, sequences, w.flatten(), tok.pad_token_id, recipe["micro"])
-                check(all(math.isfinite(x) for x in stats.values()), "Nonfinite loss")
+                if fast:
+                    from sql_update import DIAGNOSED, online_update
+                    stats = online_update(model, opt, params, sequences, w.flatten(), tok.pad_token_id,
+                                          diagnosed=done + 1 in DIAGNOSED)
+                else:
+                    stats = grpo_update(model, opt, params, sequences, w.flatten(), tok.pad_token_id, recipe["micro"])
+                check(all(math.isfinite(x) for x in stats.values() if x is not None), "Nonfinite loss")
             except (ValueError, RuntimeError) as error:
                 if not keep_finite or (str(error) not in ("Nonfinite loss", "Nonfinite weights")
                                        and "is non-finite" not in str(error)):

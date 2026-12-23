@@ -16,7 +16,7 @@ PLAN = HERE / "e13_plan.json"
 PROBE = read(HERE / "sql_probe.json")
 MONTHS = ("december", "january")
 ARMS = ("grpo", "positive")
-CLOUD = (*SOURCES, "e13", "e13_modal", "e13_stats")
+CLOUD = (*SOURCES, "sql_update", "e13", "e13_modal", "e13_stats")
 
 
 def manifest():
@@ -202,7 +202,7 @@ def run_phase(folder, model, phase):
     else:
         source = folder.parent / "start" if job.startswith("tune-") else folder
         sql_train.train(folder / phase, phase, model, seed, tasks("online"),
-                        dict(plan["online"], lr=ticket["rate"]), source / "warmup/adapter", keep_finite=True)
+                        dict(plan["online"], lr=ticket["rate"]), source / "warmup/adapter", keep_finite=True, fast=True)
 
 
 def verify_training(folder, ticket, plan):

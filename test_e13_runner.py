@@ -17,6 +17,7 @@ import sql_data
 import sql_score
 import sql_tasks
 import sql_train
+import sql_update
 from e10_data import checksum, read
 from sql_score import task_hash
 from test_e12 import tiny_model
@@ -231,15 +232,15 @@ class Rehearsal(unittest.TestCase):
             for job, (month, _, _) in e13.schedule(plan).items():
                 if job == "tune-1":
                     # One ineligible rate. The first rollout still has to match its paired arm.
-                    update = sql_train.grpo_update
+                    update = sql_update.online_update
                     failures = [True]
 
-                    def diverge(*args):
+                    def diverge(*args, **options):
                         if failures:
                             failures.pop()
                             raise ValueError("Nonfinite loss")
-                        return update(*args)
-                    with patch.object(sql_train, "grpo_update", diverge):
+                        return update(*args, **options)
+                    with patch.object(sql_update, "online_update", diverge):
                         run(job, month)
                     self.assertEqual(read(root / job / "grpo/adapter/progress.json")["updates"], 0)
                     continue
