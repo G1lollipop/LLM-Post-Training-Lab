@@ -202,8 +202,8 @@ class Runner(unittest.TestCase):
             self.assertEqual(after["failures"], {"tune-2": 2})
 
     def test_moved_arm(self):
-        def write(kind, places, right):
-            folder = self.tmp/f"{kind}-{len(list(self.tmp.glob(kind+'-*')))}"
+        def write(places, right):
+            folder = self.tmp/f"moved-{len(list(self.tmp.glob('moved-*')))}"
             for arm, place, text in zip(e13.ARMS, places, ("SELECT 1", right)):
                 (folder/arm).mkdir(parents=True)
                 row = dict(id="q", samples=[dict(text=text), dict(text="same")])
@@ -211,10 +211,10 @@ class Runner(unittest.TestCase):
                 if place:
                     freeze(folder/arm/"placement.json", dict(session=place[0], gpu=place[1]))
             return folder
-        for kind, places in (("pair", [(1, 0), (1, 0)]), ("tune", [(1, 0), (1, 1)]), ("pair", [None, (1, 0)])):
-            self.assertRaisesRegex(ValueError, "Initial samples", e13.moved_rollouts, write(kind, places, "SELECT 2"), kind)
-        for kind, places in (("pair", [(1, 0), (1, 1)]), ("pair", [(1, 0), (2, 0)]), ("tune", [(1, 0), (2, 1)])):
-            record = e13.moved_rollouts(write(kind, places, "SELECT 2"), kind)
+        for places in ([(1, 0), (1, 0)], [None, (1, 0)]):
+            self.assertRaisesRegex(ValueError, "Initial samples", e13.moved_rollouts, write(places, "SELECT 2"))
+        for places in ([(1, 0), (1, 1)], [(1, 0), (2, 0)]):
+            record = e13.moved_rollouts(write(places, "SELECT 2"))
             self.assertEqual((record["answers"], record["different"]), (2, 1))
         folder = self.tmp/"arm"
         with patch.dict(os.environ, E13_SESSION="3", CUDA_VISIBLE_DEVICES="1"):
@@ -227,6 +227,55 @@ class Runner(unittest.TestCase):
             os.environ["E13_SESSION"] = "4"
             worker.place(folder)
             self.assertEqual(read(folder/"placement.json")["session"], 3)
+
+    def test_first_rollouts_of_both_arms(self):
+        """The whole check of a finished job: only the samples may differ, and only on another T4 or in another session."""
+        plan = dict(worker.PLAN, online=dict(worker.PLAN["online"], updates=1))
+
+        def build(job, gpus=(0, 1), texts=("SELECT 1", "SELECT 2"), change=None):
+            root = self.tmp/f"check-{len(list(self.tmp.glob('check-*')))}"
+            folder = root/job
+            kind = job.split("-")[0]
+            ticket = dict(job=job, kind=kind, seed=60, rate=1e-5, method="old", payload="p")
+            start = (root/"start" if kind == "tune" else folder)/"warmup/adapter/adapter_model.safetensors"
+            start.parent.mkdir(parents=True)
+            start.write_bytes(b"start")
+            folder.mkdir(exist_ok=True)
+            tasks = [dict(id=f"q{i}") for i in range(8)]
+            freeze(folder/"tasks.json", dict(sets={"online:60": tasks, "dev_new": [], "dev_seen": []}))
+            for arm, gpu, text in zip(e13.ARMS, gpus, texts):
+                base = folder/arm
+                (base/"adapter").mkdir(parents=True)
+                recipe = e13.recipe_for(plan, ticket, arm)
+                settings = dict(phase=arm, seed=60, recipe=recipe, update=e13.update_settings(arm, recipe), model_sha256="m",
+                                order_sha256=e13.order_hash([t["id"] for t in tasks]), start_sha256=checksum(start))
+                if arm == "positive":
+                    settings.update(change or {})
+                freeze(base/"settings.json", settings)
+                (base/"adapter/adapter_model.safetensors").write_bytes(b"weights")
+                freeze(base/"adapter/progress.json", dict(settings=settings, updates=1,
+                       adapter_sha256=checksum(base/"adapter/adapter_model.safetensors")))
+                (base/"rollout-001.jsonl").write_text(json.dumps(dict(id="q0", samples=[dict(text=text)]))+"\n")
+                freeze(base/"first_tokens.json", dict(sha256=text))
+                freeze(base/"metrics.json", dict(steps=[dict(step=1, sha256=checksum(base/"rollout-001.jsonl"))]))
+                (base/"state-001.pt").write_bytes(b"state")
+                freeze(base/"state-001.sha256", checksum(base/"state-001.pt"))
+                freeze(base/"placement.json", dict(session=1, gpu=gpu))
+            return folder, ticket, plan
+
+        with patch.object(e13, "checked_summary"), patch.object(e13, "phases", return_value=e13.ARMS):
+            for job in ("tune-1", "pair-61"):
+                case = build(job)
+                e13.verify_training(*case)
+                e13.verify_training(*case)         # The owner repeats the check on the same files.
+                self.assertEqual(read(case[0]/"first_rollout.json")["different"], 1)
+                case = build(job, texts=("SELECT 1",)*2)
+                e13.verify_training(*case)
+                self.assertFalse((case[0]/"first_rollout.json").exists())
+                self.assertRaisesRegex(ValueError, "Initial samples", e13.verify_training, *build(job, gpus=(0, 0)))
+                for change, message in ((dict(start_sha256="x"), "Wrong start"), (dict(seed=61), "settings"),
+                                        (dict(order_sha256="x"), "settings"), (dict(model_sha256="x"), "different settings")):
+                    self.assertRaisesRegex(ValueError, message, e13.verify_training, *build(job, change=change))
 
     def test_error_causes_have_no_content(self):
         cause = self.tmp/"cause.json"

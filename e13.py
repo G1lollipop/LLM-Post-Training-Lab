@@ -264,7 +264,7 @@ def verify_training(folder, ticket, plan):
     path = folder / "tasks.json"
     verify_tasks(path, ticket["payload"], ticket["seed"], plan)
     data = read(path)["sets"]
-    first = []
+    first, shared = [], set()
     for phase in phases(plan, ticket["job"]):
         if phase.startswith("dev-"):
             checked_summary(folder, phase[4:], data["dev_new"] + data["dev_seen"], plan)
@@ -294,22 +294,24 @@ def verify_training(folder, ticket, plan):
             source = folder.parent / "start" if ticket["kind"] == "tune" else folder
             check(settings["start_sha256"] == checksum(source / "warmup/adapter/adapter_model.safetensors"),
                   "Wrong start")
+            shared.add(task_hash({k: v for k, v in settings.items() if k != "phase"}))
             rows = steps + ([read(failed)] if failed.exists() else [])
             for i, step in enumerate(rows, 1):
                 check(step["step"] == i and checksum(base / f"rollout-{i:03}.jsonl") == step["sha256"],
                       "Missing or changed rollout")
             first.append((rows[0]["sha256"], read(base / "first_tokens.json")["sha256"]))
+    # Seed, recipe, task order, model and start adapter. The prompts are fixed by the hash of the task file.
+    check(len(shared) <= 1, "The arms have different settings or starts")
     if len(set(first)) > 1:
-        freeze(folder / "first_rollout.json", moved_rollouts(folder, ticket["kind"]))
+        freeze(folder / "first_rollout.json", moved_rollouts(folder))
 
 
-def moved_rollouts(folder, kind):
-    """Record how the two first rollouts differ. Allowed only if the arms sampled them in other sessions or, for a
-    main pair, on other T4s. The two arms of a tuning rate always use both T4s, so there only the session counts."""
+def moved_rollouts(folder):
+    """Record how the two first rollouts differ. Allowed only if the arms sampled them in other sessions or on other T4s.
+    The two arms of a tuning rate always use both T4s. A main pair does so only after a pause."""
     paths = [folder / arm / "placement.json" for arm in ARMS]
     places = [read(p) for p in paths] if all(p.exists() for p in paths) else [None] * 2
-    keys = ("session", "gpu") if kind == "pair" else ("session",)
-    check(None not in places and any(places[0][k] != places[1][k] for k in keys), "Initial samples or rewards differ")
+    check(None not in places and places[0] != places[1], "Initial samples or rewards differ")
     left, right = [[json.loads(line) for line in (folder / arm / "rollout-001.jsonl").read_text(encoding="utf-8").splitlines()]
                    for arm in ARMS]
     check([(r["id"], len(r["samples"])) for r in left] == [(r["id"], len(r["samples"])) for r in right],
