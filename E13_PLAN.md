@@ -10,14 +10,14 @@ Proposal of 22 December 2026, revised after review. Nothing has run and nothing 
 2. **Even ten pairs may end inconclusive.** I expect a 95% interval of about ±5 points, with ±3 to ±7 plausible. A true gain of 5 points would be found 46% of the time, and 8 points 87%.
 3. **Both arms use one shared learning rate,** chosen on a separate seed. The verdict is about the two arms at that rate, not about each method at its best. If the arms prefer different rates, the two can differ a lot.
 4. **The start is high, so large differences are unlikely.** Only about 11 points can be gained without solving structures that the model never solves today.
-5. **Expected cost: $8.60 in December and $6.18 in January,** $14.78 together. The hard limits are $11.50 and $10.50.
+5. **Expected cost: $8.60 in December and $6.18 in January,** $14.78 together. The hard limit is $11.50 for each phase.
 
 ## Decisions for the owner
 
 | Decision | Expected | Hard limit | Note |
 |---|---:|---:|---|
 | 1. December: tuning and pairs 61 to 65 | $8.60 | $11.50 | Gives no result on its own |
-| 2. January: pairs 66 to 70 and the final answers of all 30 models | $6.18 | $10.50 | A separate approval, from the January credit |
+| 2. January: pairs 66 to 70 and the final answers of all 30 models | $6.18 | $11.50 | A separate approval, from the January credit |
 | Alternative: stop at five pairs and score them in December | $9.16 | About $12 | Finds 5 points only 31% of the time. Needs a changed plan before the first run, and more than the agreed $11.50 |
 
 Please approve December only if January is likely.
@@ -34,7 +34,8 @@ Please approve December only if January is likely.
 | Online update | 8 tasks with 8 samples each, temperature 0.8, at most 160 tokens, as in the probe |
 | Primary outcome | GRPO minus `positive` on `final_new`: 35 structures, 12 tasks each, greedy, every structure with equal weight |
 | Scoring that decides | Correct on all 8 databases, 4 visible and 4 hidden. The visible score is reported next to it |
-| Secondary | All final tasks, `final_seen`, and each arm minus its warm-up checkpoint |
+| Secondary | All final tasks, `final_seen`, and each arm minus the warm-up of the same seed on the same tasks |
+| Averaging, for every result | Within a seed: tasks within a structure, then structures equally. Then seeds equally. All final tasks therefore weigh 35/81 new and 46/81 seen |
 | Diagnostic | The 16 near, 12 composition and 7 departure structures |
 | Recorded for every update | All-correct, mixed and all-wrong groups, tokens, time, real step size, gradient norm and clipping |
 
@@ -57,7 +58,7 @@ The interval is the one from E10 and E12. It combines the variation between stru
 | Otherwise, 90% interval inside -5 to +5 | **Practically equal** |
 | Anything else | **Inconclusive** |
 
-If every change is exactly the same, the data show no spread and the formula would divide zero by zero. The interval is then that one value, and the table applies as usual. The report flags the case, because it more likely means a fault than a finding. Missing values stop the analysis.
+Means and limits are rounded to 12 decimals before every comparison, so rounding noise cannot decide a verdict. If all seed means are equal and all structure means are equal, the formula sees no variation. The interval is then the mean alone, and the table applies as usual. The report flags the case, because it more likely means a fault than a finding. Missing values stop the analysis.
 
 The 90% interval is the standard test for equivalence. It limits a false "practically equal" to about 5% when the true difference is 5 points.
 
@@ -97,8 +98,8 @@ A 12-point lead is therefore only likely if one arm gets worse. If both arms rea
 
 1. Seed 60 gets one warm-up. Both arms then run the full 64 updates at 1e-5, 3e-5 and 1e-4 from it.
 2. **Score:** 8 samples on each of the 164 development tasks. A sample counts only if it is correct on all 8 databases, as in the primary outcome. Average over samples, then over the tasks of a structure, then over the 58 structures. The sampling error in the probe was 1.1 points.
-3. **Choice:** the rate with the highest mean score of the two arms. All six runs must be finished.
-4. **Ties:** every rate within 2 points of the best counts as tied, and the lowest of them wins. Two points is less than the noise between two runs, so such a lead means nothing. The lowest rate moves the model least and is the least likely to diverge on another seed.
+3. **Choice:** the rate with the highest mean score of the two arms, among the rates where neither arm diverged. All six runs must be finished.
+4. **Ties:** only an exact tie is decided by chance, with a random draw whose seed (20261225) is fixed in the plan.
 5. **Divergence:** a run diverges if it hits a non-finite value, or if its score ends at least 10 points below the warm-up checkpoint. That rate is then out for both arms. If no rate is left, the plan stops and the owner decides.
 6. **Edges:** no further rate is added. If 1e-4 wins, the report says that a higher rate might be better. If 1e-5 wins, it says the same for a lower one.
 7. **Report:** the full table for both arms, with greedy scores and the 12 new structures separately.
@@ -108,21 +109,22 @@ If a main run diverges at the frozen rate, the pair stays in the analysis and is
 
 ### Where the shared rate is worse
 
-I simulated this exact procedure next to tuning each arm on its own, with ten pairs. The response curves are invented, because nobody knows the real ones. "Best gap" is GRPO minus `positive` when each arm has its own best rate. "Off by" is the average distance between that and the true gap of the runs we train. "Wrong" is the chance of a better or worse verdict that contradicts the best gap. Middle case:
+I simulated this exact procedure next to tuning each arm on its own, with ten pairs and the same divergence and stop rules. The response curves are invented, because nobody knows the real ones, and the warm-up is assumed to be 5 points below the best score. "Best gap" is GRPO minus `positive` when each arm has its own best rate. "Off by" is the average distance between that and the true gap of the runs we train. "Wrong" is the chance of a better or worse verdict that contradicts the best gap. Middle case:
 
 | True curves | Best gap | Shared: off by | Shared: wrong | Per arm: off by | Per arm: wrong |
 |---|---:|---:|---:|---:|---:|
-| Identical, one clear best rate | 0 | **0.0** | **4%** | 2.2 | 22% |
+| Identical, one clear best rate | 0 | **0.0** | **4%** | 2.0 | 21% |
 | Identical and flat | 0 | 0.0 | 4% | 0.0 | 4% |
-| Crossing, GRPO prefers the low rate | +5 | 4.0 | 2% | **1.8** | **0%** |
-| Crossing, GRPO prefers the high rate | +5 | 4.5 | 13% | **1.7** | **1%** |
-| Equal best scores, at 1e-5 and 1e-4 | 0 | 5.1 | 52% | **1.7** | **13%** |
-| Equal best scores, at 1e-5 and 3e-5 | 0 | 5.0 | 46% | **1.8** | **19%** |
+| Crossing, in either direction | +5 | 3.9 | 6% | **1.5** | **0%** |
+| Equal best scores, at 1e-5 and 1e-4 | 0 | 4.4 | 45% | **1.4** | **12%** |
+| Equal best scores, at 1e-5 and 3e-5 | 0 | 5.0 | 46% | **1.9** | **20%** |
+| Equal best scores, but GRPO diverges at 1e-4 | 0 | 1.7 | **9%** | 1.6 | 14% |
 
-- **The shared rate wins if both arms respond alike.** Per-arm tuning then gives them different rates by chance in 47% of trials, and a real gap in 43%.
-- **Per-arm tuning wins whenever the arms prefer different rates.** With equal best scores, the shared rate gives a wrong answer about the best case about half the time. More seeds would make that worse.
+- **The choice itself is noisy.** One seed finds a shared best rate that leads by 5 points in 84% of trials. With crossing curves it picks 1e-5 and 3e-5 about 44% of the time each, and 1e-4 in the other 12%, or the mirror image of that. Another tuning seed could easily give another rate.
+- **The shared rate wins if both arms respond alike.** Per-arm tuning then gives them different rates by chance in 44% of trials, and a real gap in 40%.
+- **Per-arm tuning is closer to the best case when the arms prefer different rates.** With equal best scores, the shared rate contradicts the best case almost half the time. More seeds would make that worse.
 - **Both are sound for the runs that were trained.** The chance of a better or worse verdict that is wrong about the chosen settings stays below 4% in every simulated case.
-- **The tie rule is not neutral.** It helps the arm that prefers low rates. In the two crossing rows the average trained gap is +7.6 and +2.8 points, although the best gap is +5 in both.
+- **The stop rule works on average, not always.** If every rate costs at least 10 points, the plan stops in 73% of trials.
 
 I still support the shared rate, because it makes the claim simple: same settings, one difference. The price is the narrow claim. If the tuning table suggests that the arms prefer different rates, the report must say so beside the verdict. One seed cannot prove it.
 
@@ -176,7 +178,7 @@ If the monthly credit is $30, December leaves about $3.90 of the $12.49 for Fitc
 
 ### Hard stops
 
-- **Rolling guard.** Before each job, the runner adds everything used so far and the most this job can still cost. Above the hard limit it does not start. In January it also keeps $1.96 free for the final answers.
+- **Rolling guard.** Before each job, the runner adds everything used so far and the most this job can still cost. Above the hard limit it does not start. In January it also keeps $1.96 free for the final answers. **If the next job does not fit, the plan stops.** No later or smaller job runs instead.
 - **One formula for the most a job can cost:** its time cap, plus two attempts with two start-ups of 120 s and 60 s of slack each, at the upper price for CPU and memory. This is the formula of the probe. The runner uses `ceiling` from `e13_stats.py`.
 - **The guard charges used time at the upper price,** 14% above the expected bill, because the real CPU and memory use is not known in advance.
 - **All December jobs at their full caps would come to $16.00.** The limit does not cover that. The guard then pauses the plan instead.
@@ -193,7 +195,7 @@ If the monthly credit is $30, December leaves about $3.90 of the $12.49 for Fitc
 
 - **Both arms of a seed share one job,** so at most one pair is incomplete. The arm that goes first alternates by seed.
 - An incomplete pair is resumed with the same seed, in January if necessary. It is never replaced or scored alone.
-- **If the limit stops a pair,** that pair and all later ones wait for January. Nothing finished is repeated. The January limit has room for one postponed pair. More than one needs a higher limit.
+- **If the limit stops a pair,** that pair and all later ones wait for January. Nothing finished is repeated. The January limit has room for one postponed pair, also if everything is 25% slower. At $10.50 the last pair would have fitted with only $0.04 to spare at 15% slower.
 - If the ten pairs are never completed, the final tasks stay unread, as described above.
 
 ## Threats to validity
@@ -227,7 +229,7 @@ The rate grid and the conflict between extra seeds and a single final scoring ar
 ## Reproduce
 
 ```powershell
-python e13_stats.py --output e13_simulation.json   # About 35 s with two processes
+python e13_stats.py --output e13_simulation.json   # About a minute with two processes, longer on a busy computer
 python -m unittest test_e13_plan
 ```
 
