@@ -11,6 +11,7 @@ import sql_audit
 import sql_score
 import sql_tasks
 from sql_mutations import constant, empty, mutations
+from sql_equivalence import RULES, canonical, proof
 from sql_score import extract_sql, score
 from sql_structures import NOVELTY, NOVELTY_CLASSES, SCHEMA_SPLITS, SCHEMAS, STRUCTURES, skeleton
 from sql_tasks import SETS, connect, make_task, plain, render, run, schemas_for, structure_splits
@@ -269,6 +270,8 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(extract_sql("  SELECT 1 "), "SELECT 1")
         two = "```sql\nSELECT 1\n```\n```sql\nSELECT 2\n```"
         self.assertEqual(extract_sql(two), two)
+        self.assertEqual(extract_sql("````sql\nSELECT 1\n````"), "SELECT 1")
+        self.assertEqual(extract_sql("````python\nSELECT 1\n````"), "````python\nSELECT 1\n````")
         for mixed in ("```python\nx = 1\n```sql\nSELECT 1\n```", "```python\nx = 1\n```\n```sql\nSELECT 1\n```", "```python\nSELECT 1\n```"):
             self.assertEqual(extract_sql(mixed), mixed)
         task = sample()[0]
@@ -360,10 +363,88 @@ class MutationTests(unittest.TestCase):
         self.assertEqual(run(connection, empty(2)), [])
         connection.close()
 
+    def test_agreement_on_samples_is_not_equivalence(self):
+        """A query that the first audit wrongly called equivalent. It agrees on the visible and on 200 random databases."""
+        task = make_task("group_top", "hotels", "train:0:0")
+        wrong = task["sql"].replace("COUNT(*)", "COUNT(DISTINCT chain_id)")
+        self.assertEqual(task["id"][:10], "b8731c5886")
+        self.assertEqual(judge([task], [wrong])[0]["score"], 1)
+        self.assertIsNone(proof(task["sql"], wrong, SCHEMAS["hotels"]))
+
+        def database(number):
+            return connect(task["schema"], sql_tasks.database("hotels", {}, random.Random(f"sql:extra:hotels:{number}")))
+
+        sampled, witness = [database(i) for i in range(sql_audit.EXTRA)], database(201)
+        self.assertEqual(sql_audit.classify(task, wrong, [1], sampled), ("unresolved", None))
+        self.assertEqual(sql_audit.classify(task, wrong, [1], sampled + [witness]), ("missed", None))
+        self.assertIn(201, sql_audit.KNOWN["hotels"])
+        self.assertEqual(sql_audit.classify(task, wrong, [1, 0], sampled), ("missed", None))     # Hidden databases count too.
+        proven = task["sql"].replace("COUNT(*)", "COUNT(DISTINCT hotel_id)")
+        self.assertEqual(sql_audit.classify(task, proven, [1], sampled), ("equivalent", [4]))
+        for connection in sampled + [witness]:
+            connection.close()
+
+    def test_a_refuted_proof_stops_the_audit(self):
+        task = sample()[0]
+        with self.assertRaisesRegex(RuntimeError, "proof"):
+            sql_audit.classify(task, task["sql"], [0], [])
+
+    def test_unresolved_queries_widen_the_range(self):
+        found = sql_audit.share([sql_audit.Counter(caught=90, missed=5, unresolved=5, equivalent=7)])
+        self.assertEqual((found["at_least"], found["at_most"]), (0.9, round(90 / 95, 4)))
+
+    def test_proofs(self):
+        schema = SCHEMAS["hotels"]
+        join = "SELECT hotels.name FROM hotels {}JOIN bookings ON bookings.hotel_id = hotels.hotel_id {}"
+        up = "SELECT {} FROM bookings {}JOIN hotels ON bookings.hotel_id = hotels.hotel_id"
+        group = "GROUP BY hotels.hotel_id HAVING "
+        for rules, a, b in (
+                ([1], "SELECT name FROM hotels WHERE rooms > 3", "SELECT name FROM hotels WHERE rooms >= 4"),
+                (None, "SELECT name FROM hotels WHERE rooms > 3", "SELECT name FROM hotels WHERE rooms >= 3"),
+                ([5], "SELECT name FROM hotels", "SELECT DISTINCT name FROM hotels"),
+                (None, "SELECT city FROM hotels", "SELECT DISTINCT city FROM hotels"),
+                (None, join.format("", ""), join.format("", "").replace("SELECT", "SELECT DISTINCT")),
+                (None, join.format("", ""), join.format("LEFT ", "")),
+                ([2], join.format("", "WHERE bookings.year = 2020"), join.format("LEFT ", "WHERE bookings.year = 2020")),
+                (None, join.format("", "WHERE bookings.year = 2020 OR hotels.rooms = 1"), join.format("LEFT ", "WHERE bookings.year = 2020 OR hotels.rooms = 1")),
+                ([2], join.format("", group + "COUNT(*) >= 2"), join.format("LEFT ", group + "COUNT(*) >= 2")),
+                (None, join.format("", group + "COUNT(*) >= 1"), join.format("LEFT ", group + "COUNT(*) >= 1")),
+                (None, join.format("", group + "COUNT(*) <= 2"), join.format("LEFT ", group + "COUNT(*) <= 2")),
+                ([2], up.format("bookings.nights", ""), up.format("bookings.nights", "LEFT ")),
+                (None, up.format("bookings.nights", ""), up.format("bookings.nights", "LEFT ") + " AND hotels.rooms = 1"),
+                ([4], up.format("COUNT(*)", ""), up.format("COUNT(DISTINCT bookings.booking_id)", "")),
+                (None, up.format("COUNT(*)", ""), up.format("COUNT(DISTINCT hotels.hotel_id)", "")),
+                (None, "SELECT COUNT(*) FROM hotels", "SELECT COUNT(DISTINCT chain_id) FROM hotels"),
+                (None, "SELECT COUNT(*) FROM hotels", "SELECT COUNT(renovated_in) FROM hotels"),
+                ([3], "SELECT COUNT(*) FROM hotels", "SELECT COUNT(rooms) FROM hotels"),
+                ([6], "SELECT COUNT(*) FROM hotels", "SELECT COUNT(*) FROM hotels LIMIT 1"),
+                (None, "SELECT city, COUNT(*) FROM hotels GROUP BY city", "SELECT city, COUNT(*) FROM hotels GROUP BY city LIMIT 1"),
+                ([7], "SELECT COUNT(*) FROM (SELECT city FROM hotels GROUP BY city)", "SELECT COUNT(*) FROM (SELECT name FROM hotels GROUP BY city)"),
+                ([0], "SELECT COUNT(*) FROM hotels", "SELECT COUNT ( * ) FROM hotels")):
+            self.assertEqual(proof(a, b, schema), rules, b)
+
+    def test_rewriting_keeps_every_result(self):
+        """The rewritten form of each correct query and of its proven variants, on databases down to a few rows."""
+        for task in sample():
+            name, sql = task["schema_name"], task["sql"]
+            forms = {canonical(sql, SCHEMAS[name])} | {w[2] for w in sql_tasks.wrong_queries(sql, name) if proof(sql, w[2], SCHEMAS[name]) is not None}
+            for seed in range(6):
+                connection = connect(task["schema"], sql_tasks.database(name, {}, random.Random(seed)))
+                if seed > 2:                       # The last table has no table that points to it.
+                    connection.execute(f"DELETE FROM {re.findall(r'CREATE TABLE (.*?) ', task['schema'])[-1]} WHERE rowid % {seed} > 0")
+                correct = run(connection, sql)
+                for form in forms:
+                    self.assertTrue(sql_tasks.same(correct, run(connection, form), task["ordered"]), f"{sql} | {form}")
+                connection.close()
+
     def test_saved_audit(self):
         report = json.loads(sql_audit.REPORT.read_text(encoding="utf-8"))
         self.assertEqual(set(report["structures"]), set(STRUCTURES))
-        self.assertTrue(all(s["used_by_generator"]["share"] == 1 for s in report["structures"].values()))
+        self.assertTrue(all(s["used_by_generator"]["at_least"] == 1 for s in report["structures"].values()))
+        self.assertEqual(report["rules"], {str(k): v for k, v in RULES.items()})
+        self.assertTrue(all(row["rules"] for row in report["equivalent"]))
+        unit = report["held_out"]["wrong unit"]
+        self.assertEqual((unit["caught"], unit["wrong"], unit["missed"], unit["missed_with_hidden"]), (942, 986, 44, 9))
         text = json.dumps(dict(report, missed_practice=[]))
         self.assertNotIn("SELECT", text)
         self.assertFalse([r for r in report["missed_practice"] if r["set"] in sql_tasks.FINAL])
