@@ -145,12 +145,53 @@ def available(previous, reading):
     return min(left, previous["available"])
 
 
+def account(record, reading, hours=0.):
+    """Replay a balance change and any work since the previous observation exactly once."""
+    previous = record["quota"]
+    left = reading["left"]
+    room = available(previous, reading)
+    # Keep confirmed consumption across periods. A reset restores weekly room only.
+    if previous is None or "confirmed" not in previous:
+        # An opening balance can include unposted rehearsal hours. They reduce weekly
+        # room but their eventual debit must not count against the training limit.
+        confirmed = room - left
+    else:
+        same = previous["refresh"] == reading["refresh"]
+        opening = previous["left"] if same else TIME["week_quota_hours"]
+        confirmed = previous["confirmed"] + opening - left
+        room = min(room, (previous["available"] if same else opening) - hours)
+    # Round only floating-point noise from differences of hour balances.
+    used = round(max(record["used"] + hours, confirmed), 12)
+    balance = dict(reading, confirmed=round(confirmed, 12), available=round(max(0, room), 12))
+    return dict(record, used=used, quota=balance)
+
+
+def late_reading(home, record, reading, *, replay=False):
+    """Keep a late debit even when it blocks the next claim or the week ends."""
+    previous = record["quota"]
+    available(previous, reading)
+    if not record["number"] or not previous or record["status"] == "complete":
+        return record
+    if (previous["refresh"], previous["left"]) == (reading["refresh"], reading["left"]):
+        return record
+    folder = home/f"session-{record['number']:04}"
+    claim = read(folder/"claim.json")
+    if not replay:
+        index = len(list(folder.glob("quota-*.json")))
+        freeze(folder/f"quota-{index:04}.json", reading)
+    updated = account(record, reading)
+    if (not claim["rehearsal"] and not claim["roster"] and record["status"] != "no_rate"
+            and slow(claim["method"], updated["used"], record["finished"])):
+        updated["status"] = "slow"
+    return updated
+
+
 def history(home, *, pending=False):
     carry = None
     if home.name == "run":
         rehearsal = history(home.parent/"restart")
         check(rehearsal["status"] == "complete", "Pass the restart rehearsal first")
-        carry = rehearsal["quota"]
+        carry = {k: v for k, v in rehearsal["quota"].items() if k != "confirmed"}
     record = dict(number=0, used=0., parent=None, done={}, failures={}, status="new", finished=0., quota=carry)
     folders = sorted(home.glob("session-*"))
     for i, folder in enumerate(folders, 1):
@@ -181,6 +222,9 @@ def history(home, *, pending=False):
         check((folder/"receipt.json").exists(), "Unsettled session. Download and verify before continuing")
         record = receipt(folder, claim, record, read(folder/"observation.json"), folder/"output")
         check(record == read(folder/"receipt.json"), "Receipt differs from verified evidence")
+        for n, path in enumerate(sorted(folder.glob("quota-*.json"))):
+            check(path.name == f"quota-{n:04}.json", "Missing quota observation")
+            record = late_reading(home, record, read(path), replay=True)
     return record
 
 
@@ -231,7 +275,9 @@ def launch(api, home, owner, update, *, rehearsal=False, final=False, reduced=Fa
         raise ValueError("Session already exists. Restore local history")
     method = update["method"]
 
-    reserve(record, method, available(record["quota"], quota(api)), final, rehearsal)
+    reading = quota(api)
+    record = late_reading(home, record, reading)
+    reserve(record, method, available(record["quota"], reading), final, rehearsal)
     check(final or not (home/"roster.json").exists(), "Final roster already frozen")
     check(final or record["status"] != "ready", "Training complete. Request final answers separately")
     roster = freeze_roster(home, record, reduced) if final else []
@@ -269,6 +315,9 @@ def launch(api, home, owner, update, *, rehearsal=False, final=False, reduced=Fa
     hashes = {k: checksum(v) for k, v in payloads.items()} if payloads else read(home/"prompts.json")
     freeze(home/("prompts.json" if final else "tasks.json"), hashes)
     reading = quota(api)
+    record = late_reading(home, record, reading)
+    check(record["status"] != "slow" or (final and reduced and roster != PLAN["seeds"]["main"]),
+          "Speed limit reached. Stop for review")
     remaining = available(record["quota"], reading)
     stop, hard = reserve(record, method, remaining, final, rehearsal)
     claim = dict(id=kernel, number=number, prior=task_hash(record), parent=record["parent"], done=record["done"],
@@ -279,6 +328,7 @@ def launch(api, home, owner, update, *, rehearsal=False, final=False, reduced=Fa
         bundle = Path(temp)/"kernel"
         build(bundle, claim, payloads)
         fresh = quota(api)
+        late_reading(home, record, fresh)
         check(fresh["refresh"] == reading["refresh"] and fresh["left"] == reading["left"],
               "Quota changed during packing")
         check(e13.manifest() == sources, "Code changed during packing")
@@ -385,10 +435,8 @@ def receipt(folder, claim, previous, observed, output):
     parent, done, finished = claim["parent"], claim["done"], previous["finished"]
     cap = claim["hard"]/3600
     start, end = claim["quota"], observed["quota"]
-    room = available(previous["quota"], start)
-    available(dict(start, available=room), end)
-    if start["refresh"] != end["refresh"]:
-        room = TIME["week_quota_hours"]
+    opening = account(previous, start)
+    check(opening["used"] == claim["used"], "Unreconciled quota at submission")
     if observed["lost"]:
         check(observed["terminal"] != "COMPLETE" and not output.exists(), "Recover the completed output")
         hours, outcome = cap, "lost"
@@ -408,13 +456,13 @@ def receipt(folder, claim, previous, observed, output):
     failures = previous["failures"].copy()
     for j in failed:
         failures[j] = failures.get(j, 0)+1
-    hours = max(hours, room-end["left"])
-    used = claim["used"] + hours
+    charged = account(opening, end, hours)
+    used = charged["used"]
     if outcome != "no_rate" and not claim["roster"] and not claim["rehearsal"]:
-        if slow(claim["method"], used, finished) or (not finished and outcome == "paused"):
+        if slow(claim["method"], used, finished) or (outcome == "paused" and finished <= previous["finished"]):
             outcome = "slow"
     return dict(number=i, id=claim["id"], claim=task_hash(claim), used=used, finished=finished,
-                quota=dict(end, available=max(0, min(end["left"], room-hours))), observation=task_hash(observed),
+                quota=charged["quota"], observation=task_hash(observed),
                 parent=parent, failures=failures, status=outcome, done=done)
 
 

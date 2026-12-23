@@ -4,6 +4,7 @@ import base64
 from datetime import timedelta, datetime, timezone
 import hashlib
 import io
+from itertools import product
 import json
 import os
 import random
@@ -145,6 +146,87 @@ class Runner(unittest.TestCase):
         self.assertEqual(owner.available(previous, dict(refresh=10, seen=5, left=11)), 9)
         self.assertEqual(owner.available(previous, dict(refresh=10, seen=6, left=8)), 8)
         self.assertEqual(owner.available(previous, dict(refresh=20, seen=12, left=30)), 30)
+
+    def checkpoint(self, start, end, steps, hours=.02):
+        quota = self.api.quota_view.return_value.gpu_quota
+        quota.time_used = timedelta(hours=30-start)
+        claim = self.launch()
+        self.statuses[claim["id"]] = "COMPLETE"
+        quota.time_used = timedelta(hours=30-end)
+
+        def download(name, dest, **options):
+            path = Path(dest)
+            root = path/"runs"
+            root.mkdir(parents=True)
+            freeze(root/"fingerprint.json", dict(sources=claim["sources"], update=claim["update"], runtime=self.runtime))
+            freeze(root/"inputs.json", claim["payloads"])
+            freeze(root/"e13_update.json", claim["update"])
+            if steps:
+                warm = root/"start/warmup"
+                warm.mkdir(parents=True)
+                (warm/f"state-{steps:03}.pt").write_bytes(b"checkpoint")
+            freeze(path/"session.json", dict(number=claim["number"], claim=e13.task_hash(claim), done={}, hours=hours,
+                                          files=worker.files(root), status="paused" if steps else "failed",
+                                          failed=[] if steps else ["start"]))
+        self.api.kernels_output.side_effect = download
+        owner.settle(self.api, self.home)
+        return owner.history(self.home)
+
+    def test_late_debit_replay(self):
+        with patch.object(owner, "build"):
+            for i, (reported, posted, expected, status) in enumerate((
+                (29.90, 29.90, .12, "slow"), (30, 29.90, .12, "slow"), (29.99, 29.90, .12, "slow"),
+                (30, 29.98, .04, "paused")
+            )):
+                self.home = self.tmp/f"case-{i}"
+                self.home.mkdir()
+                self.statuses.clear()
+                self.checkpoint(30, reported, 0)
+                record = self.checkpoint(posted, posted-.02, 16)
+                self.assertEqual((record["used"], record["status"]), (expected, status))
+                self.assertEqual(read(self.home/"session-0002/claim.json")["used"], round(expected-.02, 2))
+
+    def test_gate_before_submission_and_no_progress(self):
+        with patch.object(owner, "build"):
+            self.checkpoint(30, 30, 10, .01)
+            self.api.quota_view.return_value.gpu_quota.time_used = timedelta(hours=.1)
+            self.assertRaisesRegex(ValueError, "review", self.launch)
+            record = owner.history(self.home)
+            self.assertEqual((record["used"], record["status"]), (.1, "slow"))
+            self.api.kernels_push.assert_called_once()
+            self.home = self.tmp/"same"
+            self.home.mkdir()
+            self.statuses.clear()
+            self.assertEqual(self.checkpoint(30, 30, 10, .01)["status"], "paused")
+            second = self.checkpoint(30, 30, 10, .01)
+            self.assertFalse(worker.slow("old", second["used"], second["finished"]))
+            self.assertEqual(second["status"], "slow")
+            self.assertRaisesRegex(ValueError, "review", self.launch)
+            self.assertEqual(self.api.kernels_push.call_count, 3)
+
+    def test_debit_order_and_delay(self):
+        # Three sessions. Each debit may become visible at any later reading, including
+        # after another debit, the end of the last session, or the weekly refresh.
+        for reset in (3, 4, 7, 99):
+            for posts in product(range(1, 8), range(3, 8), range(5, 8)):
+                record = dict(quota=None, used=0.)
+                for at in range(8):
+                    week = at >= reset
+                    billed = sum(x for x, when in zip((.06, .03, .02), posts)
+                                 if when <= at and (when >= reset) == week)
+                    reading = dict(refresh=100 if week else reset, seen=at, left=30-billed)
+                    record = owner.account(record, reading, .02 if at in (1, 3, 5) else 0.)
+                self.assertEqual(record["used"], .11, (reset, posts))
+                self.assertTrue(worker.slow("old", record["used"], .07))
+                self.assertFalse(worker.slow("old", record["used"], .1))
+                room = record["quota"]["available"]
+                self.assertEqual(owner.stats.planned_stop("old", record["used"], room), 11)
+                self.assertEqual(owner.stats.planned_stop("old", 40.4+record["used"], room), 0)
+        # The first main reading inherits a rehearsal hold, never its plan charge.
+        record = dict(quota=dict(refresh=10, seen=0, left=30, available=29.9), used=0.)
+        record = owner.account(record, dict(refresh=10, seen=1, left=30))
+        record = owner.account(record, dict(refresh=10, seen=2, left=29.88), .02)
+        self.assertEqual(record["used"], .02)
 
     def test_missing_restart_and_edited_receipt(self):
         with patch.object(owner, "build"):
