@@ -130,26 +130,24 @@
   {"curve": "every rate does harm", "method": "shared", "spread": "wide", "seeds": 10, "trials": 20000, "best_gap": 0.0, "stopped": 0.7068, "rate_shares": [0.8553888130968622, 0.1446111869031378, 0.0], "both_best": 0.8553888130968622, "rates_differ": 0.0, "mean_gap": 0.0, "gap_nonzero": 0.0, "distance": 0.0, "mean_loss": 0.007230559345156892, "better": 0.005644100000000001, "worse": 0.00575405, "equal": 0.0064504, "inconclusive": 0.27535145, "false_for_chosen": 0.011398150000000001, "against_best": 0.011398150000000001},
   {"curve": "every rate does harm", "method": "per arm", "spread": "wide", "seeds": 10, "trials": 20000, "best_gap": 0.0, "stopped": 0.6163000000000001, "rate_shares": [0.7434193380244983, 0.24680740161584572, 0.009773260359655981], "both_best": 0.5465207193119624, "rates_differ": 0.391060724524368, "mean_gap": 0.00024107375553818083, "gap_nonzero": 0.391060724524368, "distance": 0.0212470680218921, "mean_loss": 0.013926896012509776, "better": 0.0289583875, "worse": 0.028593950000000003, "equal": 0.005854549999999999, "inconclusive": 0.32029311250000003, "false_for_chosen": 0.00911885625, "against_best": 0.0575523375}
  ],
- "cost": [
-  {"name": "tuning", "hours": 3.067, "usd": 3.5217011520000003},
-  {"name": "one pair", "hours": 0.884888888888889, "usd": 1.0160789760000002},
-  {"name": "final, 30 models", "hours": 0.9583333333333334, "usd": 1.1004120000000002},
-  {"name": "final, 15 models", "hours": 0.4875, "usd": 0.5597748},
-  {"name": "december", "hours": 7.491444444444444, "usd": 8.602096032},
-  {"name": "january", "hours": 5.382777777777778, "usd": 6.1808068800000004}
+ "hours": [
+  {"method": "old", "level": "low", "total": 29.508666666666663, "start": 0.26816666666666666, "tuning": 6.7805, "pairs": 20.976666666666667, "final": 1.3333333333333333, "one_pair": 4.195333333333333},
+  {"method": "old", "level": "middle", "total": 33.56950222222222, "start": 0.31508388888888894, "tuning": 7.725251666666666, "pairs": 23.716666666666665, "final": 1.6125, "one_pair": 4.743333333333333},
+  {"method": "old", "level": "high", "total": 39.62213333333334, "start": 0.36236666666666667, "tuning": 9.1231, "pairs": 28.10333333333333, "final": 1.8333333333333333, "one_pair": 5.620666666666667},
+  {"method": "fast", "level": "low", "total": 12.459111111111113, "start": 0.26816666666666666, "tuning": 2.9765000000000006, "pairs": 7.7811111111111115, "final": 1.3333333333333333, "one_pair": 1.5562222222222222},
+  {"method": "fast", "level": "middle", "total": 15.328752222222223, "start": 0.31508388888888894, "tuning": 3.662001666666667, "pairs": 9.639166666666666, "final": 1.6125, "one_pair": 1.9278333333333333},
+  {"method": "fast", "level": "high", "total": 20.6168, "start": 0.36236666666666667, "tuning": 4.951099999999999, "pairs": 13.370000000000003, "final": 1.8333333333333333, "one_pair": 2.6740000000000004}
  ],
  "guard": [
-  {"phase": "december", "slower": 1.0, "postponed": 0, "state": "complete", "pairs": 5, "usd": 8.602096032, "charged_usd": 9.787662064},
-  {"phase": "december", "slower": 1.1, "postponed": 0, "state": "complete", "pairs": 5, "usd": 9.462305635200002, "charged_usd": 10.766428270400002},
-  {"phase": "december", "slower": 1.15, "postponed": 0, "state": "paused by the limit", "pairs": 4, "usd": 8.7239196144, "charged_usd": 9.926275728799999},
-  {"phase": "december", "slower": 1.3, "postponed": 0, "state": "stopped, too slow", "pairs": 0, "usd": 1.6219371168000003, "charged_usd": 1.8454772336000005},
-  {"phase": "january", "slower": 1.0, "postponed": 0, "state": "complete", "pairs": 5, "usd": 6.1808068800000004, "charged_usd": 7.03266376},
-  {"phase": "january", "slower": 1.1, "postponed": 0, "state": "complete", "pairs": 5, "usd": 6.798887568000001, "charged_usd": 7.735930136000001},
-  {"phase": "january", "slower": 1.15, "postponed": 0, "state": "complete", "pairs": 5, "usd": 7.107927912000001, "charged_usd": 8.087563324000001},
-  {"phase": "january", "slower": 1.3, "postponed": 0, "state": "stopped, too slow", "pairs": 1, "usd": 1.3209026688000003, "charged_usd": 1.5029533376000004},
-  {"phase": "january", "slower": 1.0, "postponed": 1, "state": "complete", "pairs": 6, "usd": 7.1968858560000015, "charged_usd": 8.188781712},
-  {"phase": "january", "slower": 1.15, "postponed": 1, "state": "complete", "pairs": 6, "usd": 8.2764187344, "charged_usd": 9.417098968800001},
-  {"phase": "january", "slower": 1.25, "postponed": 1, "state": "complete", "pairs": 6, "usd": 8.996107320000002, "charged_usd": 10.235977140000003}
- ],
- "ceilings": {"start": 0.5443800000000001, "tune": 2.0686440000000004, "pair": 1.8508920000000002, "final": 1.9597680000000002}
+  {"method": "old", "slower": 1.0, "state": "complete", "sessions": 5, "hours": 33.619502222222216, "weeks": 2},
+  {"method": "old", "slower": 1.15, "state": "complete", "sessions": 5, "hours": 38.62492755555554, "weeks": 2},
+  {"method": "old", "slower": 1.25, "state": "complete", "sessions": 6, "hours": 42.01187777777776, "weeks": 2},
+  {"method": "old", "slower": 1.4, "state": "stopped, too slow", "sessions": 1, "hours": 4.096234888888888, "weeks": 1},
+  {"method": "old", "slower": 1.7, "state": "stopped, too slow", "sessions": 1, "hours": 4.963285222222221, "weeks": 1},
+  {"method": "fast", "slower": 1.0, "state": "complete", "sessions": 3, "hours": 15.378752222222225, "weeks": 1},
+  {"method": "fast", "slower": 1.15, "state": "complete", "sessions": 3, "hours": 17.663065055555556, "weeks": 1},
+  {"method": "fast", "slower": 1.25, "state": "complete", "sessions": 3, "hours": 19.185940277777778, "weeks": 1},
+  {"method": "fast", "slower": 1.4, "state": "complete", "sessions": 3, "hours": 21.470253111111113, "weeks": 1},
+  {"method": "fast", "slower": 1.7, "state": "stopped, too slow", "sessions": 1, "hours": 2.660776888888889, "weeks": 1}
+ ]
 }

@@ -1,4 +1,4 @@
-"""E13 decision rule, its CPU simulation and the cost of each design. See E13_PLAN.md.
+"""E13 decision rule, its CPU simulation and the session hours on Kaggle. See E13_PLAN.md.
 
 `python e13_stats.py --output e13_simulation.json` repeats every number in the plan. Nothing here runs a model.
 The change is GRPO minus positive. Structures and training seeds are the two samples, as in E12.
@@ -15,7 +15,7 @@ import numpy as np
 from e10_stats import t_quantile
 
 PLAN = json.loads((Path(__file__).resolve().parent / "e13_plan.json").read_text(encoding="utf-8"))
-RULE, COST = PLAN["decision"], PLAN["cost"]
+RULE, TIME = PLAN["decision"], PLAN["time"]
 USEFUL = RULE["smallest_useful"]
 STRUCTURES, TASKS = PLAN["final"]["structures"], PLAN["final"]["tasks_per_structure"]
 EFFECTS = (0.0, 0.03, 0.05, 0.08, 0.12)
@@ -267,65 +267,86 @@ def simulate_choice(*, curve, method, spread="middle", seeds=10, trials=20000):
                 **{k: float(v.mean()) if len(go) else None for k, v in means.items()}, mean_loss=loss if len(go) else None, **result)
 
 
-# ---- Cost ----
+# ---- Session hours on two T4s ----
+# A session hour uses both T4s and counts once against the quota. `method` is "old" or "fast", see update_choice in the plan.
 
-def price(upper=False):
-    cpu, memory = (COST["cpu"][upper], COST["memory_gib"][upper])
-    p = COST["usd_per_second"]
-    return p["a10"] + cpu * p["cpu_core"] + memory * p["memory_gib"]
+LEVELS = ("low", "middle", "high")
 
 
-def seconds(job, *, models=30):
-    """Expected seconds of one job, from the probe. start: warm-up of the tuning seed and its development score.
-    tune: both arms at one rate. pair: warm-up and both arms of one main seed. final: answers of all models."""
-    m = {**COST["measured_seconds"], **COST["assumed_seconds"]}
-    warm = PLAN["warmup"]["updates"] * m["warmup_update"] + m["process"]
-    arm = PLAN["online"]["updates"] * (m["online_update"] + m["save_state"]) + m["process"]
-    score = m["dev_sampled"] + m["dev_greedy"] + m["process"]
-    return {"start": m["container"] + warm + score, "tune": m["container"] + 2 * (arm + score), "pair": m["container"] + warm + 2 * arm,
-            "final": m["container"] + models * (COST["final_batches"] * m["batch"] + m["process"])}[job]
+def parts(method, level="middle"):
+    """Session hours of each part, calculated from the times of the speed test. A level uses one speed for every update.
+
+    start: warm-up of seed 60 and its development score. tuning: three rates, one arm per T4. pairs: ten pairs, two at a
+    time. final: answers of 30 models, 15 per T4. one_pair: hours of one pair, for information.
+    """
+    t = {k: v[LEVELS.index(level)] for k, v in TIME["seconds"].items()}
+    fixed, online = TIME["assumed_seconds"], PLAN["online"]
+    train = [t["train_old"]] * 2 if method == "old" else [t["train_fast_grpo"], t["train_fast_positive"]]
+    extra = len(PLAN["update_choice"]["fast"]["diagnosed"]) * t["diagnosed_extra"] if method == "fast" else 0
+    arms = [online["updates"] * (t["sample_and_score"] + x + fixed["save_state"]) + extra + fixed["process"] for x in train]
+    warm = PLAN["warmup"]["updates"] * (t["warmup_update"] + fixed["save_state"]) + fixed["process"]
+    score = TIME["dev_batches"] * t["answer_batch"] + fixed["process"]
+    pair, pairs = warm + sum(arms), len(PLAN["seeds"]["main"])
+    hours = dict(start=warm + score, tuning=len(PLAN["tuning"]["rates"]) * (max(arms) + score), pairs=math.ceil(pairs / 2) * pair,
+                 final=math.ceil(3 * pairs / 2) * (TIME["final_batches"] * t["answer_batch"] + fixed["process"]), one_pair=pair)
+    return {k: v / 3600 for k, v in hours.items()}
 
 
-def jobs(phase):
-    pairs = ["pair"] * len(PLAN["seeds"][phase])
-    return ["start"] + ["tune"] * len(PLAN["tuning"]["rates"]) + pairs if phase == "december" else pairs + ["final"]
+def total(method, level="middle"):
+    """All of E13, with the setup of each session."""
+    p = parts(method, level)
+    work = p["start"] + p["tuning"] + p["pairs"] + p["final"]
+    return work + math.ceil(work / TIME["planned_stop_hours"]) * TIME["assumed_hours"]["session_setup"]
 
 
-def expected(phase, slower=1.0):
-    return sum(map(seconds, jobs(phase))) * slower * price()
+def planned_stop(method, used, week_left, *, final=False):
+    """Hours after which the next session must stop by itself, or 0 if it may not start.
+
+    used: session hours of E13 so far. week_left: quota left this week. The hard limit of a session is wind_down later, so
+    that much is always kept free. Training sessions also keep the reserve of the final answers.
+    """
+    if not all(math.isfinite(x) and x >= 0 for x in (used, week_left)):
+        raise ValueError("Hours must be known, finite and not negative")
+    room = min(TIME["limit_hours"][method] - used - (0 if final else TIME["final_reserve_hours"]), week_left) - TIME["wind_down_hours"]
+    least = TIME["final_reserve_hours"] - TIME["wind_down_hours"] if final else TIME["shortest_session_hours"]
+    stop = min(TIME["planned_stop_hours"], room)
+    return round(stop, 6) if stop >= least - 1e-9 else 0.0
 
 
-def ceiling(job, used=0, attempts=None):
-    """The most that a job can still cost in USD: the rest of its time cap, and the start-ups and slack of its remaining
-    attempts, at the upper price. The same formula as in sql_probe.py. The runner must import this one."""
-    limit = COST["limits"]
-    attempts = limit["attempts"] if attempts is None else attempts
-    overhead = attempts * (limit["startups_per_attempt"] * limit["startup_seconds"] + limit["slack_seconds"])
-    return (limit["seconds"][job] - used + overhead) * price(True)
+def projected(method, used, finished):
+    """Speed gate: session hours of E13 if all training runs as fast as the finished part, with the reserve of the final
+    answers and one wind-down. finished: the middle estimate in hours for the work that is done. Above the limit, the plan
+    stops for a decision."""
+    if not (finished > 0 and math.isfinite(used) and used > 0):
+        raise ValueError("Needs finished work")
+    training = total(method) - parts(method)["final"]
+    return used / finished * training + TIME["final_reserve_hours"] + TIME["wind_down_hours"]
 
 
-def may_start(phase, job, charged, **left):
-    """The rolling guard. charged: everything used in this phase so far, at the upper price. A job starts only if that and
-    the most it can still cost fit the hard limit. In January the ceiling of the final scoring is kept free as well."""
-    reserve = ceiling("final") if phase == "january" and job != "final" else 0
-    return charged + ceiling(job, **left) + reserve <= COST["hard_limit_usd"][phase]
-
-
-def spending(phase, slower=1.0, postponed=0):
-    """Follow the guard through one phase. `slower` multiplies every expected time. postponed: pairs that December left for
-    January. A stop pauses the plan. Nothing after it runs."""
-    todo, done, time = ["pair"] * postponed + jobs(phase), [], 0.0
-    state = "complete"
-    for job in todo:
-        if not may_start(phase, job, time * price(True)):
-            state = "paused by the limit"
-            break
-        time, done = time + slower * seconds(job), done + [job]
-        if job in ("tune", "pair") and not {"tune", "pair"} & set(done[:-1]) and slower > COST["stop_if_slower_than"]:
-            state = "stopped, too slow"
-            break
-    return dict(phase=phase, slower=slower, postponed=postponed, state=state, pairs=done.count("pair"), usd=time * price(),
-                charged_usd=time * price(True))
+def sessions(method, slower=1.0, weeks=(28.7, 30.0, 30.0)):
+    """Follow the guard and the speed gate. `slower` multiplies the middle estimate. weeks: quota of each week in turn."""
+    p, setup = parts(method), TIME["assumed_hours"]["session_setup"]
+    train, final, first = (slower * x for x in (p["start"] + p["tuning"] + p["pairs"], p["final"], p["start"] + p["tuning"] / 3))
+    used, count, week, left = 0.0, 0, 0, list(weeks)
+    result = lambda state: dict(method=method, slower=slower, state=state, sessions=count, hours=used, weeks=week + 1)
+    if projected(method, first, first / slower) > TIME["limit_hours"][method]:
+        used, count = first + setup, 1
+        return result("stopped, too slow")
+    while train + final > 1e-9:
+        last = train <= 1e-9
+        stop = planned_stop(method, used, left[week], final=last)
+        if not stop:
+            if not planned_stop(method, used, 30.0, final=last):
+                return result("stopped by the limit")
+            if week + 1 == len(left):
+                return result("waiting for quota")
+            week += 1
+            continue
+        work = min(stop - setup, final if last else train)
+        train, final = (train, final - work) if last else (train - work, final)
+        used, count = used + work + setup, count + 1
+        left[week] -= work + setup
+    return result("complete")
 
 
 # ---- Everything in the plan ----
@@ -343,15 +364,10 @@ def everything(workers=2):
     with ProcessPoolExecutor(workers) as pool:  # One spread of `choice` per chunk, so that outcomes() is not repeated.
         main, more, choice = (list(pool.map(_run, cases, chunksize=n))
                               for cases, n in ((main, 4), (more, 4), (choice, 2 * len(CURVES))))
-    cost = [dict(name=n, hours=sum(t) / 3600, usd=sum(t) * price()) for n, t in (
-        ("tuning", [seconds(j) for j in jobs("december") if j != "pair"]), ("one pair", [seconds("pair")]),
-        ("final, 30 models", [seconds("final")]), ("final, 15 models", [seconds("final", models=15)]),
-        ("december", map(seconds, jobs("december"))), ("january", map(seconds, jobs("january"))))
-        for t in [list(t)]]
-    guard = [spending(p, s) for p in ("december", "january") for s in (1.0, 1.1, 1.15, 1.3)] + [
-        spending("january", s, postponed=1) for s in (1.0, 1.15, 1.25)]
-    return dict(spread={k: list(v) for k, v in SPREAD.items()}, curves=CURVES, main=main, more_seeds=more, choice=choice, cost=cost,
-                guard=guard, ceilings={j: ceiling(j) for j in COST["limits"]["seconds"]})
+    hours = [dict(method=m, level=v, total=total(m, v), **parts(m, v)) for m in ("old", "fast") for v in LEVELS]
+    guard = [sessions(m, s) for m in ("old", "fast") for s in (1.0, 1.15, 1.25, 1.4, 1.7)]
+    return dict(spread={k: list(v) for k, v in SPREAD.items()}, curves=CURVES, main=main, more_seeds=more, choice=choice, hours=hours,
+                guard=guard)
 
 
 if __name__ == "__main__":

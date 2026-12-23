@@ -1,4 +1,4 @@
-"""CPU tests for the E13 plan: decision rule, simulation, tuning choice and cost. They run no model and read no final task."""
+"""CPU tests for the E13 plan: decision rule, simulation, tuning choice, platform and session hours. They run no model and read no final task."""
 import json
 import unittest
 
@@ -7,7 +7,6 @@ import numpy as np
 import e13_stats as e
 from e10_data import HERE, read
 from e10_stats import interval
-import sql_probe
 
 SAVED = read(HERE / "e13_simulation.json")
 
@@ -202,7 +201,6 @@ class PlanTests(unittest.TestCase):
         for key in ("batch", "group", "micro", "cap", "temperature"):
             self.assertEqual(e.PLAN["online"][key], probe["online"][key])
         self.assertEqual(e.PLAN["model"]["revision"], probe["models"]["2b"]["revision"])
-        self.assertEqual(e.COST["usd_per_second"]["a10"], probe["prices_usd_per_second"]["gpu"]["A10"])
 
     def test_final_set_counts(self):
         sets = json.loads((HERE / "sql_tasks.json").read_text(encoding="utf-8"))
@@ -213,39 +211,51 @@ class PlanTests(unittest.TestCase):
 
     def test_seeds_are_different(self):
         seeds = e.PLAN["seeds"]
-        every = [seeds["tuning"], *seeds["december"], *seeds["january"], 0, 9001, *range(42, 54)]
+        every = [seeds["tuning"], *seeds["main"], 0, 9001, *range(42, 54)]
         self.assertEqual(len(every), len(set(every)))
+        self.assertEqual(len(seeds["main"]), 10)
 
-    def test_cost(self):
-        for phase in ("december", "january"):
-            self.assertAlmostEqual(next(r for r in SAVED["cost"] if r["name"] == phase)["usd"], e.expected(phase))
-            for slower in (0.8, 1.0, 1.1, 1.15, 1.25, 1.3, 2.0):
-                run = e.spending(phase, slower)
-                self.assertLessEqual(run["charged_usd"], e.COST["hard_limit_usd"][phase])
-                self.assertEqual(run["state"] == "stopped, too slow", slower > 1.25)
-        self.assertEqual([e.spending("december", s)["pairs"] for s in (1.0, 1.1, 1.15, 1.25)], [5, 5, 4, 4])
-        self.assertEqual([e.spending("january", s, postponed=1)["state"] for s in (1.0, 1.15, 1.25)], ["complete"] * 3)
-        self.assertEqual(SAVED["guard"][0], e.spending("december"))
-        self.assertEqual(SAVED["ceilings"], {j: e.ceiling(j) for j in e.COST["limits"]["seconds"]})
+    def test_one_platform_and_format(self):
+        own, choice = e.PLAN["platform"], e.PLAN["update_choice"]
+        self.assertEqual(set(own["dtype"].values()) | {choice["fast"]["dtype"]}, {"float32"})
+        self.assertEqual((own["accelerator"], own["gpus"], own["autocast"], own["grad_scaler"]), ("NvidiaTeslaT4", 2, False, False))
+        sizes, online = own["batch_sizes"], e.PLAN["online"]
+        self.assertEqual(sizes["sampling_sequences"], online["batch"] * online["group"])
+        self.assertEqual((sizes["warmup_micro"], sizes["old_update_micro"]), (e.PLAN["warmup"]["micro"], online["micro"]))
+        self.assertEqual((choice["default"], choice["old"]["micro"]), ("old", online["micro"]))
+        self.assertNotIn("update", online)                                 # The runner reads a missing value as the old update.
+        self.assertNotIn("cost", e.PLAN)
 
-    def test_ceiling_is_the_probe_formula(self):
-        probe = read(HERE / "sql_probe.json")
-        limit, own = probe["limits"], e.COST["limits"]
-        overhead = own["attempts"] * (2 * limit["startup_seconds"] + limit["slack_seconds"])
-        for job, cap in own["seconds"].items():
-            self.assertAlmostEqual(e.ceiling(job), (cap + overhead) * sql_probe.job_rate("fit", upper=True))
-            self.assertGreater(cap, 1.35 * e.seconds(job))
-        self.assertAlmostEqual(e.ceiling("pair", used=1000, attempts=1), (3500 + 300) * e.price(True))
+    def test_session_hours(self):
+        """The totals of the Kaggle report of 23 December."""
+        for method, hours in (("old", (29.5, 33.6, 39.6)), ("fast", (12.5, 15.3, 20.6))):  # Before rounding.
+            self.assertEqual(tuple(round(e.total(method, v), 1) for v in e.LEVELS), hours)
+            for level in e.LEVELS:
+                self.assertAlmostEqual(next(r for r in SAVED["hours"] if (r["method"], r["level"]) == (method, level))["total"], e.total(method, level))
+                self.assertLess(e.total(method, level), e.TIME["limit_hours"][method])
+                self.assertLess(e.parts(method, level)["final"] + 0.5, e.TIME["final_reserve_hours"])
+        self.assertLess(e.TIME["planned_stop_hours"] + e.TIME["wind_down_hours"], e.TIME["session_limit_hours"])
 
-    def test_guard(self):
-        limit = e.COST["hard_limit_usd"]
-        self.assertEqual(limit, dict(december=11.5, january=11.5))
-        edge = limit["december"] - e.ceiling("pair")                       # No room for a final scoring in December.
-        self.assertEqual([e.may_start("december", "pair", edge + d) for d in (-0.01, 0.01)], [True, False])
-        edge = limit["january"] - e.ceiling("pair") - e.ceiling("final")
-        self.assertEqual([e.may_start("january", "pair", edge + d) for d in (-0.01, 0.01)], [True, False])
-        self.assertEqual(e.jobs("december").count("pair") + e.jobs("january").count("pair"), 10)
-        self.assertNotIn("final", e.jobs("december"))
+    def test_planned_stop(self):
+        for used, week, final, hours in ((0, 28.7, False, 11), (20, 8.7, False, 8.2), (20, 1.4, False, 0), (20, 1.5, False, 1), (36, 30, False, 5.5),
+                                         (40.6, 30, False, 0), (42, 30, True, 2.5), (42.1, 30, True, 0), (33, 2.9, True, 0), (33, 30, True, 11)):
+            self.assertAlmostEqual(e.planned_stop("old", used, week, final=final), hours, msg=(used, week, final))
+        for bad in ((float("nan"), 30), (0, float("inf")), (-1, 30)):
+            with self.assertRaises(ValueError):
+                e.planned_stop("old", *bad)
+
+    def test_limits_hold(self):
+        for method, gate in (("old", 1.29), ("fast", 1.49)):
+            for slower in np.arange(0.8, 2.01, 0.05):
+                for weeks in ((28.7, 30, 30), (5, 30, 30), (0, 30, 30)):
+                    run = e.sessions(method, slower, weeks)
+                    self.assertLessEqual(run["hours"], e.TIME["limit_hours"][method] - (0 if run["state"] == "complete" else 3))
+                    self.assertEqual(run["state"], "complete" if slower < gate else "stopped, too slow", (method, slower, weeks))
+        self.assertEqual(e.sessions("old", 1.0, (28.7,))["state"], "waiting for quota")
+        self.assertEqual(SAVED["guard"][0], e.sessions("old"))
+        for bad in ((1, 0), (0, 1), (float("nan"), 1)):
+            with self.assertRaises(ValueError):
+                e.projected("old", *bad)
 
 
 if __name__ == "__main__":
