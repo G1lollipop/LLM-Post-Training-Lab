@@ -3,13 +3,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import time
 
 import modal
 
 import e13
 import e13_stats as stats
-from e10_data import HERE, check, checksum, environment, freeze, read
+from e10_data import HERE, check, environment, freeze, read
 from e10_modal import git_revision, image as base
 from sql_probe import file_hash, verify_model
 from sql_score import task_hash
@@ -33,30 +34,98 @@ def gpu(kind):
                         max_containers=1, volumes={INPUTS: inputs.with_mount_options(read_only=True), ROOT: runs})
 
 
-def reconcile(index, owner):
-    """Record a killed container only after the call has a terminal error. A live or ambiguous call stays locked."""
+def slot(index):
     ticket = queue.get(f"claim-{index}")
-    check(ticket and queue.get(f"started-{index}") == owner and not queue.get(f"result-{index}"),
-          "Not an unsettled started call")
+    check(ticket and ticket["index"] == index, "Unknown slot")
     try:
-        modal.FunctionCall.from_id(owner).get(timeout=0)
-    except (modal.exception.FunctionTimeoutError, modal.exception.FunctionCallError):
+        entries = json.loads(b"".join(runs.read_file(f"{ticket['job']}/ledger.json")))["attempts"]
+    except FileNotFoundError:
+        entries = []
+    return ticket, queue.get(f"started-{index}"), entries
+
+
+def inspect_slot(index=None):
+    if index is None:
+        index = 0
+        while queue.get(f"result-{index}") is not None:
+            index += 1
+        check(queue.get(f"claim-{index}"), "No unsettled slot")
+    ticket, owner, entries = slot(index)
+    print(dict(slot=index, job=ticket["job"], attempt=ticket["attempt"], owner=owner, ledger=entries,
+               settled=queue.get(f"result-{index}") is not None))
+
+
+def settle(ticket, entries, lost=None):
+    last = entries[-1]
+    used = last["beat"] - last["start"]
+    overhead = LIMITS["startups_per_attempt"] * LIMITS["startup_seconds"] + LIMITS["slack_seconds"]
+    elapsed = min(time.time()-ticket["submitted"], used+overhead)
+    result = dict(ticket=task_hash(ticket), done=last["state"] == "done", seconds=used, lost=lost,
+                  elapsed=max(elapsed, used), seal=last.get("seal"),
+                  total=sum(e["beat"]-e["start"] for e in entries))
+    check(queue.put(f"result-{ticket['index']}", result, skip_if_exists=True), "Already settled")
+    return used
+
+
+def reconcile(index, owner):
+    """Fence an unstarted slot, recover a durable result, or charge a confirmed interruption."""
+    ticket, started, entries = slot(index)
+    check(not queue.get(f"result-{index}") and owner == (started or "unstarted"), "Wrong owner or settled slot")
+    if owner == "unstarted":
+        check(len(entries) == ticket["attempt"]-1, "Unexpected ledger for unstarted call")
+        check(started or queue.put(f"started-{index}", owner, skip_if_exists=True), "Call already started")
+    elif len(entries) == ticket["attempt"]:
+        last = entries[-1]
+        check(last["owner"] == owner, "Ledger owner changed")
+        if last["state"] == "done":
+            content = b"".join(runs.read_file(f"{ticket['job']}/seal.json"))
+            check(hashlib.sha256(content).hexdigest() == last["seal"], "Completed seal changed")
+            return settle(ticket, entries)
+        if last["state"] == "failed":
+            return settle(ticket, entries)
+    if owner != "unstarted":
+        require_terminal_error(owner)
+        check(slot(index) == (ticket, started, entries), "Ledger changed during recovery. Inspect again")
+    now = time.time()
+    if len(entries) == ticket["attempt"]-1:
+        start = ticket["submitted"]
+        used = min(ticket["remaining"], max(0, now-start)) if owner != "unstarted" else 0
+        missing = dict(owner=owner, state="lost", start=start, beat=start+used)
+        return settle(ticket, entries+[missing], lost=missing)
+    last = entries[-1]
+    check(len(entries) == ticket["attempt"] and last["state"] == "running" and last["owner"] == owner,
+          "Inconsistent interrupted ledger")
+    last["beat"] = max(last["beat"], min(now, last["start"]+ticket["remaining"]))
+    return settle(ticket, entries, lost=dict(owner=owner, beat=last["beat"]))
+
+
+def require_terminal_error(owner):
+    call = modal.FunctionCall.from_id(owner)
+    try:
+        call.get(timeout=0)
+    except (modal.exception.FunctionTimeoutError, modal.exception.FunctionCallError, FileNotFoundError):
         pass
-    except ValueError as error:
-        check(str(error) == "Automatic retry refused", "Unrecognized failure")
+    except ValueError:
+        pass  # A remote check raised. A live poll raises TimeoutError, which must propagate.
     else:
         raise ValueError("Call succeeded. Reconcile its artifacts instead")
-    ledger = json.loads(b"".join(runs.read_file(f"{ticket['job']}/ledger.json")))
-    last = ledger["attempts"][-1]
-    check(last["owner"] == owner and last["state"] == "running", "No matching interrupted ledger")
-    now = time.time()
-    used = max(last["beat"]-last["start"], min(ticket["remaining"], now-last["start"]))
-    result = dict(ticket=task_hash(ticket), done=False, seconds=used, elapsed=max(used, now-ticket["submitted"]),
-                  lost=dict(owner=owner, beat=last["start"]+used))
-    check(queue.put(f"result-{index}", result, skip_if_exists=True), "Already settled")
 
 
 def execute(ticket, payload, kind):
+    # Modal starts the function timeout after startup. Count startup against the same deadline as well.
+    def expired(*_):
+        raise ValueError("Attempt deadline reached")
+    left = ticket["submitted"] + ticket["remaining"] - time.time()
+    check(left > 0, "Attempt expired before startup")
+    signal.signal(signal.SIGALRM, expired)
+    signal.setitimer(signal.ITIMER_REAL, left)
+    try:
+        return execute_claim(ticket, payload, kind)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+
+
+def execute_claim(ticket, payload, kind):
     os.environ.update(HF_HUB_OFFLINE="1", PYTHONPATH="/root", HF_HUB_DISABLE_PROGRESS_BARS="1")
     index = ticket["index"]
     check(kind == ticket["kind"] and queue.get(f"claim-{index}") == ticket, "Unclaimed job")
@@ -82,13 +151,8 @@ def execute(ticket, payload, kind):
         entries = read(folder / "ledger.json")["attempts"]
         last = entries[-1]
         check(last["owner"] == owner and last["state"] in ("done", "failed"), "Unresolved attempt")
-        done = last["state"] == "done"
-        result = dict(ticket=task_hash(ticket), done=done, seconds=last["beat"]-last["start"],
-                      elapsed=max(time.time()-ticket["submitted"], last["beat"]-last["start"]),
-                      total=sum(e["beat"]-e["start"] for e in entries),
-                      seal=checksum(folder / "seal.json") if done else None)
-        check(queue.put(f"result-{index}", result, skip_if_exists=True), "Duplicate result")
-    return result["seconds"]
+        seconds = settle(ticket, entries)
+    return seconds
 
 
 @gpu("start")
@@ -130,5 +194,5 @@ def main(job: str, month: str, approve_plan: str, approve_usd: float, spent_usd:
     ticket.update(revision=revision, payload=hashlib.sha256(payload).hexdigest(), submitted=time.time())
     e13.reserve(queue, ticket)
     functions = dict(start=start, tune=tune, pair=pair, final=final)
-    call = functions[ticket["kind"]].spawn(ticket, payload)
+    call = functions[ticket["kind"]].with_options(timeout=int(ticket["remaining"])).spawn(ticket, payload)
     print(f"Submitted {job} in slot {ticket['index']} as {call.object_id}. Reserved up to ${ticket['reserved']:.2f}.")

@@ -17,6 +17,7 @@ from e12_train import grpo_update, trace_update
 from evaluate_gsm8k import _atomic_json, _atomic_jsonl
 from night_worker import restore, save_state
 from sql_data import grade, guard, messages
+from sql_method import update_settings
 from sql_score import task_hash
 from train_grpo import TEMP, advantages
 
@@ -111,25 +112,6 @@ def distance(params, other):
 def peak():
     cuda = torch.cuda.is_available()
     return dict(peak=torch.cuda.max_memory_allocated() if cuda else 0, reserved=torch.cuda.max_memory_reserved() if cuda else 0)
-
-
-def update_settings(phase, recipe):
-    """How this phase computes an update, as recorded in settings.json. A resumed run must have the same settings.
-
-    recipe["update"] is optional. Without it the online arms use the old update. The only other choice is the method
-    `shared_prompt` of sql_update, with exactly the keys of sql_update.PROPOSED. It has no micro-batches.
-    """
-    if phase == "warmup" or "update" not in recipe:
-        return dict(method="trace_update" if phase == "warmup" else "grpo_update", dtype="bfloat16", micro=recipe["micro"])
-    update = recipe["update"]
-    check(set(update) == {"method", "dtype", "max_tokens", "diagnosed"} and update["method"] == "shared_prompt", "Unknown update method")
-    check("micro" not in recipe, "shared_prompt does not use micro. Remove it from the recipe")
-    check(update["dtype"] in ("bfloat16", "float32") and type(update["max_tokens"]) is int and update["max_tokens"] > 0,
-          "Invalid number format or token limit")
-    steps = update["diagnosed"]
-    check(steps == sorted(set(steps)) and steps[:1] == [1] and all(type(s) is int for s in steps),
-          "Diagnosed updates must be sorted and include update 1")
-    return update
 
 
 def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_finite=False):
@@ -265,7 +247,8 @@ def evaluate(folder, model_path, adapter, tasks, recipe, seed):
                 began = time.perf_counter()
                 answers, _ = sample(model, tok, batch, group=group, cap=recipe["cap"], temperature=temperature)
                 records = grade(batch, answers, group, hidden=True)
-                _atomic_json(path, dict(seconds=time.perf_counter() - began, records=records))
+                _atomic_json(path, dict(seconds=time.perf_counter() - began, records=records,
+                                        sha256=task_hash([folder.parent.name, folder.name, path.name, records])))
             result[mode] += read(path)["records"]
     return result
 

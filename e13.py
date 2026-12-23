@@ -5,16 +5,17 @@ import math
 from pathlib import Path
 from statistics import fmean
 import sys
+import time
 
 from e10_data import HERE, SOURCES as BASE, check, checksum, freeze, order_hash, read
 from e10_job import Ledger, supervise
 from evaluate_gsm8k import _atomic_json
+from sql_method import update_settings
 from sql_probe import SOURCES, file_hash
 from sql_score import load_file, task_hash
 
 PLAN = HERE / "e13_plan.json"
 PROBE = read(HERE / "sql_probe.json")
-MONTHS = ("december", "january")
 ARMS = ("grpo", "positive")
 CLOUD = (*SOURCES, "sql_update", "e13", "e13_modal", "e13_stats")
 
@@ -28,19 +29,19 @@ def manifest():
 
 def schedule(plan):
     seeds, rates = plan["seeds"], plan["tuning"]["rates"]
-    main = seeds["december"] + seeds["january"]
+    months = list(plan["cost"]["hard_limit_usd"])
+    main = [seed for month in months for seed in seeds[month]]
     check(len(set(main)) == len(main) == 10 and seeds["tuning"] not in main, "Expected ten distinct pairs")
     check(tuple(plan["arms"]) == ARMS and sorted(set(rates)) == rates and rates[0] > 0, "Invalid arms or rates")
     if "update" in plan["online"]:
-        from sql_train import update_settings
         check(update_settings("grpo", plan["online"])["dtype"] == "bfloat16", "The warm-up and the scoring only load bfloat16")
-    jobs = {"start": ("december", seeds["tuning"], None)}
+    jobs = {"start": (months[0], seeds["tuning"], None)}
     for i, rate in enumerate(rates):
-        jobs[f"tune-{i+1}"] = ("december", seeds["tuning"], rate)
-    for month in MONTHS:
+        jobs[f"tune-{i+1}"] = (months[0], seeds["tuning"], rate)
+    for month in months:
         for seed in seeds[month]:
             jobs[f"pair-{seed}"] = (month, seed, None)
-    jobs["final"] = ("january", None, None)
+    jobs["final"] = (months[-1], None, None)
     return jobs
 
 
@@ -86,12 +87,13 @@ def preflight(stats, rows, job, month, approved, spent, sources):
     stage, seed, rate = schedule(plan)[job]
     kind = job.split("-")[0]
     prior = [(t, r) for t, r in rows if t["job"] == job]
-    check(month == stage or (kind == "pair" and stage == "december" and month == "january"), "Wrong month")
-    check(not rows or MONTHS.index(month) >= MONTHS.index(rows[-1][0]["month"]), "Cannot move back a month")
+    months = list(cost["hard_limit_usd"])
+    check(month == stage or (kind == "pair" and months.index(month) > months.index(stage)), "Wrong month")
+    check(not rows or months.index(month) >= months.index(rows[-1][0]["month"]), "Cannot move back a month")
     limit = cost["limits"]
     used = sum(r["seconds"] for _, r in prior)
     remaining = limit["seconds"][kind] - used
-    check(len(prior) < limit["attempts"] and remaining > 0, "Attempt or time limit reached")
+    check(len(prior) < limit["attempts"] and remaining >= 1, "Attempt or time limit reached")
     monthly = [(t, r) for t, r in rows if t["month"] == month]
     floor = max((t["spent"] + r.get("elapsed", r["seconds"]) * stats.price(True) for t, r in monthly), default=0.)
     check(math.isfinite(spent) and spent >= 0, "Enter cumulative monthly charges")
@@ -99,11 +101,11 @@ def preflight(stats, rows, job, month, approved, spent, sources):
     left = dict(used=used, attempts=limit["attempts"]-len(prior))
     check(approved == cost["hard_limit_usd"][month] and stats.may_start(month, kind, spent, **left),
           "Approval missing or job and reserve exceed the monthly cap")
-    first = "tune" if month == "december" else "pair"
-    for t, r in monthly:
-        if t["kind"] == first and r["done"]:
-            check(r["total"] <= stats.seconds(first) * cost["stop_if_slower_than"], "Too slow. Stop for review")
-            break
+    for period in months:
+        first = "tune" if period == months[0] else "pair"
+        measured = next((t["job"] for t, _ in rows if t["month"] == period and t["kind"] == first), None)
+        elapsed = sum(r["seconds"] for t, r in rows if t["job"] == measured)
+        check(elapsed <= stats.seconds(first) * cost["stop_if_slower_than"], "Too slow. Stop for review")
     return dict(index=len(rows), job=job, kind=kind, seed=seed, rate=rate, month=month, spent=spent,
                 approved=approved, sources=sources, attempt=len(prior)+1, remaining=remaining,
                 reserved=stats.ceiling(kind, **left), lost=prior[-1][1].get("lost") if prior else None,
@@ -157,12 +159,45 @@ def development(records):
     return result
 
 
+def checked_summary(folder, arm, tasks, plan):
+    """Rebuild the two summaries from the exact ordered development batches, including after a resume."""
+    base = folder / f"dev-{arm}"
+    if (folder / arm / "nonfinite.json").exists():
+        check(read(base / "summary.json") is None, "Divergent arm has a score")
+        return None
+    records = {}
+    for mode, count in (("greedy", 1), ("sampled", plan["tuning"]["samples"])):
+        size = PROBE["evaluation"]["sequences"] // count
+        records[mode] = []
+        paths = sorted(base.glob(f"{mode}-*.json"))
+        for i, (path, at) in enumerate(zip(paths, range(0, len(tasks), size), strict=True), 1):
+            batch = read(path)
+            rows = batch["records"]
+            check(path.name == f"{mode}-{i:03}.json" and
+                  batch["sha256"] == task_hash([folder.name, base.name, path.name, rows]),
+                  "Changed development batch")
+            for row, task in zip(rows, tasks[at:at+size], strict=True):
+                check(all(row[k] == task[k] for k in ("id", "set", "structure")) and len(row["samples"]) == count,
+                      "Development roster or answer count changed")
+                for a in row["samples"]:
+                    check(a["score"] in (0, 1) and (a["score"] == 1) == ("hidden" in a)
+                          and a.get("hidden", 0) in (0, 1) and (a["ended"] or a["score"] == 0),
+                          "Inconsistent development scores")
+            records[mode].extend(rows)
+    summary = development(records)
+    check(summary == read(base / "summary.json"), "Development summary changed")
+    return summary
+
+
 def selection(stats, root):
     plan = stats.PLAN
     table = {}
     for name in schedule(plan):
         if name.startswith(("start", "tune-")):
-            table[name] = {arm: read(root / name / f"dev-{arm}/summary.json")
+            folder = root / name
+            data = load_file(folder / "tasks.json", read(folder / "ticket.json")["payload"])["sets"]
+            tasks = data["dev_new"] + data["dev_seen"]
+            table[name] = {arm: checked_summary(folder, arm, tasks, plan)
                            for arm in (("warmup",) if name == "start" else ARMS)}
     start = table["start"]["warmup"]["sampled"]["all"]
     scores = [[row[a]["sampled"]["all"] if row[a] else math.nan
@@ -210,14 +245,13 @@ def run_phase(folder, model, phase):
 
 def verify_training(folder, ticket, plan):
     """Check the actual saved updates and the two first rollouts before sealing the job."""
-    from sql_train import update_settings
     path = folder / "tasks.json"
     verify_tasks(path, ticket["payload"], ticket["seed"], plan)
     data = read(path)["sets"]
     first = []
     for phase in phases(plan, ticket["job"]):
         if phase.startswith("dev-"):
-            read(folder / phase / "summary.json")
+            checked_summary(folder, phase[4:], data["dev_new"] + data["dev_seen"], plan)
             continue
         base = folder / phase
         progress = read(base / "adapter/progress.json")
@@ -295,9 +329,14 @@ def run_job(stats, root, model, ticket, payload, owner, commit, verify_model, ex
     cap = limits["seconds"][kind]
     path = folder / "ledger.json"
     entries = read(path)["attempts"] if path.exists() else []
+    lost = ticket["lost"]
+    if lost and "start" in lost:
+        check(not entries and not any(folder.glob("*")), "Missing ledger conflicts with existing work")
+        folder.mkdir(parents=True, exist_ok=True)
+        entries = [lost]
+        _atomic_json(path, dict(cap=cap, attempts=entries))
     check(len(entries)+1 == ticket["attempt"] and (entries or not folder.exists()), "Ledger and claim disagree")
-    if ticket["lost"]:
-        lost = ticket["lost"]
+    if lost and "start" not in lost:
         check(entries[-1]["state"] == "running" and entries[-1]["owner"] == lost["owner"]
               and entries[-1]["beat"] <= lost["beat"], "Lost owner or time changed")
         entries[-1].update(state="lost", beat=lost["beat"])
@@ -305,9 +344,12 @@ def run_job(stats, root, model, ticket, payload, owner, commit, verify_model, ex
     check(all(e["state"] in ("failed", "lost") for e in entries), "Attempt already finished or unresolved")
     check(math.isclose(cap - sum(e["beat"]-e["start"] for e in entries), ticket["remaining"]), "Time changed")
     folder.mkdir(parents=True, exist_ok=True)
-    ledger = Ledger(path, owner, cap, limits["attempts"], commit)
+    # Start charging at submission, including startup, image checks and opening the ledger.
+    ledger = Ledger(path, owner, cap, limits["attempts"], commit, clock=lambda: ticket.get("submitted", time.time()))
+    ledger.clock = time.time
     state = "failed"
     try:
+        ledger.beat()
         verify_model(model, plan["model"]["name"])
         for name, digest in ticket["previous"].items():
             verify_seal(root / name, digest)
@@ -339,6 +381,7 @@ def run_job(stats, root, model, ticket, payload, owner, commit, verify_model, ex
             freeze(choice_path, selection(stats, root))
         freeze(folder / "seal.json", seal(folder))
         ledger.beat()
+        ledger.entries[-1]["seal"] = checksum(folder / "seal.json")
         state = "done"
     finally:
         ledger.close(state)

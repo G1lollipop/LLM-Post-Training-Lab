@@ -5,11 +5,15 @@ from pathlib import Path
 from statistics import fmean
 import sys
 
+from filelock import FileLock
+
 import e13
 import e13_stats as stats
 from e10_data import check, checksum, freeze, read
 from sql_score import score, task_hash
 import sql_tasks
+
+REGISTRY = Path.home() / ".llm-post-training-lab" / "e13"
 
 
 def final_tasks():
@@ -78,27 +82,50 @@ def report(tasks, scores):
     return output
 
 
-def finish(root):
+def score_batches(directory, tasks, answers):
+    size = e13.PROBE["evaluation"]["sequences"]
+    scores = {}
+    for phase, rows in answers.items():
+        scores[phase] = []
+        for i in range(0, len(tasks), size):
+            path = directory / f"{phase.replace('/', '-')}-{i:04}.json"
+            batch = rows[i:i+size]
+            key = task_hash([phase, i, batch])
+            if not path.exists():
+                values = grade(tasks[i:i+size], batch)
+                freeze(path, dict(values=values, digest=task_hash([key, values])))
+            saved = read(path)
+            check(len(saved["values"]) == len(batch) and saved["digest"] == task_hash([key, saved["values"]]),
+                  "Changed score batch")
+            scores[phase].extend(saved["values"])
+    return scores
+
+
+def finish(root, queue):
     folder, sources = root / "final", e13.manifest()
+    rows = e13.history(queue)
+    check(e13.next_job(stats.PLAN, rows, sources) is None, "Final answers have not settled")
+    key = rows[-1][1]["seal"]
+    e13.verify_seal(folder, key)
     ticket = read(folder / "ticket.json")
     check(ticket["sources"] == sources and ticket["job"] == "final", "Plan or source changed")
     check(list(ticket["previous"]) == list(e13.schedule(stats.PLAN))[:-1], "Incomplete roster")
     for name, digest in ticket["previous"].items():
         e13.verify_seal(root / name, digest)
-    e13.verify_seal(folder, checksum(folder / "seal.json"))
     choice = read(root / stats.PLAN["tuning"]["selection_file"])
     check(task_hash(choice) == ticket["selection"] and choice == e13.selection(stats, root), "Selection changed")
     answers = e13.collect(folder, stats.PLAN, ticket)
-    receipt = root / "e13_result.json"
-    key = checksum(folder / "seal.json")
-    if receipt.exists():
-        saved = read(receipt)
-        check(saved["seal"] == key and task_hash(saved["result"]) == saved["sha256"], "Result changed")
-        return saved["result"]["report"]
-    tasks = final_tasks()
-    check(prompts(tasks) == (folder / "tasks.json").read_bytes(), "Final prompts changed")
-    with (root / "scoring.lock").open("x"):
-        scores = {name: grade(tasks, rows) for name, rows in answers.items()}
+    directory = REGISTRY / sources["e13_plan.json"] / key
+    directory.mkdir(parents=True, exist_ok=True)
+    receipt = directory / "e13_result.json"
+    with FileLock(directory / "scoring.lock", timeout=0):
+        if receipt.exists():
+            saved = read(receipt)
+            check(saved["seal"] == key and task_hash(saved["result"]) == saved["sha256"], "Result changed")
+            return saved["result"]["report"]
+        tasks = final_tasks()
+        check(prompts(tasks) == (folder / "tasks.json").read_bytes(), "Final prompts changed")
+        scores = score_batches(directory, tasks, answers)
         diagnostics = {}
         for phase in answers:
             steps = read(root / phase / "metrics.json")["steps"]
@@ -113,4 +140,5 @@ def finish(root):
 
 
 if __name__ == "__main__":
-    print(json.dumps(finish(Path(sys.argv[1])), indent=2))
+    from e13_modal import queue
+    print(json.dumps(finish(Path(sys.argv[1]), queue), indent=2))

@@ -8,7 +8,8 @@ import torch
 
 import sql_update
 from e12_train import grpo_update
-from sql_train import update_settings, weights
+from sql_method import PROPOSED, update_settings
+from sql_train import weights
 from test_e12 import tiny_model
 
 # Questions x samples: mixed, all correct, all wrong, one correct.
@@ -125,10 +126,10 @@ class SameUpdate(unittest.TestCase):
     def test_settings(self):
         online = dict(updates=64, micro=16)
         self.assertEqual(update_settings("grpo", online), dict(method="grpo_update", dtype="bfloat16", micro=16))
-        shared = dict(updates=64, update=sql_update.PROPOSED)
-        self.assertEqual(update_settings("positive", shared), sql_update.PROPOSED)
+        shared = dict(updates=64, update=PROPOSED)
+        self.assertEqual(update_settings("positive", shared), PROPOSED)
         for change in (dict(method="fast"), dict(diagnosed=[2, 16]), dict(diagnosed=[]), dict(max_tokens=0), dict(dtype="float16"), dict(extra=1)):
-            self.assertRaises(ValueError, update_settings, "grpo", dict(shared, update=dict(sql_update.PROPOSED, **change)))
+            self.assertRaises(ValueError, update_settings, "grpo", dict(shared, update=dict(PROPOSED, **change)))
         self.assertRaisesRegex(ValueError, "does not use micro", update_settings, "grpo", dict(shared, micro=16))
 
     def test_no_weight_changes_nothing(self):

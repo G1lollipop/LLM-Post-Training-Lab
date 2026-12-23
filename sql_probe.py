@@ -20,7 +20,7 @@ PLAN = HERE / "sql_probe.json"
 LEARNABLE = ("learnable-0.8b", "learnable-2b")
 JOBS = ("prepare", "fit", *LEARNABLE)
 # Sent to the cloud next to the E10 sources. sql_tasks and sql_structures must never be added.
-SOURCES = ("sql_probe", "sql_train", "sql_data", "sql_score", "sql_verifier", "e12_data", "e12_env", "e12_rollout", "e12_tasks", "e12_train")
+SOURCES = ("sql_probe", "sql_train", "sql_method", "sql_data", "sql_score", "sql_verifier", "e12_data", "e12_env", "e12_rollout", "e12_tasks", "e12_train")
 
 
 def file_hash(path):

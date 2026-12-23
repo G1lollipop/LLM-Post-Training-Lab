@@ -3,6 +3,7 @@ from contextlib import ExitStack, redirect_stdout
 import hashlib
 import io
 import json
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -18,6 +19,7 @@ import sql_score
 import sql_tasks
 import sql_train
 import sql_update
+from sql_method import PROPOSED
 from e10_data import checksum, read
 from sql_score import task_hash
 from test_e12 import tiny_model
@@ -53,9 +55,9 @@ class Guards(unittest.TestCase):
         args = ("start", "december", e13.file_hash(e13.PLAN), stats.COST["hard_limit_usd"]["december"])
 
         def spawn(ticket, payload):
-            self.assertEqual(store["claim-0"], ticket)
+            self.assertEqual(store[f"claim-{ticket['index']}"], ticket)
             return Mock(object_id="call")
-        start.spawn.side_effect = spawn
+        start.with_options.return_value.spawn.side_effect = spawn
         with patch.object(app, "queue", store), patch.object(app, "start", start), \
                 patch.object(app, "git_revision", return_value="clean"), patch.object(e13, "practice", return_value=b"x"), \
                 patch.object(app, "runs") as runs, patch.object(app.modal, "FunctionCall") as call, redirect_stdout(io.StringIO()):
@@ -63,17 +65,40 @@ class Guards(unittest.TestCase):
             self.assertFalse(store)
             app.main(*args, 0.)
             self.assertRaises(ValueError, app.main, *args, 0.)
-            start.spawn.assert_called_once()
+            start.with_options.assert_called_once_with(timeout=stats.COST["limits"]["seconds"]["start"])
+            start.with_options.return_value.spawn.assert_called_once()
             store["started-0"] = "call"
+            now = store["claim-0"]["submitted"]
+            runs.read_file.return_value = [json.dumps(dict(attempts=[dict(owner="call", state="running",
+                                                                          start=now-5, beat=now)])).encode()]
             call.from_id.return_value.get.side_effect = TimeoutError
             self.assertRaises(TimeoutError, app.reconcile, 0, "call")
             self.assertNotIn("result-0", store)
             call.from_id.return_value.get.side_effect = ValueError("Automatic retry refused")
-            now = store["claim-0"]["submitted"]
-            runs.read_file.return_value = [json.dumps(dict(attempts=[dict(owner="call", state="running",
-                                                                          start=now-5, beat=now)])).encode()]
             app.reconcile(0, "call")
             self.assertGreaterEqual(e13.history(store)[0][1]["seconds"], 5)
+            retry = submit(e13.history(store), "start", "december", sources=e13.manifest())
+            app.main(*args, 0.)
+            start.with_options.assert_called_with(timeout=int(retry["remaining"]))
+            store.pop("claim-1")
+            store.pop("result-0")
+            store.pop("started-0")
+            runs.read_file.side_effect = FileNotFoundError
+            app.reconcile(0, "unstarted")
+            self.assertFalse(store.put("started-0", "late", True))
+            retry = submit(e13.history(store), "start", "december", sources=e13.manifest())
+            self.assertEqual(retry["attempt"], 2)
+            self.assertEqual(retry["lost"]["state"], "lost")
+            store.pop("result-0")
+            store["started-0"] = "call"
+            content = b"sealed"
+            digest = hashlib.sha256(content).hexdigest()
+            ledger = dict(attempts=[dict(owner="call", state="done", start=now, beat=now+4, seal=digest)])
+            runs.read_file.side_effect = lambda name: [content if name.endswith("seal.json") else json.dumps(ledger).encode()]
+            app.reconcile(0, "call")
+            self.assertEqual(store["result-0"]["seal"], digest)
+            self.assertEqual(e13.next_job(stats.PLAN, e13.history(store), e13.manifest()), "tune-1")
+            self.assertRaises(ValueError, app.reconcile, 0, "call")
 
     def test_append_training_only(self):
         with TemporaryDirectory() as tmp:
@@ -106,6 +131,8 @@ class Guards(unittest.TestCase):
         self.assertRaises(ValueError, submit, [complete(start, cap, False)], "start", "december")
         rows = [complete(start)]
         slow = submit(rows, "tune-1", "december")
+        self.assertRaises(ValueError, submit, rows+[complete(slow, stats.seconds("tune")*1.3, False)],
+                          "tune-1", "december")
         rows.append(complete(slow, stats.seconds("tune")*1.3))
         self.assertRaises(ValueError, submit, rows, "tune-2", "december")
         self.assertRaises(ValueError, submit, rows, "tune-2", "december", sources={"new": 1})
@@ -136,18 +163,53 @@ class Guards(unittest.TestCase):
             self.assertEqual(e13_final.grade([dict(id=1), dict(id=2)], [dict(ended=True, text="x"), dict(ended=False)]),
                              [[1, 0], [0, 0]])
 
+    def test_development_batches(self):
+        with TemporaryDirectory() as tmp, patch.dict(stats.PLAN["tuning"], samples=2, tasks=4, structures=2), \
+                patch.dict(e13.PROBE["evaluation"], sequences=4):
+            root = Path(tmp)
+            base = root / "dev-grpo"
+            base.mkdir()
+            tasks = [dict(id=i, structure=i//2, set="dev_new") for i in range(4)]
+            records = {}
+            for mode, count in (("greedy", 1), ("sampled", 2)):
+                records[mode] = [dict(t, samples=[dict(score=1, hidden=int(t["id"]%2 == 0), ended=True)]*count)
+                                 for t in tasks]
+
+            def save(name, rows):
+                digest = task_hash([root.name, base.name, name, rows])
+                (base / name).write_text(json.dumps(dict(records=rows, sha256=digest)))
+
+            def check():
+                return e13.checked_summary(root, "grpo", tasks, stats.PLAN)
+            save("greedy-001.json", records["greedy"])
+            rows = records["sampled"]
+            save("sampled-001.json", rows[:2])
+            save("sampled-002.json", rows[2:])
+            (base / "summary.json").write_text(json.dumps(e13.development(records)))
+            self.assertEqual(check()["sampled"]["all"], .5)
+            save("sampled-001.json", [rows[0], rows[0]])
+            self.assertRaisesRegex(ValueError, "roster", check)
+            save("sampled-001.json", rows[2:])
+            save("sampled-002.json", rows[:2])
+            self.assertRaisesRegex(ValueError, "roster", check)
+            save("sampled-001.json", rows[:2])
+            save("sampled-002.json", rows[2:])
+            (base / "summary.json").write_text("{}")
+            self.assertRaisesRegex(ValueError, "summary", check)
+
 
 class Rehearsal(unittest.TestCase):
     def test_full_chain(self):
         self.rehearse(None)
 
     def test_full_chain_with_shared_prompts(self):
-        self.rehearse(dict(sql_update.PROPOSED, max_tokens=200, diagnosed=[1]))
+        self.rehearse(dict(PROPOSED, max_tokens=200, diagnosed=[1]))
 
     def rehearse(self, method):
         with ExitStack() as stack:
             patching = lambda obj, key, value: stack.enter_context(patch.object(obj, key, value))
             home = Path(stack.enter_context(TemporaryDirectory()))
+            patching(e13_final, "REGISTRY", home / "registry")
             stack.enter_context(redirect_stdout(io.StringIO()))
             move, generate = torch.nn.Module.to, sql_train._generate
             patching(torch.Tensor, "cuda", lambda t, *a, **k: t)
@@ -227,7 +289,7 @@ class Rehearsal(unittest.TestCase):
                     entries = read(folder / "ledger.json")["attempts"]
                     last = entries[-1]
                     done = last["state"] == "done"
-                    rows.append((ticket, dict(seconds=last["beat"]-last["start"], done=done,
+                    rows.append((ticket, dict(ticket=task_hash(ticket), seconds=last["beat"]-last["start"], done=done,
                                               total=sum(e["beat"]-e["start"] for e in entries),
                                               seal=checksum(folder / "seal.json") if done else None)))
 
@@ -285,9 +347,24 @@ class Rehearsal(unittest.TestCase):
                     self.assertEqual(e13.phases(plan, job)[1], "grpo")
                     self.assertEqual(e13.phases(plan, f"pair-{plan['seeds']['december'][1]}")[1], "positive")
             self.assertEqual(len(rows), len(e13.schedule(plan))+2)
-            report = e13_final.finish(root)
+            queue = Store()
+            for i, (ticket, result) in enumerate(rows):
+                queue[f"claim-{i}"], queue[f"result-{i}"] = ticket, result
+            copy = home / "copy"
+            shutil.copytree(root, copy)
+            with patch.object(e13_final, "grade", side_effect=[[[0, 0]]*4, InterruptedError]), \
+                    redirect_stdout(io.StringIO()) as output:
+                self.assertRaises(InterruptedError, e13_final.finish, root, queue)
+                self.assertEqual(output.getvalue(), "")
+            self.assertFalse(list(home.rglob("e13_result.json")))
+            with patch.object(e13_final, "grade", wraps=e13_final.grade) as grade:
+                report = e13_final.finish(copy, queue)
+                self.assertEqual(grade.call_count, len(e13.phases(plan, "final"))*2-1)
             self.assertEqual(report["final_new/all_eight"]["grpo_minus_positive"]["verdict"], "practically equal")
-            with patch.object(e13_final, "score", side_effect=AssertionError):
-                self.assertEqual(e13_final.finish(root), report)
+            with patch.object(e13_final, "grade", side_effect=AssertionError):
+                self.assertEqual(e13_final.finish(root, queue), report)
+            seal = copy / "final/seal.json"
+            seal.write_bytes(seal.read_bytes()+b" ")
+            self.assertRaises(ValueError, e13_final.finish, copy, queue)
             state.write_bytes(b"corrupt")
-            self.assertRaises(ValueError, e13_final.finish, root)
+            self.assertRaises(ValueError, e13_final.finish, root, queue)

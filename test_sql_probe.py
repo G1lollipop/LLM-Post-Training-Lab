@@ -19,7 +19,7 @@ import sql_probe
 import sql_score
 import sql_tasks
 import sql_train
-import sql_update
+from sql_method import PROPOSED
 from e10_data import checksum, read
 from e12_train import collate
 from sql_score import score
@@ -487,7 +487,7 @@ class TinyRunTests(unittest.TestCase):
             save(*args)
             raise KeyboardInterrupt
         shared = {k: v for k, v in self.plan["online"].items() if k != "micro"}
-        shared["update"] = dict(sql_update.PROPOSED, diagnosed=[1])
+        shared["update"] = dict(PROPOSED, diagnosed=[1])
         for phase, recipe in (("warmup", self.plan["warmup"]), *((a, r) for r in (shared, self.plan["online"]) for a in sql_train.ARMS)):
             args = ((phase, model, 7, get("warmup"), recipe) if phase == "warmup" else
                     (phase, model, 7, get("online"), recipe, start))

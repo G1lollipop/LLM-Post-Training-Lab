@@ -19,12 +19,6 @@ from e10_data import check
 from e12_train import finish
 from train_grpo import TEMP, surrogate, token_stats
 
-# The proposed value of online.update in the plan. Update 1 is needed for the check that training starts at the reference.
-# max_tokens counts the prompt once plus the padded answers of one pass. A larger group is split, and repeats its prompt.
-# Without checkpointing autograd keeps 7 to 9 MiB per token of 2B, so 700 tokens need about 6 GiB next to the weights
-# (3.5 GiB in bf16, 7 GiB in fp32).
-PROPOSED = dict(method="shared_prompt", dtype="bfloat16", max_tokens=700, diagnosed=[1, 16, 32, 48, 64])
-
 
 def batches(sequences, chosen, max_tokens):
     """(prompt, answers, indices) for the chosen samples. Neighbours with the same prompt are together, unless too long."""
