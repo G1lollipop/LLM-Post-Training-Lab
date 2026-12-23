@@ -1,16 +1,16 @@
 # SQL tasks | Data for the next experiment
 
-The next experiment asks whether online GRPO is worth more than learning only from correct samples, when only the final answer can be checked. This is the data and the scoring for it. No model has seen any of it yet.
+The next experiment asks whether online GRPO is worth more than learning only from correct samples, when only the final answer can be checked. This is the data and the scoring for it. No model has seen any of it yet. After an independent review the tasks were generated again with new hashes, also before any model run.
 
 The model gets a question and the table definitions, and answers with one SQLite `SELECT`. The answer is run on several small databases and must give the correct result on all of them.
 
 | File | Content |
 |---|---|
 | `sql_structures.py` | 12 schemas, 93 query structures, the normalised skeleton |
-| `sql_tasks.py` | Splits, questions, databases, prompt. `load(name, seed)` returns a task set |
+| `sql_tasks.py` | Splits, questions, databases, prompt, and the two load functions |
 | `sql_score.py` | `score(tasks, answers)`, the only place that uses the verifier |
 | `sql_mutations.py`, `sql_audit.py` | Automatic wrong queries and how many of them are caught |
-| `sql_tasks.json`, `sql_audit.json` | The fixed splits with hashes, and the audit results |
+| `sql_tasks.json`, `sql_audit.json` | The fixed splits with hashes, and the audit counts |
 
 ## Format
 
@@ -19,8 +19,24 @@ A task is a dict: `id`, `structure`, `schema_name`, `schema` (`CREATE TABLE` tex
 - Answers contain only integers, text or NULL.
 - Row order counts only if the question says "Sort". Every sort ends in a unique column, so there is one correct order.
 - Questions state how to treat ties, duplicates, missing values and rows without a match.
-- The correct result is never empty, NULL or a single 0, so a query that finds nothing never scores.
+- The correct result is never empty, NULL or a single 0, so a query that finds nothing never scores. Totals over no rows therefore never occur, and it does not matter whether a query gives NULL or 0 for them.
 - Column names are ignored. Column order and number count, and the prompt says so.
+
+## Loading
+
+```python
+from sql_tasks import load_practice, load_final, messages
+from sql_score import score
+
+tasks = load_practice("online", seed=0)       # Also "warmup" with a seed, "dev_new" and "dev_seen" without.
+prompt = messages(tasks[0])
+results = score(tasks[:1], ["SELECT ..."])    # [{"score": 0, "status": "syntax_error"}]
+```
+
+- `load_practice` never returns final tasks. `load_final(name, final_evaluation=True)` is only for the final evaluation of finished models.
+- Both compare the set with its saved hash. **A training seed needs a saved hash first:** add it to `SEEDS` in `sql_tasks.py` and run `python sql_tasks.py --write` before the first model run. Only seed 0 has one now.
+- `messages` and `score` accept only tasks that a load function returned in the same process, with nothing changed. Unknown, altered or relabelled tasks raise an error.
+- This guards against accidents. It keeps nothing secret, because the generator is public.
 
 ## Splits
 
@@ -44,40 +60,52 @@ Structures are compared by a coarse skeleton that ignores table, column and alia
 | Two tables, nested | 6 | 2 | 4 | anti-join, one kind but not another |
 | Three tables | 8 | 2 | 5 | totals over two joins, "each of its" |
 
-`python sql_tasks.py --check` rebuilds every set and compares it with the saved hashes (about 1.5 minutes). CI checks the split hashes and one complete set.
+`python sql_tasks.py --check` rebuilds every set and compares it with the saved hashes (about 1.5 minutes). CI checks the split hashes and one complete set. The file also records the Python and SQLite versions it was made with.
+
+**`final_new` mostly tests recombination, not 35 independent new skills.** A reviewer labelled each final structure before any model run. The labels are in `sql_tasks.json`, and results will be reported for each class.
+
+| Class | Structures | Meaning, compared with training and development |
+|---|---:|---|
+| Near | 16 | One small change: a wrapper, a removed or flipped condition, other output, or one join more or less |
+| Composition | 12 | Combines parts of two or more known structures |
+| Departure | 7 | Needs an operation or a kind of condition that none of them has |
 
 ## Scoring
 
-`score(tasks, answers)` returns `score` (1 or 0) and `status` for each answer. One code block is unwrapped. Otherwise the whole answer must be SQL.
+`score(tasks, answers)` returns `score` (1 or 0) and `status` for each answer. If the answer has exactly one code block, and it is unlabelled or labelled as SQL, only its content counts. Otherwise the whole answer must be SQL.
 
 - It runs in a separate process: 512 MB of memory enforced by the operating system, 0.5 s per query, and 5 s per answer before the process is killed. The next answer gets a new process.
 - `hidden=True` also requires the hidden databases to match. It refuses training tasks.
-- A failing correct query or a changed verifier raises an error, so it cannot look like a wrong answer.
+- **Only an answer can score 0.** Before the first answer to a task, its correct query must run on every database. A broken or slow task raises an error, whatever the answer is.
+- The hash of `sql_verifier.py` is pinned. After any change to that file, scoring raises an error until someone checks the scores and updates the hash.
 
-| Batch of 64 answers, one process | Time |
-|---|---:|
-| All correct (slowest normal case, every database is used) | 0.32 s |
-| Half correct | 0.26 s |
-| All correct, with hidden databases | 0.49 s |
-| All endless queries (estimated from 8) | about 33 s |
+| Batch of 64 correct answers, one process | First time | Same tasks again |
+|---|---:|---:|
+| 16 tasks with 4 answers each, as in GRPO | 0.40 s | 0.35 s |
+| 64 different tasks | 0.55 s | 0.34 s |
+| 64 different tasks, with hidden databases | 0.90 s | 0.52 s |
 
-Median of 7 runs, including the start of the process. Another program on the computer can double these times.
+Median of 7 runs, including the start of the process. Correct answers are the slowest normal case, because every database is used. 64 endless queries would take about 33 s, estimated from 8. Another program on the computer can double these times.
 
 ## Are wrong queries caught?
 
-`sql_audit.py` changes one thing in each correct query and scores the result, for all 1,044 warm-up, development and final tasks. It covers missing filters, off-by-one bounds, wrong joins, `DISTINCT`, wrong aggregates, sort order, wrong values, negation, a constant answer and an empty result.
+`sql_audit.py` makes wrong queries from each correct one and scores them, for all 1,044 warm-up, development and final tasks.
 
-| Wrong queries | Count | Caught by the 4 visible databases | With 4 unselected random databases |
-|---|---:|---:|---:|
-| One mistake | 13,417 | **100%** | 96.8% |
-| of these, off-by-one | 1,863 | 100% | 85.1% |
-| Two mistakes | 5,649 | **99.8%** | 97.9% |
+**Mistakes that the generator uses.** Missing filters, off-by-one bounds, wrong joins, `DISTINCT` removed or added (also inside `SUM` and `COUNT`), wrong aggregates, sort order, wrong values, negation, a constant answer and an empty result. The generator picks databases that catch them and rejects a question when it cannot. So all 13,660 are caught, in each of the 93 structures, **by construction**. Four unselected random databases would catch 96.2%.
 
-**The 100% is by construction.** The generator picks databases that catch these mistakes and rejects a question when it cannot. So the share is 100% for each of the 93 structures. The queries with two mistakes are the fairer test, because the generator never uses them. 11 of 5,649 passed: 10 return only the first two rows of a result that rarely has three, and one combines two unusual mistakes.
+**Mistakes that the generator never uses.** These are the fair test. The last two kinds were chosen before their result was known, and the tasks were not changed because of it.
 
-**Equivalent changes.** 1,656 changes did not alter the meaning and are not counted. They also gave the correct result on 200 other databases. `sql_audit.json` lists them for each structure. There are only three kinds:
+| Kind | Count | Caught by the 4 visible databases |
+|---|---:|---:|
+| Two mistakes from the list above | 5,640 | 99.9% |
+| Wrong column: another column of the same table and type | 9,067 | **99.1%** |
+| Wrong unit: counts the different values of a column instead of rows | 985 | **95.6%** |
 
-- `DISTINCT` added where rows are already unique (87 structures).
+129 of these 15,692 wrong queries passed. Of the 100 in development and final sets, the hidden databases reject 61. So a wrong query can earn a reward in training, mostly when a wrong column happens to give the same result. Counting different values is the weakest spot. `sql_audit.json` has the numbers for each structure. For final tasks it holds only counts, no queries.
+
+**Equivalent changes** do not alter the meaning and are not counted. They also gave the correct result on 200 other databases. Among the mistakes that the generator uses there are 1,680, of three kinds:
+
+- `DISTINCT` added where rows or counted ids are already unique (87 structures).
 - `JOIN` changed to `LEFT JOIN` where a later condition removes the extra rows, or where every row has a match (35 structures).
 - `LIMIT 1` added to a result that always has one row (14 structures).
 
@@ -100,10 +128,10 @@ All six are training structures on training schemas.
 
 ## Known limits
 
-- **New structures are recombinations.** Most final structures reuse parts seen in training, such as a known join with a different aggregate. Some are close to a training structure, for example `leaf_extreme` and `leaf_extreme_per_main`. Only `BETWEEN` and `LIKE` are new keywords.
+- **Most new structures are recombinations**, as the classes above show. Only `BETWEEN` and `LIKE` are new keywords.
 - **The schemas share one shape.** They differ in topic, names, column order and number of tables, but each is a main table with an optional detail and parent table. "New schema" therefore means new words more than new design.
 - **The English is templated.** Each structure has one wording. It is precise, but stiffer than real questions, and text values appear in quotes exactly as stored.
 - **`final_new` uses training schemas** so that it measures new structures alone. No final set has both a new structure and a new schema.
 - **Difficulty for the model is unknown.** The probe has to show how many tasks give both correct and wrong samples.
 - **Weighting.** Tasks of one structure are not independent. Analyse by structure, as E12 did by template.
-- The hashes assume Python 3.12, because they depend on its random number functions.
+- The hashes depend on the random number functions of Python. They were made with 3.12, and loading fails if another version gives different tasks.

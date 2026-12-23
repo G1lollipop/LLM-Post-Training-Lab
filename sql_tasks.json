@@ -1,4 +1,8 @@
 {
+ "made_with": {
+  "python": "3.12.16",
+  "sqlite": "3.55.0"
+ },
  "structures": {
   "train": {
    "anti_group": "41598bc78395d425e0b1c356296f6c30103aaca27f4e679c423c040e6d3b4376",
@@ -7,7 +11,7 @@
    "both_conditions": "1db5fcf95bae1f073e741463266053e3b6d1301377de0f93cc922d386263aa76",
    "count_distinct": "bd7f7e5c6ff075db73ba46973fe4c4b58841ee496c6e414172ad72c3ae259718",
    "count_null": "0106263758e242ed1dbb08843a0adb13a62b5653bdc0dffd4ecb694dd43354a5",
-   "difference": "a447b36833d44b97cb1cc891dfc779b4ad57c6771ba5612e6b837cd6770509db",
+   "difference": "486af930c625cd8815c10226814fe8b1d585d6a0374eca0b6239e6c77dc3bfa3",
    "distinct": "661df02064ce87b9adef6713b4cc28c338673a61eb6ac09251faca59aabe1ddf",
    "extreme_in_group": "d206e25d2877b091bad1576b58c2de2418f744ad2100222f6ca0121fad837b0f",
    "extreme_per_group": "c1bc10922a16484656d0d6ea025be4991d7117e47200201bb2abb493dd5502f5",
@@ -120,48 +124,85 @@
    "mountains": "566431769101de72c01c8d9c3737037068ec8c4940a09991988fb109e6f4a3ad"
   }
  },
+ "novelty": {
+  "anti_count": "near",
+  "both_kinds": "near",
+  "compare_to_named": "near",
+  "count_groups": "near",
+  "filter_and": "near",
+  "join_group": "near",
+  "join_group_two_filters": "near",
+  "join_having": "near",
+  "join_sort": "near",
+  "join_where_having": "near",
+  "leaf_extreme": "near",
+  "min_and_max": "near",
+  "sort": "near",
+  "three_having_distinct": "near",
+  "three_top": "near",
+  "top_n": "near",
+  "anti_join_two": "composition",
+  "case_label": "composition",
+  "count": "composition",
+  "filter_nested": "composition",
+  "group_known": "composition",
+  "group_spread": "composition",
+  "group_total": "composition",
+  "join_aggregate": "composition",
+  "join_group_two_keys": "composition",
+  "leaf_distinct_parents": "composition",
+  "three_two_counts": "composition",
+  "three_two_keys": "composition",
+  "bigger_group": "departure",
+  "filter_between": "departure",
+  "filter_prefix": "departure",
+  "group_every": "departure",
+  "join_every": "departure",
+  "second_value": "departure",
+  "three_every": "departure"
+ },
  "sets": {
-  "warmup": {
+  "warmup:0": {
    "tasks": 276,
    "structures": 46,
    "schemas": 6,
    "seed": 0,
-   "sha256": "f8041f3aa82d34fbe57ee5e75505c91901532c2bbe9578a3b12920810d1c24af"
+   "sha256": "56fbdd52b307cabcaed387c4bc765b69a886e30c37d39f2e79510757da24fdeb"
   },
-  "online": {
+  "online:0": {
    "tasks": 1104,
    "structures": 46,
    "schemas": 6,
    "seed": 0,
-   "sha256": "ded156d5f5aa50b073d4e4930bdbd9beabc8c15be35313d4d2de54c91ae60e51"
+   "sha256": "361a494992bd792750fc1f254ac01ec135cf31633bb4823376ebeb8a5c493bb7"
   },
   "dev_new": {
    "tasks": 72,
    "structures": 12,
    "schemas": 6,
    "seed": null,
-   "sha256": "fcf57358b132095235aab231b7834b9fc5a49c32cd338ffd6276ebe089984232"
+   "sha256": "6a27a5ad8afa519ad8b0b4b8821bd8131a487c6956f0f602a31fc0b0a95873b1"
   },
   "dev_seen": {
    "tasks": 92,
    "structures": 46,
    "schemas": 2,
    "seed": null,
-   "sha256": "b33012b18b19abad2c8922d6fe18781f83fec2831bc1ceaa20c968a22cfb073f"
+   "sha256": "967683e43886dbc6a03b0b7db070183296e7c705f3f8b684b887a36701ebe7f2"
   },
   "final_new": {
    "tasks": 420,
    "structures": 35,
    "schemas": 6,
    "seed": null,
-   "sha256": "4d1f98eb8b334695439a35c4240a4b2b463dcf0faeb9e01d774d348449584e5c"
+   "sha256": "7e18ee7b3f42a287f0f01d3768c131bffbe04fbdb1d8fb36c4cfa59cc65c7148"
   },
   "final_seen": {
    "tasks": 184,
    "structures": 46,
    "schemas": 4,
    "seed": null,
-   "sha256": "b9be2bb5a01a75fab433bdb873562a1a519fcf888156ef44f87d2b679098a525"
+   "sha256": "23b7f67c1c3e6861a447c5722fec26d5f375df0fe97f9cfd06dd026925880fe6"
   }
  }
 }

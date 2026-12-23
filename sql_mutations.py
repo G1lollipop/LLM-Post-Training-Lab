@@ -69,7 +69,9 @@ def mutations(sql, key_of=None, values=None):
         if token == "DISTINCT":
             add("DISTINCT", "removed at " + str(i), t[:i] + t[i + 1:])
         if token == "COUNT" and t[i + 2] not in ("DISTINCT", "*"):
-            add("aggregate", f"COUNT({t[i + 2]}) -> COUNT(*)", t[:i + 2] + ["*"] + t[i + 3:])
+            add("aggregate", "COUNT(...) -> COUNT(*)", t[:i + 2] + ["*"] + t[_end(t, i + 2, ()):])
+        if token in ("SUM", "COUNT") and t[i + 2] not in ("DISTINCT", "*"):
+            add("DISTINCT", f"added inside {token}", t[:i + 2] + ["DISTINCT"] + t[i + 2:])
         if token in ("SUM", "MIN", "MAX"):
             add("aggregate", f"{token} at {i}", t[:i] + [dict(SUM="MAX", MIN="MAX", MAX="MIN")[token]] + t[i + 1:])
         if token == "COALESCE":
@@ -93,6 +95,11 @@ def mutations(sql, key_of=None, values=None):
         if token == "LIMIT":
             add("missing filter", "no LIMIT", t[:i])
     top = re.sub(r"\([^()]*\)", "", re.sub(r"\([^()]*\)", "", re.sub(r"\([^()]*\)", "", sql)))
+    for name in ("SUM", "COUNT"):
+        spots = [i for i, token in enumerate(t) if token == name and t[i + 2] not in ("DISTINCT", "*")]
+        if len(spots) > 1:                         # The same slip in every place, which can cancel out in one of them.
+            add("DISTINCT", f"added inside every {name}", [x for i, token in enumerate(t) for x in (
+                [token, "DISTINCT"] if i - 1 in spots else [token])])
     if t[1] != "DISTINCT" and "INTERSECT" not in t:
         add("DISTINCT", "added", [t[0], "DISTINCT"] + t[1:])
     if "LIMIT" not in top:
