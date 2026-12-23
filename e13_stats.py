@@ -102,6 +102,19 @@ def change_row(arm, other):
     return [float(np.mean(by[k])) for k in sorted(by)]
 
 
+def scoring_seeds(completed):
+    """Seeds of the final scoring: the longest unbroken run of completed pairs from the first main seed.
+
+    Pairs after a gap are left out, so speed cannot select them. An empty list means that nothing may be scored. Fewer than
+    all ten seeds also need the owner's decision. The runner saves the list before it opens the final tasks.
+    """
+    completed, main = list(completed), PLAN["seeds"]["main"]
+    if len(set(completed)) != len(completed) or not set(completed) <= set(main):
+        raise ValueError("Expected different main seeds")
+    run = main[:next((i for i, seed in enumerate(main) if seed not in completed), len(main))]
+    return run if len(run) >= PLAN["final_scoring"]["minimum_pairs"] else []
+
+
 # ---- Simulation ----
 
 def draw(rng, trials, seeds, structures, tasks, spread, effect):

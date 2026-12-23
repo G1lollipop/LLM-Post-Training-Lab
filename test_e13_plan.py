@@ -215,6 +215,19 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(every), len(set(every)))
         self.assertEqual(len(seeds["main"]), 10)
 
+    def test_scoring_seeds(self):
+        main = list(range(61, 71))
+        for completed, expected in ((main, main), (main[::-1], main), ([], []), ([61], []), ([62, 63], []), ([61, 63, 64], []),
+                                    ([64, 61, 62], [61, 62]), ([61, 62, 63, 65, 66, 67, 68, 69, 70], [61, 62, 63]), (main[:9], main[:9])):
+            self.assertEqual(e.scoring_seeds(completed), expected, completed)
+        e.scoring_seeds(main).clear()                                      # The plan itself stays unchanged.
+        self.assertEqual(e.PLAN["seeds"]["main"], main)
+        for bad in ([60, 61], [61, 61, 62], [61, 71], ["61", "62"]):
+            with self.assertRaises(ValueError):
+                e.scoring_seeds(bad)
+        two = e.scoring_seeds([61, 62])                                    # The smallest allowed scoring can be analyzed.
+        self.assertIn("verdict", e.analyze(np.random.default_rng(8).normal(0, 0.1, (len(two), e.STRUCTURES))))
+
     def test_one_platform_and_format(self):
         own, choice = e.PLAN["platform"], e.PLAN["update_choice"]
         self.assertEqual(set(own["dtype"].values()) | {choice["fast"]["dtype"]}, {"float32"})

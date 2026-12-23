@@ -39,7 +39,7 @@ Proposal of 22 December 2026, revised for Kaggle on 23 December. Nothing has run
 
 - **Why the hidden databases decide.** Training rewards only the visible ones, so an arm could learn a query that is right by luck. In the probe this happened in 2 of 1,312 sampled answers.
 - **Only the primary outcome gives a verdict.** Everything else is reported with intervals.
-- **Final tasks.** The cloud gets only the questions and table definitions, once, after all ten pairs have finished. The answers are scored on the owner's computer. The correct queries and databases never leave it.
+- **Final tasks.** The cloud gets only the questions and table definitions, once, after all ten pairs have finished or after a [reduced scoring](#reduced-final-scoring) is decided. The answers are scored on the owner's computer. The correct queries and databases never leave it.
 
 ## Decision rule
 
@@ -136,7 +136,16 @@ I still support the shared rate, because it makes the claim simple: same setting
 - **There are no longer two blocks of five.** The split into December and January was a money limit. The pairs now run in the order of their seeds, two at a time: 61 and 62, then 63 and 64, up to 69 and 70. If the quota ends in between, that is only a pause. Nothing is scored or decided after five pairs.
 - **Nobody compares the arms before the final scoring.** Main runs are not scored on development tasks. The job output shows only time, memory and errors. Training rewards are saved, but not opened until then.
 - **If the hours run out, the plan pauses.** The final tasks stay unread and finished work is kept. There is no early or incomplete final scoring unless Herbert decides so, without knowing which arm leads.
-- **If Herbert decides so,** the finished pairs are scored only once. The result is labelled as a departure from the plan, and later pairs cannot be added to it.
+
+### Reduced final scoring
+
+Ten pairs stay the default. If Herbert decides to score fewer, without knowing which arm leads, these rules hold:
+
+- **Which pairs count:** the longest unbroken run of completed pairs, starting at seed 61. If 61, 62 and 64 are complete but 63 is not, only 61 and 62 count. So the speed of a run cannot decide what is scored. The runner uses `scoring_seeds` from `e13_stats.py`.
+- **Complete** means that the warm-up and both arms have ended as planned. A pair with a diverged arm also counts, as described above. Otherwise a bad result could remove a pair.
+- **Fewer than two such pairs:** nothing is scored, and the plan stays paused.
+- **Frozen first:** the list of seeds is written to the protocol and to the runner's state before anything opens the final tasks.
+- **Once only:** the result is labelled as a departure from the plan. No pair is added later, and nothing is scored again.
 
 ## What each result would mean
 
