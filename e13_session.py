@@ -238,7 +238,7 @@ def complete(root, job, ticket, plan, session):
     return checksum(folder/"seal.json")
 
 
-def execute(root, model, claim, state, began, sealed=lambda job: None):
+def execute(root, model, claim, state, began, sealed=lambda job=None: None):
     method, done = claim["method"], state["done"]
     plan = dict(PLAN, roster=claim["roster"]) if claim["roster"] else PLAN
     deadline = began + claim["stop"]*3600
@@ -258,6 +258,7 @@ def execute(root, model, claim, state, began, sealed=lambda job: None):
         tickets = {j: prepare(root, j, claim, done) for j in pending}
         work = [lane for lane in lanes(plan, group, claim["number"] % 2) if lane[1] in pending]
         state["lanes"].extend([gpu, job, phases] for gpu, job, phases in work)
+        sealed()                                   # A rescue after a killed process needs the lanes too.
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [(j, pool.submit(run_lane, root, model, gpu, j, phases, deadline, hard)) for gpu, j, phases in work]
             results = [(j, f.result()) for j, f in futures]

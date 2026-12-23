@@ -193,6 +193,7 @@ class Runner(unittest.TestCase):
                 self.assertEqual((state["status"], state["failed"], list(state["done"])), ("failed", ["tune-2"], ["start", "tune-1"]))
                 self.assertEqual(state["errors"][0]["type"], cause)
                 self.assertNotIn("reward", json.dumps(state["errors"]))
+                self.assertIn("tune-2", [job for _, job, _ in state["lanes"]])
                 self.assertEqual(self.settle()["done"], state["done"])
             before = owner.history(self.home)
             state = self.run_kernel(self.launch(), install=no_network)
@@ -306,7 +307,7 @@ class Runner(unittest.TestCase):
         name = "name/e13-run-0001"
         self.assertTrue(owner.absent(self.api, name, "name"))
         self.assertRaisesRegex(ValueError, "earlier session", owner.absent, self.api, name, "name", ["name/e13-restart-0002"])
-        self.assertRaisesRegex(ValueError, "Not signed in", owner.absent, self.api, name, "other")
+        self.assertRaisesRegex(ValueError, "signed-in account", owner.absent, self.api, name, "other")
         self.service.kernels.update({f"name/k{i:05}": dict(status="COMPLETE", version=1) for i in range(150)})
         self.service.kernels[name] = dict(status="COMPLETE", version=1)
         self.service.fault = lambda method, stage: self.service.denied("kernels") if method == "GetKernelSessionStatus" else None
@@ -466,6 +467,17 @@ class Runner(unittest.TestCase):
         state = self.run_kernel(claim)
         self.assertEqual(state["errors"][0]["message"], "Practice dataset missing or changed")
         self.assertRaisesRegex(ValueError, "exact dataset hash", owner.publish, self.api, self.tmp, "name", None)
+
+    def test_mistyped_owner_does_not_stick(self):
+        base = self.tmp/"typo"
+        digest = owner.pack_data(base)
+        for typo in ("nmae", "Name"):
+            self.assertRaisesRegex(ValueError, "signed-in account name", owner.publish, self.api, base, typo, digest)
+            self.assertRaisesRegex(ValueError, "signed-in account name", owner.launch, self.api, self.home, typo, OLD)
+        self.assertFalse((base/"dataset/request.json").exists() or (self.home/"identity.json").exists())
+        owner.publish(self.api, base, "name", digest)
+        owner.check_data(self.api, base)
+        self.launch()
 
     def test_client_version(self):
         from importlib.metadata import version

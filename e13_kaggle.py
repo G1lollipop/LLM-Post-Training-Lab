@@ -152,7 +152,7 @@ def answer(error):
 def access(api, owner, known=()):
     """All own kernels. Proves that this login sees the owner's private kernels, or stops."""
     user = api.config_values.get("username")
-    check(user and user.lower() == owner.lower(), "Not signed in as this owner")
+    check(user and user == owner, f"--owner must be exactly the signed-in account {user}")
     found = {}
     for page in range(1, 101):                     # The service sends no page token, so read until an empty page.
         rows = api.kernels_list_with_response(mine=True, page=page, page_size=100).kernels
@@ -218,13 +218,13 @@ def publish(api, base, owner, approved):
     check(approved == task_hash(files), "Approval of this exact dataset hash required")
     check({p.name: checksum(p) for p in (folder/"upload").glob("*.pack")} == {f["name"]: f["sha256"] for f in files.values()},
           "Practice archives changed")
+    access(api, owner)                             # Before anything is written, so a mistyped owner cannot stick.
     slug = "e13-practice-"+approved[:12]
     freeze(folder/"request.json", dict(ref=f"{owner}/{slug}", digest=approved))
     try:
         api.dataset_status(f"{owner}/{slug}")
     except Exception as error:
         check(answer(error)[0] in (403, 404), "Kaggle did not say whether the dataset exists. Try again")
-        access(api, owner)
     else:
         print("The dataset exists already. Run check-dataset")
         return
@@ -830,6 +830,7 @@ def main():
         submitting = args.action in ("launch", "rehearse", "final")
         if submitting:
             check(args.approve_plan == digest and args.owner, "Approval of this exact plan and an owner are required")
+            check(choice.exists() and (base/"dataset.json").exists(), "Run choose and check-dataset first")
             update = read(choice)
             verify_choice(base, update)
             if not rehearsal:
