@@ -1,5 +1,10 @@
 """Measure which wrong queries the databases catch, with the real scoring function. Needs a few minutes on one CPU core.
 
+Each changed query is one of three:
+  equivalent   proven by sql_equivalence.py to give the correct result on every valid database
+  wrong        some database shows a different result. It is caught, or missed by the visible databases
+  unresolved   no proof, and no difference on any database tried. It may be wrong, so it only widens the reported range
+
     python sql_audit.py warmup dev_new dev_seen final_new final_seen     # Writes one part per set to results/sql_audit
     python sql_audit.py --merge                                          # Joins the parts into sql_audit.json
 """
@@ -10,6 +15,7 @@ import random
 import re
 import sys
 
+from sql_equivalence import RULES, proof
 from sql_mutations import constant, empty
 from sql_score import score
 from sql_structures import SCHEMAS, TOKEN
@@ -20,7 +26,8 @@ REPORT = Path(__file__).with_name("sql_audit.json")
 SETS = ("warmup", "dev_new", "dev_seen", "final_new", "final_seen")
 DOUBLE = 6             # Queries with two mistakes per task. The database selection never sees them.
 SEPARATE = ("two mistakes", "wrong column", "wrong unit")   # Not used by the generator, so reported separately.
-EXTRA = 200            # Random databases per schema, to tell a missed mistake from an equivalent query.
+EXTRA = 200            # Random databases per schema. A difference on one proves a query wrong. Agreement on all proves nothing.
+KNOWN = dict(hotels=[201])   # Numbers of further random databases that a reviewer found to show a difference.
 
 
 INTEGERS, TEXTS = ("id", "fk", "top", "num", "opt", "qty", "year"), ("name", "group", "kind", "region")
@@ -89,13 +96,24 @@ def wrong_answers(task):
 
 
 def extra_databases():
-    return {name: [connect(table_sql(name), database(name, {}, random.Random(f"sql:extra:{name}:{i}"))) for i in range(EXTRA)]
-            for name in SCHEMAS}
+    return {name: [connect(table_sql(name), database(name, {}, random.Random(f"sql:extra:{name}:{i}")))
+                   for i in [*range(EXTRA), *KNOWN.get(name, [])]] for name in SCHEMAS}
 
 
 def agrees(task, sql, connections):
     """Same result on every database. A plain comparison without the verifier, for the two side measurements."""
     return all(same(run(c, task["sql"]), run(c, sql), task["ordered"]) for c in connections)
+
+
+def classify(task, sql, passes, connections):
+    """(verdict, rules). `passes` are the scores on the visible and, if there are any, the hidden databases."""
+    rules = proof(task["sql"], sql, SCHEMAS[task["schema_name"]])
+    differs = not all(passes) or not agrees(task, sql, connections)
+    if rules is not None:
+        if differs:
+            raise RuntimeError(f"A proof in sql_equivalence.py is wrong for {sql}")
+        return "equivalent", rules
+    return ("missed" if passes[0] else "caught") if differs else "unresolved", None
 
 
 def audit(name, connections):
@@ -115,28 +133,31 @@ def audit(name, connections):
             for connection in unselected:
                 connection.close()
             last, unselected = task["id"], [connect(other["schema"], s) for s in other["databases"]]
-        verdict = "caught"
+        with_hidden = next(hidden) if ok else None
+        verdict, rules = classify(task, sql, [ok] + [with_hidden] * (with_hidden is not None),
+                                  unselected + (connections[task["schema_name"]] if ok else []))
         if ok:
-            verdict = "equivalent" if agrees(task, sql, connections[task["schema_name"]]) else "missed"
-            if kind not in SEPARATE:
-                detail = re.sub(r"'[^']*'|\b\d+\b", "v", detail)
-            row = dict(set=name, structure=task["structure"], kind=kind, verdict=verdict, passes_hidden=next(hidden))
             # No query of a final task leaves this function.
+            row = dict(set=name, structure=task["structure"], kind=kind, verdict=verdict, passes_hidden=with_hidden, rules=rules)
             passed.append(row if name in FINAL else dict(row, detail=detail, correct=task["sql"], wrong=sql))
         row = counts[f"{task['structure']}|{kind}"]
         row[verdict] += 1
-        row["caught_without_selection"] += verdict != "equivalent" and not agrees(task, sql, unselected)
+        row["missed_with_hidden"] += verdict == "missed" and bool(with_hidden)
+        row["caught_without_selection"] += verdict in ("caught", "missed") and not agrees(task, sql, unselected)
     for connection in unselected:
         connection.close()
     return dict(set=name, tasks=len({r[0]["id"] for r in rows}), counts=counts, passed=passed)
 
 
 def share(rows):
+    """The true share caught lies between at_least (every unresolved query is wrong) and at_most (every one is equivalent)."""
     total = sum(rows, Counter())
-    real = total["caught"] + total["missed"]
-    return dict(wrong=real, caught=total["caught"], share=round(total["caught"] / real, 4) if real else None,
-                share_without_selection=round(total["caught_without_selection"] / real, 4) if real else None,
-                equivalent=total["equivalent"])
+    wrong, unresolved = total["caught"] + total["missed"], total["unresolved"]
+    return dict(wrong=wrong, caught=total["caught"], missed=total["missed"], missed_with_hidden=total["missed_with_hidden"],
+                unresolved=unresolved, equivalent=total["equivalent"],
+                at_least=round(total["caught"] / (wrong + unresolved), 4) if wrong + unresolved else None,
+                at_most=round(total["caught"] / wrong, 4) if wrong else None,
+                without_selection_at_most=round(total["caught_without_selection"] / wrong, 4) if wrong else None)
 
 
 def merge(parts):
@@ -145,8 +166,9 @@ def merge(parts):
     used = [r for r in rows if r[2] not in SEPARATE]
     passed = [p for part in parts for p in part["passed"]]
     missed = [p for p in passed if p["verdict"] == "missed"]
-    equivalent = Counter((p["structure"], p["kind"]) for p in passed if p["verdict"] == "equivalent")
+    equivalent = Counter((p["structure"], p["kind"], tuple(p["rules"])) for p in passed if p["verdict"] == "equivalent")
     return dict(
+        note="Shares of our generated wrong queries, not the error rate of a model. missed_with_hidden covers only sets with hidden databases.",
         tasks={p["set"]: p["tasks"] for p in parts},
         used_by_generator=share([r[3] for r in used]),
         held_out={k: share([r[3] for r in rows if r[2] == k]) for k in SEPARATE},
@@ -157,7 +179,10 @@ def merge(parts):
         missed_counts=[dict(set=s, kind=k, passes_hidden=h, times=n) for (s, k, h), n in sorted(
             Counter((p["set"], p["kind"], str(p["passes_hidden"])) for p in missed).items())],
         missed_practice=[p for p in missed if p["set"] not in FINAL],
-        equivalent=[dict(structure=s, kind=k, times=n) for (s, k), n in sorted(equivalent.items())])
+        unresolved=[dict(set=s, structure=t, kind=k, times=n) for (s, t, k), n in sorted(
+            Counter((p["set"], p["structure"], p["kind"]) for p in passed if p["verdict"] == "unresolved").items())],
+        rules=RULES,
+        equivalent=[dict(structure=s, kind=k, rules=r, times=n) for (s, k, r), n in sorted(equivalent.items())])
 
 
 if __name__ == "__main__":

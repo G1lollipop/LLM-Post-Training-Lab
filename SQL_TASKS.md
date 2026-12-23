@@ -9,7 +9,7 @@ The model gets a question and the table definitions, and answers with one SQLite
 | `sql_structures.py` | 12 schemas, 93 query structures, the normalised skeleton |
 | `sql_tasks.py` | Splits, questions, databases, prompt, and the two load functions |
 | `sql_score.py` | `score(tasks, answers)`, the only place that uses the verifier |
-| `sql_mutations.py`, `sql_audit.py` | Automatic wrong queries and how many of them are caught |
+| `sql_mutations.py`, `sql_audit.py`, `sql_equivalence.py` | Automatic wrong queries, how many of them are caught, and proofs for changes that are not wrong |
 | `sql_tasks.json`, `sql_audit.json` | The fixed splits with hashes, and the audit counts |
 
 ## Format
@@ -19,7 +19,7 @@ A task is a dict: `id`, `structure`, `schema_name`, `schema` (`CREATE TABLE` tex
 - Answers contain only integers, text or NULL.
 - Row order counts only if the question says "Sort". Every sort ends in a unique column, so there is one correct order.
 - Questions state how to treat ties, duplicates, missing values and rows without a match.
-- The correct result is never empty, NULL or a single 0, so a query that finds nothing never scores. Totals over no rows therefore never occur, and it does not matter whether a query gives NULL or 0 for them.
+- The correct result as a whole is never empty, NULL or a single 0 (single groups can have 0), so a query that finds nothing never scores. Totals over no rows therefore never occur, and it does not matter whether a query gives NULL or 0 for them.
 - Column names are ignored. Column order and number count, and the prompt says so.
 
 ## Loading
@@ -90,25 +90,33 @@ Median of 7 runs, including the start of the process. Correct answers are the sl
 
 ## Are wrong queries caught?
 
-`sql_audit.py` makes wrong queries from each correct one and scores them, for all 1,044 warm-up, development and final tasks.
+`sql_audit.py` changes each correct query and scores the result, for all 1,044 warm-up, development and final tasks. **The shares below describe these generated queries. They are not the error rate of a model,** which makes other mistakes, and many of the generated queries are similar to each other.
 
-**Mistakes that the generator uses.** Missing filters, off-by-one bounds, wrong joins, `DISTINCT` removed or added (also inside `SUM` and `COUNT`), wrong aggregates, sort order, wrong values, negation, a constant answer and an empty result. The generator picks databases that catch them and rejects a question when it cannot. So all 13,660 are caught, in each of the 93 structures, **by construction**. Four unselected random databases would catch 96.2%.
+Each changed query falls into one of three classes:
+
+- **Equivalent:** proven to give the correct result on every valid database. Not counted.
+- **Wrong:** at least one database shows a different result.
+- **Unresolved:** no proof, and no difference on any database tried. These would widen a share to a range. There are none at the moment.
+
+**Mistakes that the generator uses.** Missing filters, off-by-one bounds, wrong joins, `DISTINCT` removed or added (also inside `SUM` and `COUNT`), wrong aggregates, sort order, wrong values and negation. The generator picks databases that catch them and rejects a question when it cannot. The audit adds constant answers and empty results. All 13,660 are caught, in each of the 93 structures, **by construction**. The first four usable random databases would catch 96.2%.
 
 **Mistakes that the generator never uses.** These are the fair test. The last two kinds were chosen before their result was known, and the tasks were not changed because of it.
 
-| Kind | Count | Caught by the 4 visible databases |
-|---|---:|---:|
-| Two mistakes from the list above | 5,640 | 99.9% |
-| Wrong column: another column of the same table and type | 9,067 | **99.1%** |
-| Wrong unit: counts the different values of a column instead of rows | 985 | **95.6%** |
+| Kind | Wrong | Caught by the visible databases | Missed | Missed outside warm-up | Of these, hidden databases miss too |
+|---|---:|---:|---:|---:|---:|
+| Two mistakes from the list above | 5,640 | 99.9% | 8 | 6 | 1 |
+| Wrong column: another column of the same table and type | 9,067 | **99.1%** | 78 | 62 | 29 |
+| Wrong unit: counts the different values of a column instead of rows | 986 | **95.5%** | 44 | 32 | 9 |
 
-129 of these 15,692 wrong queries passed. Of the 100 in development and final sets, the hidden databases reject 61. So a wrong query can earn a reward in training, mostly when a wrong column happens to give the same result. Counting different values is the weakest spot. `sql_audit.json` has the numbers for each structure. For final tasks it holds only counts, no queries.
+So a wrong query can earn a reward in training. Counting different values is the weakest spot. "Wrong unit" only replaces `COUNT(*)`, and only with columns of one table. `sql_audit.json` has the numbers for each set, kind and structure. For final tasks it holds only counts, no queries.
 
-**Equivalent changes** do not alter the meaning and are not counted. They also gave the correct result on 200 other databases. Among the mistakes that the generator uses there are 1,680, of three kinds:
+**Proofs of equivalence.** `sql_equivalence.py` rewrites both queries with seven rules that never change the result. If they become the same query, they are equivalent. The proofs assume what the table definitions promise: integers, unique ids and names, no NULL except where allowed, and a row for every foreign key. The audit stops if any database contradicts a proof. Among the mistakes that the generator uses, 1,680 changes are equivalent:
 
-- `DISTINCT` added where rows or counted ids are already unique (87 structures).
-- `JOIN` changed to `LEFT JOIN` where a later condition removes the extra rows, or where every row has a match (35 structures).
-- `LIMIT 1` added to a result that always has one row (14 structures).
+- `DISTINCT` added where rows or counted ids are already different (996).
+- `JOIN` changed to `LEFT JOIN` where every row has a match or a later condition removes the others (528).
+- `LIMIT 1` added to a result that always has one row (156).
+
+An earlier version called a query equivalent when it agreed on 200 random databases. A reviewer found a database that showed one of them to be wrong. That case is now a test.
 
 ## Examples
 
