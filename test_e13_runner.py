@@ -125,6 +125,50 @@ class Guards(unittest.TestCase):
         app.main(*self.args, 0.)
         app.start.with_options.assert_called_with(timeout=int(retry["remaining"]))
 
+    def test_two_missing_ledgers(self):
+        app, call = self.claimed()
+        app.runs.read_file.side_effect = FileNotFoundError
+        call.get.side_effect = app.modal.exception.FunctionCallError("before ledger")
+        now = app.read_queue()["claim-0"]["submitted"]
+        with patch.object(app.time, "time", return_value=now+5):
+            app.reconcile(0, "call")
+            app.main(*self.args, 0.)
+        for owner in ("unstarted", "call-2"):
+            with self.subTest(owner=owner), patch.object(app, "journal", Journal(app.journal)), \
+                    patch.object(app, "queue", Store(app.queue)), patch.object(app.time, "time", return_value=now+8):
+                if owner != "unstarted":
+                    call.object_id = owner
+                    app.checkpoint(app.read_queue(), "started-1", owner)
+                app.reconcile(1, owner)
+                rows = e13.history(app.read_queue())
+                result = rows[-1][1]
+                self.assertEqual(result["lost"]["owner"], owner)
+                self.assertEqual(result["seconds"], 0 if owner == "unstarted" else 3)
+                self.assertEqual(result["total"], 5 + result["seconds"])
+                self.assertRaisesRegex(ValueError, "Attempt or time limit", app.main, *self.args, 0.)
+        self.assertEqual(app.start.with_options.return_value.spawn.call_count, 2)
+
+    def test_no_eligible_rate_blocks_retry(self):
+        app, _ = self.claimed()
+        ticket = app.read_queue()["claim-0"]
+        for i in range(1, len(stats.PLAN["tuning"]["rates"])+1):
+            app.settle(ticket, [dict(owner="call", state="done", start=0, beat=1, seal="digest")])
+            job = f"tune-{i}"
+            ticket = submit(e13.history(app.read_queue()), job, "december", sources=e13.manifest())
+            ticket.update(payload=hashlib.sha256(b"x").hexdigest(), submitted=app.time.time())
+            app.checkpoint(app.read_queue(), f"claim-{i}", ticket)
+            app.checkpoint(app.read_queue(), f"started-{i}", "call")
+
+        def no_rate(*_):
+            return stats.pick_shared([[0.] * i] * 2, 1.)
+
+        with TemporaryDirectory() as tmp, patch.object(e13, "verify_tasks"), patch.object(e13, "verify_seal"), \
+                patch.object(e13, "verify_training"), patch.object(e13, "selection", no_rate):
+            self.assertRaises(stats.NoEligibleRate, e13.run_job, stats, Path(tmp), "model", ticket, b"x", "call",
+                              Mock(), Mock(), Mock(return_value=0))
+            app.settle(ticket, read(Path(tmp) / job / "ledger.json")["attempts"])
+        self.assertRaisesRegex(ValueError, "No eligible learning rate", app.main, job, *self.args[1:], 0.)
+
     def test_unstarted_and_expired_owner(self):
         app, call = self.claimed(started=False)
         app.runs.read_file.side_effect = FileNotFoundError

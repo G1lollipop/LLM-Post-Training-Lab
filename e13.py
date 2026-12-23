@@ -76,6 +76,7 @@ def next_job(plan, rows, sources):
     name = next(jobs)
     for ticket, result in rows:
         check(ticket["sources"] == sources and ticket["job"] == name, "Code, plan or queue changed")
+        check(not result.get("no_rate"), "No eligible learning rate. Stop for review.")
         if result["done"]:
             name = next(jobs, None)
     return name
@@ -375,7 +376,11 @@ def run_job(stats, root, model, ticket, payload, owner, commit, verify_model, ex
         else:
             verify_training(folder, fixed, plan)
         if job == f"tune-{len(plan['tuning']['rates'])}":
-            freeze(choice_path, selection(stats, root))
+            try:
+                freeze(choice_path, selection(stats, root))
+            except stats.NoEligibleRate:
+                ledger.entries[-1]["no_rate"] = True
+                raise
         freeze(folder / "seal.json", seal(folder))
         ledger.beat()
         ledger.entries[-1]["seal"] = checksum(folder / "seal.json")

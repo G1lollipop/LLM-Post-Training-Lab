@@ -136,6 +136,8 @@ def settle(ticket, entries, lost=None):
     result = dict(ticket=task_hash(ticket), done=last["state"] == "done", seconds=used, lost=lost,
                   elapsed=max(elapsed, used), seal=last.get("seal"),
                   total=sum(e["beat"]-e["start"] for e in entries))
+    if last.get("no_rate"):
+        result["no_rate"] = True
     records = read_queue()
     index = ticket["index"]
     check(records.get(f"claim-{index}") == ticket and records.get(f"started-{index}") == last["owner"],
@@ -146,7 +148,10 @@ def settle(ticket, entries, lost=None):
 
 def reconcile(index, owner):
     """Fence an unstarted slot, recover a durable result, or charge a confirmed interruption."""
-    ticket, started, entries, records = slot(index)
+    raw = slot(index)
+    ticket, started, entries, records = raw
+    if not entries and ticket["lost"] and "start" in ticket["lost"]:
+        entries = [ticket["lost"]]
     check(f"result-{index}" not in records and owner == (started or "unstarted"), "Wrong owner or settled slot")
     if owner == "unstarted":
         check(len(entries) == ticket["attempt"]-1, "Unexpected ledger for unstarted call")
@@ -162,7 +167,7 @@ def reconcile(index, owner):
         else:
             check(len(entries) == ticket["attempt"] and entries[-1]["state"] == "done",
                   "Successful call without a completed ledger")
-        check(slot(index) == (ticket, started, entries, records), "Slot changed during recovery. Inspect again")
+        check(slot(index) == raw, "Slot changed during recovery. Inspect again")
     if len(entries) == ticket["attempt"]:
         last = entries[-1]
         check(last["owner"] == owner, "Ledger owner changed")
@@ -178,8 +183,9 @@ def reconcile(index, owner):
         used = min(ticket["remaining"], max(0, now-start)) if owner != "unstarted" else 0
         missing = dict(owner=owner, state="lost", start=start, beat=start+used)
         return settle(ticket, entries+[missing], lost=missing)
+    check(len(entries) == ticket["attempt"], "Inconsistent interrupted ledger")
     last = entries[-1]
-    check(len(entries) == ticket["attempt"] and last["state"] == "running" and last["owner"] == owner,
+    check(last["state"] == "running" and last["owner"] == owner,
           "Inconsistent interrupted ledger")
     last["beat"] = max(last["beat"], min(now, last["start"]+ticket["remaining"]))
     return settle(ticket, entries, lost=dict(owner=owner, beat=last["beat"]))
