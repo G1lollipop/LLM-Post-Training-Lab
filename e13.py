@@ -10,13 +10,14 @@ import time
 from e10_data import HERE, SOURCES as BASE, check, checksum, freeze, order_hash, read
 from e10_job import Ledger, supervise
 from evaluate_gsm8k import _atomic_json
+from sql_method import update_settings
 from sql_probe import SOURCES, file_hash
 from sql_score import load_file, task_hash
 
 PLAN = HERE / "e13_plan.json"
 PROBE = read(HERE / "sql_probe.json")
 ARMS = ("grpo", "positive")
-CLOUD = (*SOURCES, "e13", "e13_modal", "e13_stats")
+CLOUD = (*SOURCES, "sql_update", "e13", "e13_modal", "e13_stats")
 
 
 def manifest():
@@ -32,6 +33,8 @@ def schedule(plan):
     main = [seed for month in months for seed in seeds[month]]
     check(len(set(main)) == len(main) == 10 and seeds["tuning"] not in main, "Expected ten distinct pairs")
     check(tuple(plan["arms"]) == ARMS and sorted(set(rates)) == rates and rates[0] > 0, "Invalid arms or rates")
+    if "update" in plan["online"]:
+        check(update_settings("grpo", plan["online"])["dtype"] == "bfloat16", "The warm-up and the scoring only load bfloat16")
     jobs = {"start": (months[0], seeds["tuning"], None)}
     for i, rate in enumerate(rates):
         jobs[f"tune-{i+1}"] = (months[0], seeds["tuning"], rate)
@@ -256,6 +259,7 @@ def verify_training(folder, ticket, plan):
         tasks = data[f"{key}:{ticket['seed']}"][:recipe["updates"] * recipe["batch"]]
         check(settings == progress["settings"] and settings["seed"] == ticket["seed"] and
               settings["phase"] == phase and settings["recipe"] == recipe and
+              settings["update"] == update_settings(phase, recipe) and
               settings["order_sha256"] == order_hash([t["id"] for t in tasks]), "Training settings changed")
         check(progress["adapter_sha256"] == checksum(base / "adapter/adapter_model.safetensors"), "Adapter changed")
         steps = read(base / "metrics.json")["steps"]

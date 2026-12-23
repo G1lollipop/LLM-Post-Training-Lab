@@ -17,6 +17,7 @@ from e12_train import grpo_update, trace_update
 from evaluate_gsm8k import _atomic_json, _atomic_jsonl
 from night_worker import restore, save_state
 from sql_data import grade, guard, messages
+from sql_method import update_settings
 from sql_score import task_hash
 from train_grpo import TEMP, advantages
 
@@ -118,6 +119,8 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_fi
 
     Every update has its own random seed. So both arms sample with the same random numbers at each update, although
     their answers differ once the weights do. Only update 1 is a comparison on identical samples.
+
+    With the method `shared_prompt`, `kl` and `entropy` are None except at the diagnosed updates. See update_settings.
     """
     folder, online = Path(folder), phase in ARMS
     check(online or phase == "warmup", f"Unknown phase {phase}")
@@ -126,8 +129,10 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_fi
     size, last = recipe["batch"], recipe["updates"]
     check(last * size <= len(tasks), "Not enough tasks")
     check(not online or recipe["temperature"] == TEMP, "The loss uses the sampling temperature")
+    update = update_settings(phase, recipe)
+    fast = update["method"] == "shared_prompt"
     folder.mkdir(parents=True, exist_ok=True)
-    config = dict(phase=phase, seed=seed, recipe=recipe, order_sha256=order_hash([t["id"] for t in tasks[:last * size]]),
+    config = dict(phase=phase, seed=seed, recipe=recipe, update=update, order_sha256=order_hash([t["id"] for t in tasks[:last * size]]),
                   model_sha256=checksum(Path(model_path) / "config.json"),
                   start_sha256=checksum(Path(start) / "adapter_model.safetensors") if start else None)
     freeze(folder / "settings.json", config)
@@ -139,6 +144,10 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_fi
         return
     seed_everything(seed)
     tok, model, names, params = load_policy(model_path, start)
+    check(str(model.get_base_model().dtype) == "torch." + update["dtype"], "The model was not loaded in the number format of the settings")
+    if fast:                                       # Now, and not in the middle of a run.
+        check(max(len(prompt_ids(tok, t)) for t in tasks[:last * size]) + recipe["cap"] <= update["max_tokens"],
+              "The longest prompt with a full answer is longer than max_tokens")
     opt = torch.optim.AdamW(params, lr=recipe["lr"], weight_decay=0.)
     origin = [p.detach().clone() for p in params]
     state, states = dict(config, names=names), sorted(folder.glob("state-*.pt"))
@@ -169,8 +178,13 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_fi
                 torch.cuda.empty_cache()
             training = time.perf_counter()
             try:
-                stats = grpo_update(model, opt, params, sequences, w.flatten(), tok.pad_token_id, recipe["micro"])
-                check(all(math.isfinite(x) for x in stats.values()), "Nonfinite loss")
+                if fast:
+                    from sql_update import online_update
+                    stats = online_update(model, opt, params, sequences, w.flatten(), tok.pad_token_id,
+                                          diagnosed=done + 1 in update["diagnosed"], max_tokens=update["max_tokens"])
+                else:
+                    stats = grpo_update(model, opt, params, sequences, w.flatten(), tok.pad_token_id, recipe["micro"])
+                check(all(math.isfinite(x) for x in stats.values() if x is not None), "Nonfinite loss")
             except (ValueError, RuntimeError) as error:
                 if not keep_finite or (str(error) not in ("Nonfinite loss", "Nonfinite weights")
                                        and "is non-finite" not in str(error)):

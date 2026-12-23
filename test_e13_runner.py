@@ -19,6 +19,8 @@ import sql_data
 import sql_score
 import sql_tasks
 import sql_train
+import sql_update
+from sql_method import PROPOSED
 from e10_data import checksum, read
 from sql_score import task_hash
 from test_e12 import tiny_model
@@ -372,6 +374,12 @@ class Guards(unittest.TestCase):
 
 class Rehearsal(unittest.TestCase):
     def test_full_chain(self):
+        self.rehearse(None)
+
+    def test_full_chain_with_shared_prompts(self):
+        self.rehearse(dict(PROPOSED, max_tokens=200, diagnosed=[1]))
+
+    def rehearse(self, method):
         with ExitStack() as stack:
             patching = lambda obj, key, value: stack.enter_context(patch.object(obj, key, value))
             home = Path(stack.enter_context(TemporaryDirectory()))
@@ -387,6 +395,10 @@ class Rehearsal(unittest.TestCase):
             plan = read(e13.PLAN)
             plan["warmup"].update(batch=1, updates=1, micro=1)
             plan["online"].update(batch=1, updates=2, group=2, micro=2, cap=2)
+            if method:
+                plan["online"].update(update=method)
+                self.assertRaisesRegex(ValueError, "does not use micro", e13.schedule, plan)
+                del plan["online"]["micro"]
             plan["tuning"].update(samples=2, tasks=4, structures=4)
             plan["final"].update(structures=6, tasks_per_structure=1)
             path = home / "plan.json"
@@ -466,15 +478,16 @@ class Rehearsal(unittest.TestCase):
             for job, (month, _, _) in e13.schedule(plan).items():
                 if job == "tune-1":
                     # One ineligible rate. The first rollout still has to match its paired arm.
-                    update = sql_train.grpo_update
+                    module, name = (sql_update, "online_update") if method else (sql_train, "grpo_update")
+                    update = getattr(module, name)
                     failures = [True]
 
-                    def diverge(*args):
+                    def diverge(*args, **options):
                         if failures:
                             failures.pop()
                             raise ValueError("Nonfinite loss")
-                        return update(*args)
-                    with patch.object(sql_train, "grpo_update", diverge):
+                        return update(*args, **options)
+                    with patch.object(module, name, diverge):
                         run(job, month)
                     self.assertEqual(read(root / job / "grpo/adapter/progress.json")["updates"], 0)
                     continue
@@ -482,6 +495,8 @@ class Rehearsal(unittest.TestCase):
                     with patch.object(sql_train, "prune", interrupt):
                         self.assertRaises(InterruptedError, run, job, month)
                     state = root / job / "grpo/state-001.pt"
+                    recorded = read(root / job / "grpo/settings.json")["update"]
+                    self.assertEqual(recorded, method or dict(method="grpo_update", dtype="bfloat16", micro=2))
                     before = checksum(state)
                     self.assertNotEqual(read(root / plan["tuning"]["selection_file"])["rate_index"], 0)
                 if job == "final":
