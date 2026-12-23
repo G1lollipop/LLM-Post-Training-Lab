@@ -3,6 +3,7 @@ from contextlib import ExitStack, nullcontext, redirect_stdout
 import hashlib
 import io
 import json
+import pickle
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -154,6 +155,67 @@ class Guards(unittest.TestCase):
         self.assertRaisesRegex(ValueError, "conflict", app.read_queue, restore=True)
         del app.journal[sorted(app.journal)[1]]
         self.assertRaisesRegex(ValueError, "Missing queue history", app.read_queue)
+
+    def test_restarted_owner(self):
+        app, call = self.claimed()
+        ticket = app.read_queue()["claim-0"]
+        with patch.object(app.modal, "current_function_call_id", return_value="call"), \
+                patch.object(app, "signal"), patch.dict(app.os.environ):
+            with self.assertRaisesRegex(app.modal.exception.FunctionCallError, "Slot already claimed") as error:
+                app.execute(ticket, b"x", "start")
+        app.runs.reload.assert_not_called()
+        call.get.side_effect = pickle.loads(pickle.dumps(error.exception))
+        content = b"sealed"
+        for state in ("running", "done"):
+            with self.subTest(state=state), patch.object(app, "journal", Journal(app.journal)), \
+                    patch.object(app, "queue", Store(app.queue)):
+                entry = dict(owner="call", state=state, start=1, beat=5, seal=hashlib.sha256(content).hexdigest())
+                ledger = json.dumps(dict(attempts=[entry])).encode()
+                app.runs.read_file.side_effect = lambda name: [content if name.endswith("seal.json") else ledger]
+                app.reconcile(0, "call")
+                result = app.read_queue()["result-0"]
+                self.assertEqual(result["done"], state == "done")
+                self.assertEqual(bool(result["lost"]), state == "running")
+
+    def test_interrupted_publication(self):
+        app, call = self.claimed()
+        app.settle(app.read_queue()["claim-0"], [dict(owner="call", state="failed", start=1, beat=5)])
+        records = app.read_queue()
+        for i, (key, value) in enumerate(records.items()):
+            before = dict(list(records.items())[:i])
+            after = {**before, key: value}
+            files = Journal((k, v) for k, v in app.journal.items() if int(k.removeprefix("pending-")[:4]) < i)
+            locks = Store((k, app.queue[k]) for k in before)
+            for stop in ("saved", "locked", "published"):
+                with self.subTest(key=key, stop=stop), patch.object(app, "journal", Journal(files)), \
+                        patch.object(app, "queue", Store(locks)):
+                    def interrupt(name, data):
+                        if stop != "locked" or name.startswith("pending-"):
+                            save(name, data)
+                        if name.startswith("pending-") == (stop == "saved"):
+                            raise InterruptedError
+                    save = app.save_snapshot
+                    with patch.object(app, "save_snapshot", interrupt):
+                        self.assertRaises(InterruptedError, app.checkpoint, before, key, value)
+                    if stop == "saved":
+                        self.assertNotIn(key, app.queue)
+                        if i:
+                            self.assertEqual(app.read_queue(restore=True), before)
+                            app.checkpoint(before, key, value)
+                        else:
+                            app.initialize(value)
+                    if stop == "locked":
+                        self.assertRaises(ValueError, app.read_queue)
+                        with patch.dict(app.queue, clear=True):
+                            self.assertRaises(ValueError, app.read_queue, restore=True)
+                        pending = f"pending-{i:04}-{app.queue[key]}.json"
+                        with patch.dict(app.journal, {pending: json.dumps({**after, key: "wrong"}).encode()}):
+                            self.assertRaisesRegex(ValueError, "Pending snapshot", app.read_queue, restore=True)
+                        self.assertRaises(ValueError, app.read_queue)
+                    self.assertEqual(app.read_queue(restore=True), after)
+                    self.assertEqual(app.read_queue(restore=True), after)
+        app.start.with_options.return_value.spawn.assert_called_once()
+        call.get.assert_not_called()
 
     def test_competing_settlement(self):
         app, call = self.claimed()

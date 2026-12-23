@@ -29,40 +29,70 @@ journal = modal.Volume.from_name("llm-lab-e13-journal", create_if_missing=True, 
 queue = modal.Dict.from_name("llm-lab-e13-queue", create_if_missing=True)
 
 
+def next_key(i):
+    return "plan" if not i else f"{('claim', 'started', 'result')[(i-1)%3]}-{(i-1)//3}"
+
+
+def save_snapshot(name, data):
+    with journal.batch_upload() as batch:
+        batch.put_file(io.BytesIO(json.dumps(data).encode()), "/" + name)
+
+
 def checkpoint(records, key, value):
-    """One immutable Volume snapshot per transition. Dict entries only arbitrate concurrent writers."""
+    """Persist the candidate before electing a writer. Only the winner may publish."""
     if records:
         check(read_queue() == records, "Queue changed before publication")
-    check(key not in records and queue.put(key, task_hash(value), skip_if_exists=True), "Slot already claimed")
+    check(key == next_key(len(records)), "Slot already claimed")
     updated = {**records, key: value}
-    name = f"{len(records):04}-{task_hash(updated)}.json"
-    with journal.batch_upload() as batch:
-        batch.put_file(io.BytesIO(json.dumps(updated).encode()), "/" + name)
+    digest = task_hash(updated)
+    name = f"{len(records):04}-{digest}.json"
+    try:
+        save_snapshot("pending-" + name, updated)
+    except FileExistsError:
+        check(json.loads(b"".join(journal.read_file("pending-" + name))) == updated, "Changed candidate")
+    check(queue.put(key, digest, skip_if_exists=True), "Slot already claimed")
+    save_snapshot(name, updated)
     check(read_queue() == updated, "Queue changed during publication")
 
 
 def initialize(approve_plan):
     check(approve_plan == file_hash(e13.PLAN), "Wrong plan")
-    check(not journal.listdir("/") and not runs.listdir("/") and not dict(queue.items()),
-          "Existing experiment. Restore its history instead")
+    check(all(Path(f.path).name.startswith("pending-0000-") for f in journal.listdir("/"))
+          and not runs.listdir("/") and not dict(queue.items()), "Existing experiment. Restore its history instead")
     checkpoint({}, "plan", approve_plan)
 
 
 def read_queue(*, restore=False):
-    names = sorted(Path(f.path).name for f in journal.listdir("/"))
-    check(names and all(name.startswith(f"{i:04}-") for i, name in enumerate(names)),
-          "Missing queue history. Restore the journal or initialize a new experiment explicitly")
-    data = json.loads(b"".join(journal.read_file(names[-1])))
-    check(data.get("plan") == file_hash(e13.PLAN) and len(data) == len(names), "Wrong plan or queue length")
-    prefix = {}
+    files = {Path(f.path).name for f in journal.listdir("/")}
+    names = sorted(name for name in files if not name.startswith("pending-"))
+    check(all(name.startswith(f"{i:04}-") for i, name in enumerate(names)),
+          "Missing queue history. Restore the journal")
+    data = json.loads(b"".join(journal.read_file(names[-1]))) if names else {}
+    check(len(data) == len(names) and (not names or data.get("plan") == file_hash(e13.PLAN)),
+          "Wrong plan or queue length")
+    prefix, want = {}, {}
     for i, (key, value) in enumerate(data.items()):
         prefix[key] = value
-        expected = "plan" if not i else f"{('claim', 'started', 'result')[(i-1)%3]}-{(i-1)//3}"
-        check(key == expected and names[i] == f"{i:04}-{task_hash(prefix)}.json", "Broken queue history")
+        want[key] = task_hash(prefix)
+        check(key == next_key(i) and names[i] == f"{i:04}-{want[key]}.json", "Broken queue history")
     locks = dict(queue.items())
-    want = {key: task_hash(value) for key, value in data.items()}
+    i = len(names)
+    key = next_key(i)
+    if restore and key in locks:
+        name = f"{i:04}-{locks[key]}.json"
+        check(locks.items() - want.items() == {(key, locks[key])}
+              and "pending-" + name in files, "Queue locks conflict with the journal. Stop for review")
+        candidate = json.loads(b"".join(journal.read_file("pending-" + name)))
+        check(list(candidate) == [*data, key] and task_hash({k: candidate[k] for k in data}) == task_hash(data)
+              and candidate["plan"] == file_hash(e13.PLAN) and task_hash(candidate) == locks[key],
+              "Pending snapshot does not match the locked transition")
+        check(dict(queue.items()) == locks, "Concurrent lock change")
+        save_snapshot(name, candidate)
+        return read_queue(restore=True)
+    check(names, "Missing queue history. Restore the journal or initialize a new experiment explicitly")
     check(locks.items() <= want.items(), "Queue locks conflict with the journal. Stop for review")
-    if restore:
+    if restore and locks != want:
+        check(not any(f.startswith(f"pending-{i:04}-") for f in files), "Uncertain pending lock. Stop for review")
         for key in want.keys() - locks.keys():
             check(queue.put(key, want[key], skip_if_exists=True), "Concurrent lock change")
         locks = dict(queue.items())
@@ -156,6 +186,15 @@ def reconcile(index, owner):
 
 
 def execute(ticket, payload, kind):
+    # Disabling pickle also disables Dict.items() in the worker. Type failures here
+    # so recovery can distinguish a remote exception from a local client error.
+    try:
+        return timed_attempt(ticket, payload, kind)
+    except Exception as error:
+        raise modal.exception.FunctionCallError(repr(error)) from error
+
+
+def timed_attempt(ticket, payload, kind):
     # Modal starts the function timeout after startup. Count startup against the same deadline as well.
     def expired(*_):
         raise ValueError("Attempt deadline reached")
