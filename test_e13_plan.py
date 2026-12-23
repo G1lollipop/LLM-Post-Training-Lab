@@ -6,6 +6,7 @@ import numpy as np
 
 import e13_stats as e
 from e10_data import HERE, read
+import sql_probe
 
 SAVED = read(HERE / "e13_simulation.json")
 
@@ -110,6 +111,15 @@ class RateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 e.pick_shared(bad, start)
 
+    def test_tuning_score_weights_structures_equally(self):
+        sizes = [107] + [1] * 57
+        records = [dict(structure=i, samples=[int(i == 0)] * 8) for i, n in enumerate(sizes) for _ in range(n)]
+        self.assertAlmostEqual(e.tuning_score(records), 1 / 58)            # Pooled over tasks it would be 107 / 164.
+        with self.assertRaises(ValueError):
+            e.tuning_score(records[1:])
+        with self.assertRaises(ValueError):
+            e.tuning_score([dict(records[0], samples=[1] * 7)] + records[1:])
+
     def test_different_rates_are_counted_by_index(self):
         """With flat curves the arms often get different rates, and still have no true gap."""
         row = e.simulate_choice(curve="identical, flat", method="per arm", trials=2000)
@@ -153,22 +163,33 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(every), len(set(every)))
 
     def test_cost(self):
-        self.assertLessEqual(e.COST["cap_usd"]["december"], 11.5)
         for phase in ("december", "january"):
             self.assertAlmostEqual(next(r for r in SAVED["cost"] if r["name"] == phase)["usd"], e.expected(phase))
-            self.assertLess(e.expected(phase), e.COST["stop_if_projected_usd_above"][phase])
-            for slower in (0.8, 1.0, 1.1, 1.15, 1.3, 2.0):
+            for slower in (0.8, 1.0, 1.1, 1.15, 1.25, 1.3, 2.0):
                 run = e.spending(phase, slower)
-                self.assertLess(run["usd"], e.COST["cap_usd"][phase])
-                self.assertEqual((run["stopped"], run["complete"]), (slower > 1.15, slower <= 1.15), run)
+                self.assertLessEqual(run["charged_usd"], e.COST["hard_limit_usd"][phase])
+                self.assertEqual(run["state"] == "stopped, too slow", slower > 1.25)
+        self.assertEqual([e.spending("december", s)["pairs"] for s in (1.0, 1.1, 1.15, 1.25)], [5, 5, 4, 4])
+        self.assertEqual([e.spending("january", s, postponed=1)["state"] for s in (1.0, 1.15)], ["complete"] * 2)
+        self.assertEqual(SAVED["guard"][0], e.spending("december"))
+        self.assertEqual(SAVED["ceilings"], {j: e.ceiling(j) for j in e.COST["limits"]["seconds"]})
+
+    def test_ceiling_is_the_probe_formula(self):
+        probe = read(HERE / "sql_probe.json")
+        limit, own = probe["limits"], e.COST["limits"]
+        overhead = own["attempts"] * (2 * limit["startup_seconds"] + limit["slack_seconds"])
+        for job, cap in own["seconds"].items():
+            self.assertAlmostEqual(e.ceiling(job), (cap + overhead) * sql_probe.job_rate("fit", upper=True))
+            self.assertGreater(cap, 1.35 * e.seconds(job))
+        self.assertAlmostEqual(e.ceiling("pair", used=1000, attempts=1), (3500 + 300) * e.price(True))
 
     def test_guard(self):
-        for job in ("start", "tune", "pair", "final"):
-            self.assertGreater(e.COST["limits"]["seconds"][job], 1.1 * e.seconds(job))
-        self.assertFalse(e.may_start("december", "pair", e.COST["cap_usd"]["december"] - e.ceiling("pair") + 0.01))
-        room = e.COST["cap_usd"]["january"] - e.ceiling("final")
-        self.assertFalse(e.may_start("january", "pair", room - e.ceiling("pair") + 0.01))
-        self.assertTrue(e.may_start("january", "final", room - 0.01))
+        limit = e.COST["hard_limit_usd"]
+        self.assertEqual(limit["december"], 11.5)
+        edge = limit["december"] - e.ceiling("pair")                       # No room for a final scoring in December.
+        self.assertEqual([e.may_start("december", "pair", edge + d) for d in (-0.01, 0.01)], [True, False])
+        edge = limit["january"] - e.ceiling("pair") - e.ceiling("final")
+        self.assertEqual([e.may_start("january", "pair", edge + d) for d in (-0.01, 0.01)], [True, False])
         self.assertEqual(e.jobs("december").count("pair") + e.jobs("january").count("pair"), 10)
         self.assertNotIn("final", e.jobs("december"))
 

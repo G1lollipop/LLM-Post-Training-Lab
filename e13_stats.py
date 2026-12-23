@@ -141,6 +141,19 @@ def pick(scores, usable=True):
     return (scores >= best - PLAN["tuning"]["tie"] - 1e-12).argmax(-1)
 
 
+def tuning_score(records):
+    """Score of one run from its development records, each with `structure` and 8 `samples` of 0 or 1, where 1 means
+    correct on all 8 databases. Mean over samples, then over the tasks of a structure, then over structures."""
+    want, by = PLAN["tuning"], {}
+    for r in records:
+        if len(r["samples"]) != want["samples"] or not set(r["samples"]) <= {0, 1}:
+            raise ValueError("Expected 8 samples of 0 or 1 for every task")
+        by.setdefault(r["structure"], []).append(float(np.mean(r["samples"])))
+    if (len(records), len(by)) != (want["tasks"], want["structures"]):
+        raise ValueError("Incomplete development set")
+    return float(np.mean([np.mean(v) for v in by.values()]))
+
+
 def pick_shared(scores, start):
     """The rate for both arms. scores: arms x rates, NaN for a run that stopped on a non-finite value. start: score of the
     warm-up checkpoint. A rate that makes one arm diverge is out for both."""
@@ -234,31 +247,37 @@ def expected(phase, slower=1.0):
     return sum(map(seconds, jobs(phase))) * slower * price()
 
 
-def ceiling(job):
-    """USD if a job uses its whole time cap and every start-up, at the upper price."""
+def ceiling(job, used=0, attempts=None):
+    """The most that a job can still cost in USD: the rest of its time cap, and the start-ups and slack of its remaining
+    attempts, at the upper price. The same formula as in sql_probe.py. The runner must import this one."""
     limit = COST["limits"]
-    return (limit["seconds"][job] + limit["attempts"] * (limit["startup_seconds"] + limit["slack_seconds"])) * price(True)
+    attempts = limit["attempts"] if attempts is None else attempts
+    overhead = attempts * (limit["startups_per_attempt"] * limit["startup_seconds"] + limit["slack_seconds"])
+    return (limit["seconds"][job] - used + overhead) * price(True)
 
 
-def may_start(phase, job, spent):
-    """The spending guard. A job starts only if its own ceiling still fits the cap of the phase. In January the ceiling
-    of the final scoring is kept free as well."""
+def may_start(phase, job, charged, **left):
+    """The rolling guard. charged: everything used in this phase so far, at the upper price. A job starts only if that and
+    the most it can still cost fit the hard limit. In January the ceiling of the final scoring is kept free as well."""
     reserve = ceiling("final") if phase == "january" and job != "final" else 0
-    return spent + ceiling(job) + reserve <= COST["cap_usd"][phase]
+    return charged + ceiling(job, **left) + reserve <= COST["hard_limit_usd"][phase]
 
 
-def spending(phase, slower=1.0):
-    """Follow the guard through one phase. `slower` multiplies every expected time. After the first long job, the phase
-    stops for a decision if its projected total is above the limit."""
-    spent, done = 0.0, []
-    for job in jobs(phase):
-        if not may_start(phase, job, spent):
+def spending(phase, slower=1.0, postponed=0):
+    """Follow the guard through one phase. `slower` multiplies every expected time. postponed: pairs that December left for
+    January. A stop pauses the plan. Nothing after it runs."""
+    todo, done, time = ["pair"] * postponed + jobs(phase), [], 0.0
+    state = "complete"
+    for job in todo:
+        if not may_start(phase, job, time * price(True)):
+            state = "paused by the limit"
             break
-        spent, done = spent + slower * price() * seconds(job), done + [job]
-        if job != "start" and len(set(done) - {"start"}) == 1 and done.count(job) == 1 \
-                and expected(phase, slower) > COST["stop_if_projected_usd_above"][phase]:
-            return dict(phase=phase, slower=slower, stopped=True, pairs=done.count("pair"), complete=False, usd=spent)
-    return dict(phase=phase, slower=slower, stopped=False, pairs=done.count("pair"), complete=done == jobs(phase), usd=spent)
+        time, done = time + slower * seconds(job), done + [job]
+        if job in ("tune", "pair") and not {"tune", "pair"} & set(done[:-1]) and slower > COST["stop_if_slower_than"]:
+            state = "stopped, too slow"
+            break
+    return dict(phase=phase, slower=slower, postponed=postponed, state=state, pairs=done.count("pair"), usd=time * price(),
+                charged_usd=time * price(True))
 
 
 # ---- Everything in the plan ----
@@ -280,7 +299,8 @@ def everything(workers=2):
         ("final, 30 models", [seconds("final")]), ("final, 15 models", [seconds("final", models=15)]),
         ("december", map(seconds, jobs("december"))), ("january", map(seconds, jobs("january"))))
         for t in [list(t)]]
-    guard = [spending(p, s) for p in ("december", "january") for s in (1.0, 1.15, 1.3)]
+    guard = [spending(p, s) for p in ("december", "january") for s in (1.0, 1.1, 1.15, 1.3)] + [
+        spending("january", s, postponed=1) for s in (1.0, 1.15)]
     return dict(spread={k: list(v) for k, v in SPREAD.items()}, curves=CURVES, main=main, more_seeds=more, choice=choice, cost=cost,
                 guard=guard, ceilings={j: ceiling(j) for j in COST["limits"]["seconds"]})
 

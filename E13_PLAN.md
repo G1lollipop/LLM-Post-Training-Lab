@@ -10,15 +10,15 @@ Proposal of 22 December 2026, revised after review. Nothing has run and nothing 
 2. **Even ten pairs may end inconclusive.** I expect a 95% interval of about ±5 points, with ±3 to ±7 plausible. A true gain of 5 points would be found 46% of the time, and 8 points 87%.
 3. **Both arms use one shared learning rate,** chosen on a separate seed. The verdict is about the two arms at that rate, not about each method at its best. If the arms prefer different rates, the two can differ a lot.
 4. **The start is high, so large differences are unlikely.** Only about 11 points can be gained without solving structures that the model never solves today.
-5. **Expected cost: $8.60 in December and $6.18 in January,** $14.78 together. The caps are $10.50 and $8.00.
+5. **Expected cost: $8.60 in December and $6.18 in January,** $14.78 together. The hard limits are $11.50 and $10.50.
 
 ## Decisions for the owner
 
-| Decision | Expected | Cap | Note |
+| Decision | Expected | Hard limit | Note |
 |---|---:|---:|---|
-| 1. December: tuning and pairs 61 to 65 | $8.60 | $10.50 | Gives no result on its own |
-| 2. January: pairs 66 to 70 and the final scoring | $6.18 | $8.00 | A separate approval, from the January credit |
-| Alternative: stop at five pairs and score them in December | $9.16 | $11.50 | Finds 5 points only 31% of the time. Must be chosen before the first run |
+| 1. December: tuning and pairs 61 to 65 | $8.60 | $11.50 | Gives no result on its own |
+| 2. January: pairs 66 to 70 and the final answers of all 30 models | $6.18 | $10.50 | A separate approval, from the January credit |
+| Alternative: stop at five pairs and score them in December | $9.16 | About $12 | Finds 5 points only 31% of the time. Needs a changed plan before the first run, and more than the agreed $11.50 |
 
 Please approve December only if January is likely.
 
@@ -95,13 +95,14 @@ A 12-point lead is therefore only likely if one arm gets worse. If both arms rea
 
 ## Choosing the shared learning rate
 
-1. Seed 60 gets one warm-up. Both arms then run the full 64 updates at 1e-5, 3e-5 and 1e-4.
-2. **Score:** mean success over 8 samples on all 164 development tasks, with equal weight for the 58 structures. Its sampling error in the probe was 1.1 points.
-3. **Choice:** the rate with the highest mean score of the two arms.
+1. Seed 60 gets one warm-up. Both arms then run the full 64 updates at 1e-5, 3e-5 and 1e-4 from it.
+2. **Score:** 8 samples on each of the 164 development tasks. A sample counts only if it is correct on all 8 databases, as in the primary outcome. Average over samples, then over the tasks of a structure, then over the 58 structures. The sampling error in the probe was 1.1 points.
+3. **Choice:** the rate with the highest mean score of the two arms. All six runs must be finished.
 4. **Ties:** every rate within 2 points of the best counts as tied, and the lowest of them wins. Two points is less than the noise between two runs, so such a lead means nothing. The lowest rate moves the model least and is the least likely to diverge on another seed.
 5. **Divergence:** a run diverges if it hits a non-finite value, or if its score ends at least 10 points below the warm-up checkpoint. That rate is then out for both arms. If no rate is left, the plan stops and the owner decides.
 6. **Edges:** no further rate is added. If 1e-4 wins, the report says that a higher rate might be better. If 1e-5 wins, it says the same for a lower one.
-7. **Report:** the full table for both arms, with greedy scores and the 12 new structures separately. The rate is frozen in the plan file before seed 61 starts.
+7. **Report:** the full table for both arms, with greedy scores and the 12 new structures separately.
+8. **Freeze:** before seed 61, the runner writes `e13_selection.json` once, with the rate, all scores, the plan hash and the hashes of the score files. The plan file is never edited after approval.
 
 If a main run diverges at the frozen rate, the pair stays in the analysis and is reported. After a non-finite value, the last finite checkpoint is scored. The run is not repeated with another rate.
 
@@ -129,8 +130,8 @@ I still support the shared rate, because it makes the claim simple: same setting
 
 - **All ten pairs are planned now.** No width check, no early exit and no extra seeds after them.
 - **Nobody compares the arms before the final scoring.** Main runs are not scored on development tasks. The job output shows only time, cost and errors. Training rewards are saved, but not opened until then.
-- **If the January money or credit does not come,** the final tasks stay unread until Herbert decides. The choices are to wait, or to score the finished pairs. Herbert decides without knowing which arm leads.
-- **Fewer pairs are scored only once.** The result is labelled as a departure from the plan, and later pairs cannot be added to it.
+- **If the January money or credit does not come, the plan pauses.** The final tasks stay unread and finished work is kept. There is no early or incomplete final scoring unless Herbert decides so, without knowing which arm leads.
+- **If Herbert decides so,** the finished pairs are scored only once. The result is labelled as a departure from the plan, and later pairs cannot be added to it.
 
 ## What each result would mean
 
@@ -152,44 +153,48 @@ Measured in the probe on an A10, at $1.15 per hour:
 
 | Item | Seconds | Source |
 |---|---:|---|
-| One online update, both arms | 22.6 | Measured on the longest prompts, so probably a little high |
+| One online update of **one arm** | 22.6 | Measured: 21 to 25 in each of the six probe updates, on the longest prompts |
 | One warm-up update | 2.8 | Measured |
 | Development tasks, 8 samples / greedy | 178 / 24 | Measured |
 | 64 greedy answers | 9.3 | Slowest measured batch |
 | Start of a process with the model | 20 | About 16 to 18 measured |
 | Saving after each update, start of a container | 1, 60 | Assumed |
 
-| Part | Jobs | Hours | Expected | Time cap per job |
-|---|---:|---:|---:|---:|
-| Seed 60: warm-up and its development score | 1 | 0.1 | $0.11 | 10 min |
-| Tuning: both arms at one rate per job | 3 | 3.0 | $3.41 | 70 min |
-| Pairs 61 to 65: warm-up and both arms per job | 5 | 4.4 | $5.08 | 65 min |
-| **December** | **9** | **7.5** | **$8.60** | |
-| Pairs 66 to 70 | 5 | 4.4 | $5.08 | 65 min |
-| Final answers of all 30 models | 1 | 1.0 | $1.10 | 72 min |
-| **January** | **6** | **5.4** | **$6.18** | |
+| Part | Jobs | Hours | Expected | Time cap per job | Most one job can cost |
+|---|---:|---:|---:|---:|---:|
+| Seed 60: warm-up and its development score | 1 | 0.1 | $0.11 | 15 min | $0.54 |
+| Tuning: both arms at one rate per job | 3 | 3.0 | $3.41 | 85 min | $2.07 |
+| Pairs 61 to 65: warm-up and both arms per job | 5 | 4.4 | $5.08 | 75 min | $1.85 |
+| **December** | **9** | **7.5** | **$8.60** | | |
+| Pairs 66 to 70 | 5 | 4.4 | $5.08 | 75 min | $1.85 |
+| Final answers of all 30 models | 1 | 1.0 | $1.10 | 80 min | $1.96 |
+| **January** | **6** | **5.4** | **$6.18** | | |
 
-If the monthly credit is $30, December leaves about $3.90 of the $12.49 for Fitcore, or $2.00 if the cap is reached. Building the image is not included. It should cost a few cents.
+Every time cap is at least 39% above the expected time. The main seeds are never scored on development tasks, which saves about $0.30 and keeps it hidden which arm leads.
+
+If the monthly credit is $30, December leaves about $3.90 of the $12.49 for Fitcore, or about $1.00 if the hard limit is reached. Building the image, the CPU job that checks the inputs, and storage are not included. They should cost a few cents.
 
 ### Hard stops
 
-| | December | January |
-|---|---:|---:|
-| Cap | $10.50 | $8.00 |
-| Stops for a decision if the projected total is above | $10.00 | $7.20 |
-| When this is checked | After the first tuning job, about $1.25 in | After the first pair, about $1.02 in |
+- **Rolling guard.** Before each job, the runner adds everything used so far and the most this job can still cost. Above the hard limit it does not start. In January it also keeps $1.96 free for the final answers.
+- **One formula for the most a job can cost:** its time cap, plus two attempts with two start-ups of 120 s and 60 s of slack each, at the upper price for CPU and memory. This is the formula of the probe. The runner uses `ceiling` from `e13_stats.py`.
+- **The guard charges used time at the upper price,** 14% above the expected bill, because the real CPU and memory use is not known in advance.
+- **All December jobs at their full caps would come to $16.00.** The limit does not cover that. The guard then pauses the plan instead.
+- **Too slow:** if the first tuning job or the first January pair takes more than 1.25 times the expected time, the plan stops for a decision. In December that is after about $1.60.
+- Each job has two attempts and no automatic retry. One job runs at a time. A Modal workspace budget at the hard limit is the independent stop.
 
-- **Before each job,** the runner adds the money spent and the most this job can cost. Above the cap it does not start. In January it also keeps $1.69 free, the most that the final scoring can cost.
-- Both phases can finish completely if everything is 15% slower than expected.
-- Each job has a time cap, two attempts and no automatic retry, with the ledger from the probe. One job runs at a time.
-- A Modal workspace budget at the same cap is the independent stop.
+| Speed | December | January |
+|---|---|---|
+| As expected, or 10% slower | Completes, $8.60 to $9.46 | Completes, $6.18 to $6.80 |
+| 15% slower | Pair 65 is paused, $8.72 | Completes, also with pair 65, at $8.28 |
+| 30% slower | Stops after the first tuning job, $1.62 | Stops after the first pair, $1.32 |
 
 ### If the money runs out halfway
 
 - **Both arms of a seed share one job,** so at most one pair is incomplete. The arm that goes first alternates by seed.
 - An incomplete pair is resumed with the same seed, in January if necessary. It is never replaced or scored alone.
-- If December ends with fewer than five pairs, the missing ones move to January and need a higher January cap.
-- If the ten pairs are never completed, the rule for fewer pairs above applies.
+- **If the limit stops a pair,** that pair and all later ones wait for January. Nothing finished is repeated. The January limit has room for one postponed pair. More than one needs a higher limit.
+- If the ten pairs are never completed, the final tasks stay unread, as described above.
 
 ## Threats to validity
 
@@ -206,11 +211,12 @@ If the monthly credit is $30, December leaves about $3.90 of the $12.49 for Fitc
 
 ## Where I still disagree
 
-The rate grid and the conflict between extra seeds and a single final scoring are settled. Three points remain:
+The rate grid and the conflict between extra seeds and a single final scoring are settled. Four points remain:
 
 1. **The original question is wider than what this design answers.** "Is GRPO better?" becomes "is GRPO better at the same learning rate?". The README should use the second form.
 2. **Ten pairs are better, not enough.** A 5-point gain is still missed more often than found in the middle case.
 3. **December alone buys nothing that can be reported.** If January is doubtful, the five-pair alternative should be chosen now, not later.
+4. **The December limit is tight.** If the runs are more than about 11% slower than expected, the fifth pair moves to January.
 
 ## Before the first run
 

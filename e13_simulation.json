@@ -127,12 +127,16 @@
   {"name": "january", "hours": 5.382777777777778, "usd": 6.1808068800000004}
  ],
  "guard": [
-  {"phase": "december", "slower": 1.0, "stopped": false, "pairs": 5, "complete": true, "usd": 8.602096032},
-  {"phase": "december", "slower": 1.15, "stopped": false, "pairs": 5, "complete": true, "usd": 9.8924104368},
-  {"phase": "december", "slower": 1.3, "stopped": true, "pairs": 0, "complete": false, "usd": 1.6219371168000003},
-  {"phase": "january", "slower": 1.0, "stopped": false, "pairs": 5, "complete": true, "usd": 6.180806880000001},
-  {"phase": "january", "slower": 1.15, "stopped": false, "pairs": 5, "complete": true, "usd": 7.107927912},
-  {"phase": "january", "slower": 1.3, "stopped": true, "pairs": 1, "complete": false, "usd": 1.3209026688000003}
+  {"phase": "december", "slower": 1.0, "postponed": 0, "state": "complete", "pairs": 5, "usd": 8.602096032, "charged_usd": 9.787662064},
+  {"phase": "december", "slower": 1.1, "postponed": 0, "state": "complete", "pairs": 5, "usd": 9.462305635200002, "charged_usd": 10.766428270400002},
+  {"phase": "december", "slower": 1.15, "postponed": 0, "state": "paused by the limit", "pairs": 4, "usd": 8.7239196144, "charged_usd": 9.926275728799999},
+  {"phase": "december", "slower": 1.3, "postponed": 0, "state": "stopped, too slow", "pairs": 0, "usd": 1.6219371168000003, "charged_usd": 1.8454772336000005},
+  {"phase": "january", "slower": 1.0, "postponed": 0, "state": "complete", "pairs": 5, "usd": 6.1808068800000004, "charged_usd": 7.03266376},
+  {"phase": "january", "slower": 1.1, "postponed": 0, "state": "complete", "pairs": 5, "usd": 6.798887568000001, "charged_usd": 7.735930136000001},
+  {"phase": "january", "slower": 1.15, "postponed": 0, "state": "complete", "pairs": 5, "usd": 7.107927912000001, "charged_usd": 8.087563324000001},
+  {"phase": "january", "slower": 1.3, "postponed": 0, "state": "stopped, too slow", "pairs": 1, "usd": 1.3209026688000003, "charged_usd": 1.5029533376000004},
+  {"phase": "january", "slower": 1.0, "postponed": 1, "state": "complete", "pairs": 6, "usd": 7.1968858560000015, "charged_usd": 8.188781712},
+  {"phase": "january", "slower": 1.15, "postponed": 1, "state": "complete", "pairs": 6, "usd": 8.2764187344, "charged_usd": 9.417098968800001}
  ],
- "ceilings": {"start": 0.3484032, "tune": 1.6549152, "pair": 1.5460392, "final": 1.6912072000000002}
+ "ceilings": {"start": 0.5443800000000001, "tune": 2.0686440000000004, "pair": 1.8508920000000002, "final": 1.9597680000000002}
 }
