@@ -1,5 +1,5 @@
 """Offline rehearsal. No real tasks, pretrained weights or network calls."""
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, nullcontext, redirect_stdout
 import hashlib
 import io
 import json
@@ -32,6 +32,23 @@ class Store(dict):
         return True
 
 
+class Journal(dict):
+    def listdir(self, path):
+        return [Mock(path=name) for name in self]
+
+    def batch_upload(self):
+        return nullcontext(self)
+
+    def put_file(self, data, path):
+        name = path.lstrip("/")
+        if name in self:
+            raise FileExistsError(name)
+        self[name] = data.read()
+
+    def read_file(self, name):
+        return [self[name]]
+
+
 def submit(rows, name, month, **options):
     return e13.preflight(stats, rows, name, month, stats.COST["hard_limit_usd"][month],
                          options.get("spent", 0), options.get("sources", {}))
@@ -42,61 +59,113 @@ def complete(ticket, seconds=1, done=True):
 
 
 class Guards(unittest.TestCase):
-    def test_submission_and_terminated_owner(self):
+    def claimed(self, started=True):
         try:
             import e13_modal as app
         except ModuleNotFoundError as error:
             if error.name == "modal":
                 self.skipTest("Modal client not installed")
             raise
-        store, start = Store(), Mock()
-        args = ("start", "december", e13.file_hash(e13.PLAN), stats.COST["hard_limit_usd"]["december"])
+        stack = self.enterContext(ExitStack())
+        stack.enter_context(redirect_stdout(io.StringIO()))
+        for name, value in dict(queue=Store(), journal=Journal(), runs=Mock(), start=Mock(),
+                                git_revision=lambda: "clean").items():
+            stack.enter_context(patch.object(app, name, value))
+        stack.enter_context(patch.object(e13, "practice", return_value=b"x"))
+        call = stack.enter_context(patch.object(app.modal, "FunctionCall")).from_id.return_value
+        call.object_id = "call"
+        app.runs.listdir.return_value = []
+        digest = e13.file_hash(e13.PLAN)
+        app.initialize(digest)
+        self.args = ("start", "december", digest, stats.COST["hard_limit_usd"]["december"])
 
         def spawn(ticket, payload):
-            self.assertEqual(store[f"claim-{ticket['index']}"], ticket)
-            return Mock(object_id="call")
-        start.with_options.return_value.spawn.side_effect = spawn
-        with patch.object(app, "queue", store), patch.object(app, "start", start), \
-                patch.object(app, "git_revision", return_value="clean"), patch.object(e13, "practice", return_value=b"x"), \
-                patch.object(app, "runs") as runs, patch.object(app.modal, "FunctionCall") as call, redirect_stdout(io.StringIO()):
-            self.assertRaises(ValueError, app.main, *args, 100.)
-            self.assertFalse(store)
-            app.main(*args, 0.)
-            self.assertRaises(ValueError, app.main, *args, 0.)
-            start.with_options.assert_called_once_with(timeout=stats.COST["limits"]["seconds"]["start"])
-            start.with_options.return_value.spawn.assert_called_once()
-            store["started-0"] = "call"
-            now = store["claim-0"]["submitted"]
-            runs.read_file.return_value = [json.dumps(dict(attempts=[dict(owner="call", state="running",
-                                                                          start=now-5, beat=now)])).encode()]
-            call.from_id.return_value.get.side_effect = TimeoutError
-            self.assertRaises(TimeoutError, app.reconcile, 0, "call")
-            self.assertNotIn("result-0", store)
-            call.from_id.return_value.get.side_effect = ValueError("Automatic retry refused")
-            app.reconcile(0, "call")
-            self.assertGreaterEqual(e13.history(store)[0][1]["seconds"], 5)
-            retry = submit(e13.history(store), "start", "december", sources=e13.manifest())
-            app.main(*args, 0.)
-            start.with_options.assert_called_with(timeout=int(retry["remaining"]))
-            store.pop("claim-1")
-            store.pop("result-0")
-            store.pop("started-0")
-            runs.read_file.side_effect = FileNotFoundError
-            app.reconcile(0, "unstarted")
-            self.assertFalse(store.put("started-0", "late", True))
-            retry = submit(e13.history(store), "start", "december", sources=e13.manifest())
-            self.assertEqual(retry["attempt"], 2)
-            self.assertEqual(retry["lost"]["state"], "lost")
-            store.pop("result-0")
-            store["started-0"] = "call"
-            content = b"sealed"
-            digest = hashlib.sha256(content).hexdigest()
-            ledger = dict(attempts=[dict(owner="call", state="done", start=now, beat=now+4, seal=digest)])
-            runs.read_file.side_effect = lambda name: [content if name.endswith("seal.json") else json.dumps(ledger).encode()]
-            app.reconcile(0, "call")
-            self.assertEqual(store["result-0"]["seal"], digest)
-            self.assertEqual(e13.next_job(stats.PLAN, e13.history(store), e13.manifest()), "tune-1")
-            self.assertRaises(ValueError, app.reconcile, 0, "call")
+            self.assertEqual(app.read_queue()[f"claim-{ticket['index']}"], ticket)
+            return call
+        app.start.with_options.return_value.spawn.side_effect = spawn
+        self.assertRaises(ValueError, app.main, *self.args, 100.)
+        app.main(*self.args, 0.)
+        self.assertRaises(ValueError, app.main, *self.args, 0.)
+        app.start.with_options.assert_called_once_with(timeout=stats.COST["limits"]["seconds"]["start"])
+        app.start.with_options.return_value.spawn.assert_called_once()
+        if started:
+            app.checkpoint(app.read_queue(), "started-0", "call")
+        return app, call
+
+    def test_recovery_needs_positive_proof(self):
+        app, call = self.claimed()
+        now = app.read_queue()["claim-0"]["submitted"]
+        entry = dict(owner="call", state="running", start=now-5, beat=now)
+        original = app.read_queue()
+        for state in ("missing", "running", "failed", "done"):
+            entry["state"] = state
+            app.runs.read_file.side_effect = FileNotFoundError if state == "missing" else None
+            app.runs.read_file.return_value = [json.dumps(dict(attempts=[entry])).encode()]
+            for error in (TimeoutError(), ValueError("local"), FileNotFoundError("client"),
+                          json.JSONDecodeError("local", "", 0), app.modal.exception.OutputExpiredError("expired")):
+                call.get.side_effect = error
+                self.assertRaises(type(error), app.reconcile, 0, "call")
+                self.assertEqual(original, app.read_queue())
+                self.assertRaises(ValueError, app.main, *self.args, 0.)
+        call.object_id = "another"
+        self.assertRaisesRegex(ValueError, "Wrong call", app.reconcile, 0, "call")
+        call.object_id = "call"
+        call.get.side_effect = None
+        entry["state"] = "running"
+        app.runs.read_file.return_value = [json.dumps(dict(attempts=[entry])).encode()]
+        self.assertRaisesRegex(ValueError, "without a completed", app.reconcile, 0, "call")
+        call.get.side_effect = app.modal.exception.FunctionTimeoutError("timeout")
+        app.reconcile(0, "call")
+        rows = e13.history(app.read_queue())
+        self.assertGreaterEqual(rows[0][1]["seconds"], 5)
+        retry = submit(rows, "start", "december", sources=e13.manifest())
+        app.main(*self.args, 0.)
+        app.start.with_options.assert_called_with(timeout=int(retry["remaining"]))
+
+    def test_unstarted_and_expired_owner(self):
+        app, call = self.claimed(started=False)
+        app.runs.read_file.side_effect = FileNotFoundError
+        app.reconcile(0, "unstarted")
+        self.assertFalse(app.queue.put("started-0", "late", True))
+        call.get.assert_not_called()
+        self.assertEqual(e13.history(app.read_queue())[0][1]["lost"]["state"], "lost")
+        del app.queue["started-0"]
+        self.assertRaisesRegex(ValueError, "Missing queue locks", app.reconcile, 0, "unstarted")
+
+    def test_restart_from_durable_history(self):
+        app, call = self.claimed()
+        content = b"sealed"
+        digest = hashlib.sha256(content).hexdigest()
+        ledger = dict(attempts=[dict(owner="call", state="done", start=0, beat=4, seal=digest)])
+        app.runs.read_file.side_effect = lambda name: [content if name.endswith("seal.json") else json.dumps(ledger).encode()]
+        app.reconcile(0, "call")
+        call.get.assert_called_once_with(timeout=0)
+        before = app.read_queue()
+        self.assertEqual(before["result-0"]["seal"], digest)
+        del app.queue["claim-0"]
+        self.assertRaisesRegex(ValueError, "Missing queue locks", app.main, *self.args, 0.)
+        app.queue.clear()
+        self.assertRaisesRegex(ValueError, "Missing queue locks", app.main, *self.args, 0.)
+        self.assertRaises(ValueError, app.initialize, e13.file_hash(e13.PLAN))
+        self.assertEqual(app.read_queue(restore=True), before)
+        self.assertEqual(e13.next_job(stats.PLAN, e13.history(app.read_queue()), e13.manifest()), "tune-1")
+        app.start.with_options.return_value.spawn.assert_called_once()
+        app.queue["claim-0"] = "different"
+        self.assertRaisesRegex(ValueError, "conflict", app.read_queue, restore=True)
+        del app.journal[sorted(app.journal)[1]]
+        self.assertRaisesRegex(ValueError, "Missing queue history", app.read_queue)
+
+    def test_competing_settlement(self):
+        app, call = self.claimed()
+        entry = dict(owner="call", state="failed", start=1, beat=5)
+        app.runs.read_file.return_value = [json.dumps(dict(attempts=[entry])).encode()]
+
+        def competing(timeout):
+            app.settle(app.read_queue()["claim-0"], [entry])
+            raise app.modal.exception.FunctionCallError("remote failure")
+        call.get.side_effect = competing
+        self.assertRaisesRegex(ValueError, "Slot changed", app.reconcile, 0, "call")
+        self.assertEqual(len(e13.history(app.read_queue())), 1)
 
     def test_append_training_only(self):
         with TemporaryDirectory() as tmp:
@@ -118,10 +187,9 @@ class Guards(unittest.TestCase):
                     self.assertEqual(saved[f"{name}:{seed}"]["seed"], seed)
 
     def test_global_claim_and_limits(self):
-        store = Store()
+        store = Store(plan=e13.file_hash(e13.PLAN))
         start = submit([], "start", "december")
-        e13.reserve(store, start)
-        self.assertRaises(ValueError, e13.reserve, store, start)
+        store["claim-0"] = start
         self.assertRaises(ValueError, e13.history, store)
         self.assertRaises(ValueError, submit, [], "tune-1", "december")
         self.assertRaises(ValueError, submit, [], "start", "december", spent=100)
@@ -332,9 +400,9 @@ class Rehearsal(unittest.TestCase):
                     self.assertEqual(e13.phases(plan, job)[1], "grpo")
                     self.assertEqual(e13.phases(plan, f"pair-{plan['seeds']['december'][1]}")[1], "positive")
             self.assertEqual(len(rows), len(e13.schedule(plan))+2)
-            queue = Store()
+            queue = Store(plan=e13.file_hash(e13.PLAN))
             for i, (ticket, result) in enumerate(rows):
-                queue[f"claim-{i}"], queue[f"result-{i}"] = ticket, result
+                queue[f"claim-{i}"], queue[f"started-{i}"], queue[f"result-{i}"] = ticket, str(i), result
             copy = home / "copy"
             shutil.copytree(root, copy)
             with patch.object(e13_final, "grade", side_effect=[[[0, 0]]*4, InterruptedError]), \

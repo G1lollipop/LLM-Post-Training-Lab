@@ -56,15 +56,16 @@ def phases(plan, job):
 
 def history(store):
     """Append-only reservations. An ambiguous launch blocks the whole queue, even across months."""
+    check(store.get("plan") == file_hash(PLAN), "Missing or incorrect queue initialization")
     rows = []
-    while True:
-        i = len(rows)
+    check((len(store)-1) % 3 == 0, "Unsettled launch. Reconcile before continuing")
+    for i in range((len(store)-1)//3):
         ticket = store.get(f"claim-{i}")
-        if ticket is None:
-            return rows
         result = store.get(f"result-{i}")
-        check(result and result["ticket"] == task_hash(ticket), "Unsettled launch. Reconcile before continuing")
+        check(ticket and ticket["index"] == i and store.get(f"started-{i}") and result
+              and result["ticket"] == task_hash(ticket), "Missing or unsettled slot. Reconcile before continuing")
         rows.append((ticket, result))
+    return rows
 
 
 def next_job(plan, rows, sources):
@@ -107,10 +108,6 @@ def preflight(stats, rows, job, month, approved, spent, sources):
                 approved=approved, sources=sources, attempt=len(prior)+1, remaining=remaining,
                 reserved=stats.ceiling(kind, **left), lost=prior[-1][1].get("lost") if prior else None,
                 previous={t["job"]: r["seal"] for t, r in rows if r["done"]})
-
-
-def reserve(store, ticket):
-    check(store.put(f"claim-{ticket['index']}", ticket, skip_if_exists=True), "Another launch claimed this slot")
 
 
 def practice(plan, seed):
