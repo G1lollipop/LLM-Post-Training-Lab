@@ -1,4 +1,8 @@
-"""One Kaggle session. The owner and the kernel use the same state checks."""
+"""One Kaggle session. The owner and the kernel use the same state checks.
+
+The run folder lives on the temporary disk. Kaggle's output gets one archive per finished job as soon as it is sealed, one
+archive for everything else, and session.json with all hashes. That is at most 17 files.
+"""
 from concurrent.futures import ThreadPoolExecutor
 import math
 import os
@@ -6,16 +10,22 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
+import traceback
 
 import e13
 import e13_stats as stats
 from e10_data import HERE, check, checksum, environment, freeze, read
 from sql_probe import verify_model
+from evaluate_gsm8k import _atomic_json
 from sql_score import task_hash
 
 PLAN, TIME = stats.PLAN, stats.TIME
 PLATFORM = PLAN["platform"]
+OUTPUT_BYTES = 19e9    # Kaggle keeps 20 GB of output.
+JOB_BYTES = 8e8        # Upper size of one pair: six states of 101 MB, three adapters and the records.
+CLOSE_SECONDS = 300    # From the last forced stop of a job to the hard limit. For hashing and the last archive.
 
 
 def batches():
@@ -42,11 +52,50 @@ def files(root):
     return {p.relative_to(root).as_posix(): checksum(p) for p in sorted(paths) if p.is_file()}
 
 
-def verify(directory, digest):
+def pack(path, root, names):
+    """Uncompressed, because states and adapters are random numbers. The name is not .tar, so that nothing unpacks it."""
+    staging = path.with_suffix(".tmp")
+    with tarfile.open(staging, "w") as archive:
+        for name in names:
+            archive.add(root/name, name, recursive=False)
+    staging.replace(path)
+
+
+def publish(root, out, job):
+    pack(out/f"job-{job}.pack", root, [f"{job}/{name}" for name in files(root/job)])
+
+
+def unpack(directory, root):
+    """Check every archive before anything is extracted."""
+    archives = read(directory/"session.json")["archives"]
+    check({p.name for p in directory.glob("*.pack")} == archives.keys()
+          and all(checksum(directory/name) == digest for name, digest in archives.items()), "Incomplete or damaged archives")
+    root.mkdir()
+    for name in sorted(archives):
+        with tarfile.open(directory/name) as archive:
+            archive.extractall(root, filter="data")
+
+
+def describe(error):
+    """What failed and where. A message only from check(), whose texts are fixed. So no reward or answer gets out."""
+    frames = traceback.extract_tb(error.__traceback__)
+    here = [f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in frames if Path(f.filename).parent == HERE]
+    fixed = type(error) is ValueError and frames and frames[-1].name == "check" and Path(frames[-1].filename).name == "e10_data.py"
+    return dict(type=type(error).__name__, at=here[-6:], message=str(error) if fixed else None)
+
+
+def record_error(root, name, error):
+    """Outside the run folder, so an error never changes a sealed job."""
+    folder = root.parent/"errors"
+    folder.mkdir(exist_ok=True)
+    _atomic_json(folder/f"{len(list(folder.glob('*.json'))):03}-{name.replace('/', '-')}.json", dict(job=name, **error))
+
+
+def verify(directory, digest, root=None):
     path = directory / "session.json"
     check(checksum(path) == digest, "Stale session")
     state = read(path)
-    root = directory / "runs"
+    root = root or directory / "runs"
     check(files(root) == state["files"], "Incomplete or damaged session")
     jobs = e13.schedule(PLAN)
     for job, seal in state["done"].items():
@@ -124,8 +173,18 @@ def slow(method, used, finished):
     return finished > 0 and stats.projected(method, used, finished) > TIME["limit_hours"][method]
 
 
+def pending_group(claim, done):
+    """The jobs that a session without a usable result was working on."""
+    if claim["rehearsal"]:
+        return ["restart"]
+    if claim["roster"]:
+        return [j for j in ["final"] if j not in done]
+    return next(([j for j in group if j not in done] for group in batches() if any(j not in done for j in group)), [])
+
+
 def run_lane(root, model, gpu, job, phases, deadline, hard):
-    env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu), E13_STOP_AT=str(deadline))
+    cause = root.parent/f"cause-{gpu}.json"
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu), E13_STOP_AT=str(deadline), E13_CAUSE=str(cause))
     for phase in phases:
         if time.time() >= deadline:
             return "paused"
@@ -134,7 +193,11 @@ def run_lane(root, model, gpu, job, phases, deadline, hard):
                                 env=env, timeout=max(.1, hard-time.time()), stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL).returncode
         except subprocess.TimeoutExpired:
+            record_error(root, f"{job}/{phase}", dict(type="Stopped at the hard limit"))
             return "failed"
+        if rc and rc != 75:
+            record_error(root, f"{job}/{phase}", dict(read(cause) if cause.exists() else {}, code=rc))
+            cause.unlink(missing_ok=True)
         if rc:
             return {75: "paused", 76: "memory"}.get(rc, "failed")
     return "done"
@@ -161,11 +224,25 @@ def prepare(root, job, claim, done):
     return ticket
 
 
-def execute(root, model, claim, state, began, launch=run_lane):
+def complete(root, job, ticket, plan, session):
+    """Check and seal one finished job. It does not depend on its neighbour."""
+    folder = root / job
+    if job == "final":
+        e13.collect(folder, plan, ticket)
+    else:
+        e13.verify_training(folder, ticket, plan)
+    if job == f"tune-{len(plan['tuning']['rates'])}":
+        freeze(root / plan["tuning"]["selection_file"], e13.selection(stats, root))
+    _atomic_json(folder/"ledger.json", dict(attempts=[dict(state="done", session=session)]))
+    _atomic_json(folder/"seal.json", e13.seal(folder))
+    return checksum(folder/"seal.json")
+
+
+def execute(root, model, claim, state, began, sealed=lambda job: None):
     method, done = claim["method"], state["done"]
     plan = dict(PLAN, roster=claim["roster"]) if claim["roster"] else PLAN
     deadline = began + claim["stop"]*3600
-    hard = began + claim["hard"] - 120
+    hard = began + claim["hard"] - CLOSE_SECONDS
     groups = [["final"]] if claim["roster"] else batches()
     if f"tune-{len(plan['tuning']['rates'])}" in done:
         check(read(root/plan["tuning"]["selection_file"]) == e13.selection(stats, root), "Selection changed")
@@ -175,11 +252,14 @@ def execute(root, model, claim, state, began, launch=run_lane):
             continue
         if time.time() >= deadline:
             return "paused"
+        if sum(p.stat().st_size for p in root.rglob("*") if p.is_file()) + JOB_BYTES*len(pending) > OUTPUT_BYTES:
+            record_error(root, pending[0], dict(type="Output folder nearly full"))
+            return "paused"                        # Without progress the owner stops for review.
         tickets = {j: prepare(root, j, claim, done) for j in pending}
         work = [lane for lane in lanes(plan, group, claim["number"] % 2) if lane[1] in pending]
         state["lanes"].extend([gpu, job, phases] for gpu, job, phases in work)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [(j, pool.submit(launch, root, model, gpu, j, phases, deadline, hard)) for gpu, j, phases in work]
+            futures = [(j, pool.submit(run_lane, root, model, gpu, j, phases, deadline, hard)) for gpu, j, phases in work]
             results = [(j, f.result()) for j, f in futures]
         for job in pending:
             codes = [code for j, code in results if j == job]
@@ -187,19 +267,15 @@ def execute(root, model, claim, state, began, launch=run_lane):
                 state["failed"].append(job)
             if set(codes) != {"done"}:
                 continue
-            folder = root / job
-            if job == "final":
-                e13.collect(folder, plan, tickets[job])
-            else:
-                e13.verify_training(folder, tickets[job], plan)
-            if job == f"tune-{len(plan['tuning']['rates'])}":
-                try:
-                    freeze(root / plan["tuning"]["selection_file"], e13.selection(stats, root))
-                except stats.NoEligibleRate:
-                    return "no_rate"
-            freeze(folder/"ledger.json", dict(attempts=[dict(state="done", session=claim["number"])]))
-            freeze(folder/"seal.json", e13.seal(folder))
-            done[job] = checksum(folder/"seal.json")
+            try:
+                done[job] = complete(root, job, tickets[job], plan, claim["number"])
+            except stats.NoEligibleRate:
+                return "no_rate"
+            except Exception as error:             # The other job of the group is still sealed.
+                record_error(root, job, describe(error))
+                state["failed"].append(job)
+                continue
+            sealed(job)
         if state["failed"]:
             return "memory" if any(c == "memory" for _, c in results) else "failed"
         if any(j not in done for j in group):
@@ -209,16 +285,16 @@ def execute(root, model, claim, state, began, launch=run_lane):
     return "complete" if claim["roster"] else "ready"
 
 
-def session(claim, directory, model, began, previous=None):
-    root = directory / "runs"
+def setup(root, claim, model, previous):
+    """Restore the verified parent and check that nothing that matters has changed."""
     check(claim["method"] == claim["update"]["method"] and claim["method"] in ("old", "fast"), "Wrong update")
     prior = claim["parent"]
     if prior:
-        before = verify(previous, prior["digest"])
+        check(checksum(previous/"session.json") == prior["digest"], "Stale session")
+        unpack(previous, root)
+        before = verify(previous, prior["digest"], root)
         check(before["number"] == prior["number"] < claim["number"] and before["done"] == claim["done"],
               "Wrong previous claim")
-        shutil.copytree(previous/"runs", root)
-        check(files(root) == before["files"], "Copy failed")
     else:
         check(not claim["done"], "Missing history")
         root.mkdir()
@@ -231,16 +307,60 @@ def session(claim, directory, model, began, previous=None):
               "Wrong roster")
         freeze(root/"roster.json", claim["roster"])
         prepare(root, "final", claim, claim["done"])  # Retain prompts even if setup used the whole session.
-    state = dict(number=claim["number"], claim=task_hash(claim), done=dict(claim["done"]), failed=[], lanes=[])
-    if claim["rehearsal"]:
-        status = rehearsal(root, model, claim, began)
-    else:
-        status = execute(root, model, claim, state, began)
-    state.update(status=status, files=files(root))
-    state.update(hours=(time.time()-began)/3600)
-    freeze(directory/"session.json", state)
-    print(status, round(state["hours"], 3), "hours", flush=True)
 
+
+def close(root, out, claim, state, status, began):
+    """Always write session.json. Without a completed setup the parent stays the last good copy, and nothing else counts."""
+    for path in out.glob("*.tmp"):
+        path.unlink()
+    state.update(status=status, files={}, archives={},
+                 errors=[read(p) for p in sorted((root.parent/"errors").glob("*.json"))])
+    if not state["setup"]:
+        for job in state["done"]:
+            if not (out/f"job-{job}.pack").exists():
+                publish(root, out, job)
+        state["files"] = files(root)
+        pack(out/"open.pack", root, [n for n in state["files"] if n.split("/")[0] not in state["done"]])
+        state["archives"] = {p.name: checksum(p) for p in sorted(out.glob("*.pack"))}
+    state.update(hours=(time.time()-began)/3600)
+    _atomic_json(out/"session.json", state)
+    print(status, round(state["hours"], 3), "hours", *state["errors"], sep="\n", flush=True)
+
+
+def session(claim, out, scratch, model, began, previous=None):
+    root = scratch / "runs"
+    os.environ["E13_SESSION"] = str(claim["number"])
+    state = dict(number=claim["number"], claim=task_hash(claim), done=dict(claim["done"]), failed=[], lanes=[], setup=True)
+
+    def save(job=None):
+        if job:
+            publish(root, out, job)
+        _atomic_json(scratch/"state.json", state)
+
+    try:
+        save()
+        setup(root, claim, model, previous)
+        state["setup"] = False
+        for job in state["done"]:                  # Early, because it copies up to 8 GB.
+            publish(root, out, job)
+        save()
+        status = (rehearsal(root, model, claim, began) if claim["rehearsal"] else
+                  execute(root, model, claim, state, began, sealed=save))
+    except Exception as error:
+        record_error(root, "session", describe(error))
+        status = "failed"
+        if not state["setup"]:
+            state["failed"] = pending_group(claim, state["done"])
+    close(root, out, claim, state, status, began)
+
+
+def rescue(claim, out, scratch, began):
+    """The session process died. Close with the jobs that it had sealed and published."""
+    root, state = scratch/"runs", read(scratch/"state.json")
+    record_error(root, "session", dict(type="Session process died"))
+    if not state["setup"]:
+        state["failed"] = pending_group(claim, state["done"])
+    close(root, out, claim, state, "failed", began)
 
 
 def verify_restore(path, params, opt):
@@ -269,7 +389,7 @@ def rehearsal(root, model, claim, began):
     deadline = began + claim["stop"]*3600
     jobs = [(0, "restart")] if first else [(1, "restart"), (0, "control")]
     for gpu, job in jobs:
-        code = run_lane(root, model, gpu, job, ["check"], deadline, began+claim["hard"]-30)
+        code = run_lane(root, model, gpu, job, ["check"], deadline, began+claim["hard"]-60)
         folder = root/job
         n = 1 if first else 2
         check(code == ("paused" if first else "done") and (folder/f"state-{n:03}.pt").exists(),
@@ -285,9 +405,20 @@ def rehearsal(root, model, claim, began):
     return "complete"
 
 
+def place(folder):
+    """Where an arm samples its first rollout. A first update without a saved state starts again from nothing."""
+    if any(folder.glob("state-*.pt")) or (folder/"nonfinite.json").exists() or (folder/"adapter/progress.json").exists():
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder/"first_tokens.json").unlink(missing_ok=True)
+    _atomic_json(folder/"placement.json", dict(session=int(os.environ["E13_SESSION"]), gpu=int(os.environ["CUDA_VISIBLE_DEVICES"])))
+
+
 def phase(folder, model, name):
     import torch
     try:
+        if name in e13.ARMS:
+            place(folder/name)
         if name == "check":
             import sql_train
             from sql_data import tasks_from
@@ -297,13 +428,17 @@ def phase(folder, model, name):
                             dict(PLAN["warmup"], updates=2, dtype="float32"), keep_finite=True)
         else:
             e13.run_phase(folder, model, name)
-    except (MemoryError, torch.cuda.OutOfMemoryError):
-        raise SystemExit(76)
+    except Exception as error:
+        _atomic_json(Path(os.environ["E13_CAUSE"]), describe(error))
+        raise SystemExit(76 if isinstance(error, (MemoryError, torch.cuda.OutOfMemoryError)) else 1)
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "phase":
         phase(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
     else:
-        session(read(HERE/"claim.json"), Path("/kaggle/working"), HERE/"model", float(sys.argv[2]),
-                Path(sys.argv[3]) if len(sys.argv) > 3 else None)
+        claim, out, began = read(HERE/"claim.json"), Path(sys.argv[2]), float(sys.argv[3])
+        if sys.argv[1] == "rescue":
+            rescue(claim, out, HERE, began)
+        else:
+            session(claim, out, HERE, HERE/"model", began, Path(sys.argv[4]) if len(sys.argv) > 4 else None)

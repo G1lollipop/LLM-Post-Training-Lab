@@ -299,7 +299,23 @@ def verify_training(folder, ticket, plan):
                 check(step["step"] == i and checksum(base / f"rollout-{i:03}.jsonl") == step["sha256"],
                       "Missing or changed rollout")
             first.append((rows[0]["sha256"], read(base / "first_tokens.json")["sha256"]))
-    check(len(set(first)) <= 1, "Initial samples or rewards differ")
+    if len(set(first)) > 1:
+        freeze(folder / "first_rollout.json", moved_rollouts(folder, ticket["kind"]))
+
+
+def moved_rollouts(folder, kind):
+    """Record how the two first rollouts differ. Allowed only if the arms sampled them in other sessions or, for a
+    main pair, on other T4s. The two arms of a tuning rate always use both T4s, so there only the session counts."""
+    paths = [folder / arm / "placement.json" for arm in ARMS]
+    places = [read(p) for p in paths] if all(p.exists() for p in paths) else [None] * 2
+    keys = ("session", "gpu") if kind == "pair" else ("session",)
+    check(None not in places and any(places[0][k] != places[1][k] for k in keys), "Initial samples or rewards differ")
+    left, right = [[json.loads(line) for line in (folder / arm / "rollout-001.jsonl").read_text(encoding="utf-8").splitlines()]
+                   for arm in ARMS]
+    check([(r["id"], len(r["samples"])) for r in left] == [(r["id"], len(r["samples"])) for r in right],
+          "First tasks differ")
+    pairs = [(a, b) for l, r in zip(left, right) for a, b in zip(l["samples"], r["samples"])]
+    return dict(placement=dict(zip(ARMS, places)), answers=len(pairs), different=sum(a["text"] != b["text"] for a, b in pairs))
 
 
 def seal(folder):

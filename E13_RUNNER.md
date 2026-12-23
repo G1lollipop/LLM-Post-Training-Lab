@@ -4,14 +4,14 @@
 
 ## Offline checks
 
-Use Python 3.12 with the repository requirements. The old queue tests also use the client in `requirements-modal.txt` with fake calls.
+Use Python 3.12 with the repository requirements and `requirements-kaggle.txt`. It pins the Kaggle client, and the runner refuses other versions. The old queue tests also use the client in `requirements-modal.txt` with fake calls.
 
 ```text
-python -m unittest test_e13_kaggle test_e13_runner test_e13_plan test_sql_update test_sql_probe.WeightTests test_sql_probe.TinyRunTests
+python -m unittest test_e13_kaggle test_e13_attack test_e13_runner test_e13_plan test_sql_update test_sql_probe.WeightTests test_sql_probe.TinyRunTests
 python -c "import e13; print(e13.file_hash(e13.PLAN), list(e13.schedule(e13.read(e13.PLAN))))"
 ```
 
-The tests use synthetic SQL tasks, random tiny models, temporary folders and a fake Kaggle client. Only the commands in the next sections can use Kaggle. Use one owner account and one computer with a clean checkout. Install the Kaggle Python client with support for `quota_view`, authenticate outside this checkout and keep the credentials outside the run directories.
+The tests use synthetic SQL tasks, random tiny models and temporary folders. The real Kaggle client runs in them. Only its HTTP requests are answered by `kaggle_stub.py`. `test_e13_attack` adds random crashes and wrong answers to every owner command, for a few seconds. Set `E13_ATTACK_SECONDS=60` for a longer attack. Only the commands in the next sections can use Kaggle. Use one owner account and one computer with a clean checkout. Authenticate outside this checkout and keep the credentials outside the run directories.
 
 Back up both private directories after every download. Keep the original code and plan.
 
@@ -28,11 +28,25 @@ kaggle kernels output hongboyu2026/llm-lab-e13-fast-check -p CHECK_FOLDER
 python e13_kaggle.py choose --check CHECK_FOLDER --script SCRIPT
 ```
 
-The owner verifies the normalized script hash and the embedded criteria, model, packages, settings and update code. The runner repeats both rules on the events and compares the two saved verdicts. Only two complete passes select fast. Missing or conflicting evidence keeps old. To opt for old without supplying evidence, omit both options. The first invocation fixes `e13_update.json`. For fast, keep the private `evidence` directory with the script, raw events, verdicts and `evidence.json`. The runner rechecks them before the rehearsal and each training or inference launch. Any later change stops the run.
+The owner verifies the normalized script hash and the embedded criteria, model, packages, settings and update code. The runner repeats both rules on the events and compares the two saved verdicts. Only two complete passes select fast. Genuine evidence with a failed verdict keeps old. A wrong path, a missing file or a changed script stops without choosing. If the check ended without complete evidence, choose old with `python e13_kaggle.py choose --keep-old`. The first successful invocation fixes `e13_update.json`. For fast, keep the private `evidence` directory with the script, raw events, verdicts and `evidence.json`. The runner rechecks them before the rehearsal and each training or inference launch. Any later change stops the run.
 
 ## After approval only
 
 Replace OWNER with the Kaggle username and SHA256 with the exact approved plan digest. Every launch submits **one private GPU script** with internet access to install the locked packages and download the pinned public model. Never push a script manually, reuse a kernel ID or run two launchers. Only the owner commands below check the local claim and quota.
+
+### Practice dataset
+
+The practice files of one seed need about 1.1 MB even when compressed, so they cannot be part of the script. They go into **one private Kaggle dataset** with one archive per seed, 13.4 MB in total. It holds the practice and development tasks with their databases and correct queries. It holds no final task.
+
+```text
+python e13_kaggle.py pack-dataset
+python e13_kaggle.py publish-dataset --owner OWNER --approve-plan SHA256 --approve-dataset DATASET_HASH
+python e13_kaggle.py check-dataset
+```
+
+`pack-dataset` is local, takes about 10 minutes and prints the hash that Herbert approves. `publish-dataset` creates the dataset. The hash is part of its name, so a repeated call cannot create other content. `check-dataset` downloads version 1 and compares every byte. Before each training launch the runner checks again that the dataset is private and still at version 1. The kernel checks the hash of every file. Never add a version.
+
+The script itself has about 160 KB, or 225 KB with 972 questions of realistic length. The runner stops above 800 KB, before it writes a claim. A script of 530 KB was accepted on 23 December. The limit of about 1 MB comes from user reports.
 
 ### Restart rehearsal
 
@@ -56,12 +70,16 @@ python e13_kaggle.py download
 
 Repeat this pair of commands, always waiting for the kernel to finish. The first build generates the practice and development files locally. Do not open training artifacts or compare arms before the single final scoring. The script suppresses the training subprocess logs. It records GPU assignments and errors without printing rewards.
 
-The owner checks the live quota, previous status and next kernel name. The exclusive local session directory records the claim before submission. On restart, Kaggle attaches the previous checked kernel output. The worker verifies that its file list and hashes match the downloaded copy, copies the files and checks again. The resume checks include the plan, sources, update choice, model, tasks, ordered training settings, warm-up adapter, both T4s, backend flags, driver, packages and CUDA. A pair may move between equal T4s. The two arms stay together. A different machine configuration stops the run.
+The owner checks the live quota, previous status and next kernel name. The exclusive local session directory records the claim before submission and Kaggle's answer after it. Kaggle answers 403 both for a kernel that does not exist and for a wrong login. So the runner accepts "does not exist" only if the same login lists the owner's kernels, including all earlier sessions, and can read one of them. On restart, Kaggle attaches the previous checked kernel output. The output has at most 17 files: one archive per finished job, one for open work and `session.json` with all hashes. The worker verifies the archives, extracts them to the temporary disk and checks every file. It stops before the output could reach 20 GB. Ten pairs need about 9 GB with tuning. The resume checks include the plan, sources, update choice, model, tasks, ordered training settings, warm-up adapter, both T4s, backend flags, driver, packages and CUDA. A pair may move between equal T4s. The two arms stay together. A different machine configuration stops the run.
 
 - `paused` keeps saved work and consumes no failed attempt. At 11 hours or the earlier quota deadline the worker stops between updates or answer batches. It has another half hour to close.
+- Each finished job is checked, sealed and saved on its own. If one check fails, only that job counts as failed. `session.json` is written even after an error, and its error list names the job, the type and the place in the code. A message appears only if its text is fixed, so no reward or answer gets out. The download prints the list.
+- If the packages, the model or the restored state fail before any job starts, the session is `failed`, costs only its real time and counts one attempt. The next session continues from the last good copy.
+- The two arms of a pair must have identical first rollouts. If a pause moved one arm to another session or T4, a difference is recorded in `first_rollout.json` and appears in the final report. The two arms of a tuning rate always use both T4s, so for them only another session counts as a move.
 - `failed` or `memory` counts against each affected job. Keep the settings unchanged. The runner stops after two failures of a job. An unfinished partner resumes alongside the same pair of seeds.
 - `slow` or `no_rate` requires review. The speed check uses middle hours for completed stages plus partial work from saved step and batch counts, averaged across simultaneous lanes. It runs after the first tuning rate and after training downloads. The owner charges at least script time and accounts for any larger quota drop after subtracting charges already counted. Each new quota reading is checked before admission. Late debits are recorded beside the preceding receipt and replayed even when the speed or quota check blocks the next launch. The weekly balance carries from rehearsal into training, while the plan hours start at zero. A delayed reading cannot free locally charged hours. The balance resets only when the previous refresh time has passed and Kaggle reports a new period. Ambiguous readings stop submission. Do not share the quota with other work. A planned training pause stops for review when the saved work has not advanced since the previous accepted session, even if earlier sessions made progress. A lost or failed first attempt can retry under the time and failure caps. The speed check includes that time once progress is measurable.
-- If a download fails or is damaged, repeat the download. Each download must verify before settlement. The runner rebuilds every receipt from the original claim, quota observation and checked files on each history read. This can take time for large runs. If Kaggle confirms a failed or cancelled session with no usable output, use `python e13_kaggle.py lost` (add `--restart` for the rehearsal). This charges the entire reservation and one failure to each unfinished job in the first pending group. The next session resumes the last verified copy. Never mark a running or uncertain submission lost. If no terminal status is available, keep the claim locked for review.
+- If the push fails or its answer is lost, the claim stays locked. Run `python e13_kaggle.py never-started` (add `--restart` for the rehearsal). It closes the claim without hours or an attempt only if Kaggle has no such session and no unexplained quota was used. After a clear refusal this works at once, otherwise one hour after the claim. The proof is saved as `never-started.json`, the kernel name is never used again, and every later launch checks that the session has not appeared after all. If anything is unclear, or if the quota week changed after a push without an answer, the claim stays locked for review. If the session does exist, wait for it and download it.
+- If a download fails or is damaged, repeat the download. Good files are kept. Each download must verify before settlement. The runner rebuilds every receipt from the original claim, quota observation and checked files on each history read. This can take time for large runs. If Kaggle confirms a failed or cancelled session with no usable output, use `python e13_kaggle.py lost` (add `--restart` for the rehearsal). This charges the entire reservation and one failure to each unfinished job in the first pending group. The next session resumes the last verified copy. Never mark a running or uncertain submission lost. If no terminal status is available, keep the claim locked for review.
 - `ready` means that all ten pairs finished. Training keeps the plan's final reserve free. A shortage of weekly quota is a pause.
 
 ### Final answers and one local scoring

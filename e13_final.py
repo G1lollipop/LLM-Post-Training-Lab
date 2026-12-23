@@ -161,6 +161,8 @@ def finish(root, queue, *, roster=None):
                                       nonfinite=failed)
         summary = report(tasks, scores, [j for j in names if j.startswith("pair-")])
         if roster is not None:
+            moved = {j: root / j / "first_rollout.json" for j in names}
+            summary.update(first_rollouts_after_a_move={j: read(p) for j, p in moved.items() if p.exists()})
             summary.update(seeds=roster, tuning=choice, departure_from_plan=roster != plan["seeds"]["main"],
                            scope=plan["decision"]["scope"])
         result = dict(report=summary, scores=scores, diagnostics=diagnostics,
