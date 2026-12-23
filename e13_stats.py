@@ -41,6 +41,12 @@ def verdict(low, high, low90, high90):
     return "practically equal" if low90 > -USEFUL and high90 < USEFUL else "inconclusive"
 
 
+def constant(variance):
+    """True where the variance of the mean is zero, up to rounding. Then the interval is defined as the mean alone:
+    all changes are the same, so the data show no spread. Without this rule the width would be 0/0."""
+    return np.asarray(variance) <= 1e-24
+
+
 def analyze(change):
     """change[seed][structure]: mean change over the tasks of one structure. Every structure has equal weight."""
     change = np.asarray(change, dtype=float)
@@ -48,7 +54,9 @@ def analyze(change):
         raise ValueError("Expected a complete table with at least two seeds and two structures")
     parts = change.mean(1).tolist(), float(change.mean(0).var(ddof=1)), change.shape[1]
     wide, narrow = interval(*parts), interval(*parts, alpha=0.05)
-    result = dict(wide, low90=narrow["low"], high90=narrow["high"])
+    result = dict(wide, low90=narrow["low"], high90=narrow["high"], no_spread=bool(constant(wide["se"] ** 2)))
+    if result["no_spread"]:
+        result.update({k: wide["delta"] for k in ("low", "high", "low90", "high90")})
     return dict(result, verdict=verdict(*(result[k] for k in ("low", "high", "low90", "high90"))),
                 below_useful=result["low"] > 0 and result["high"] < USEFUL)
 
@@ -59,14 +67,17 @@ def quantiles(p):
     return grid, np.array([t_quantile(p, round(float(df), 1)) for df in grid])
 
 
-def bounds(change, project=None):
-    """The rule for many trials at once. change: trials x seeds x structures. Returns mean, 95% and 90% half-widths.
-    project: the number of structures to expect a width for, if not that of the data."""
+def bounds(change):
+    """The rule for many trials at once. change: trials x seeds x structures. Returns mean, 95% and 90% half-widths."""
+    if not np.isfinite(change).all():
+        raise ValueError("Expected complete tables")
     seeds, structures = change.shape[1:]
-    q = change.mean(1).var(axis=1, ddof=1) / (project or structures)
+    q = change.mean(1).var(axis=1, ddof=1) / structures
     s = change.mean(2).var(axis=1, ddof=1) / seeds
+    flat = constant(q + s)
+    q, s = np.where(flat, 1.0, q), np.where(flat, 1.0, s)  # Any positive number. The width is set to 0 below.
     df = (q + s) ** 2 / (q * q / (structures - 1) + s * s / (seeds - 1))
-    se = np.sqrt(q + s)
+    se = np.where(flat, 0.0, np.sqrt(q + s))
     return change.mean((1, 2)), np.interp(df, *quantiles(0.975)) * se, np.interp(df, *quantiles(0.95)) * se
 
 
@@ -118,62 +129,81 @@ def simulate(*, effect, seeds=5, structures=STRUCTURES, tasks=TASKS, spread="mid
                 **{k: float(v.mean()) for k, v in shares(delta, half95, half90).items()})
 
 
-RULES = ("fixed", "development", "width", "always", "peek", "leading")
+# ---- Choice of the learning rate ----
+
+def pick(scores, usable=True):
+    """Index of the chosen rate along the last axis, with rates from low to high: the lowest rate within the tie band of
+    the best usable one."""
+    scores = np.where(usable, scores, -np.inf)
+    best = scores.max(-1, keepdims=True)
+    if not np.isfinite(best).all():
+        raise ValueError("No usable rate. Stop and ask")
+    return (scores >= best - PLAN["tuning"]["tie"] - 1e-12).argmax(-1)
 
 
-def simulate_extra(*, effect=0.0, first=5, last=10, spread="middle", model="additive", trials=20000, rng_seed=20261223):
-    """Extra seeds under six rules, on the same trials.
-
-    `development` is the proposed rule: the half-width comes from new development structures of the same runs, so the
-    final scores stay unread. `width` uses the half-width of the final scores. `peek` adds seeds after an inconclusive
-    result, `leading` only if GRPO is also ahead. The last two are not allowed and show what they would do.
-    """
-    rng, extra = np.random.default_rng(rng_seed), PLAN["extra_seeds"]
-    dev = extra["development_structures"]
-    every = MODELS[model](rng, trials, last, STRUCTURES + dev, TASKS, SPREAD[spread], effect)
-    change, seen = every[..., :STRUCTURES], every[:, :first, STRUCTURES:]
-    fewer = SPREAD[spread][3] * (TASKS / extra["development_tasks_per_structure"] - 1)
-    projected = bounds(seen + math.sqrt(fewer) * rng.standard_normal(seen.shape), project=STRUCTURES)[1]
-    one, two = bounds(change[:, :first]), bounds(change)
-    early = shares(*one)
-    limit = extra["wait_for_january_if_half_width_above"]
-    choices = {"fixed": np.zeros(trials, bool), "width": one[1] > limit, "development": projected > limit, "always": np.ones(trials, bool),
-               "peek": early["inconclusive"], "leading": early["inconclusive"] & (one[0] > 0)}
-    rows = []
-    for rule in RULES:
-        final = [np.where(choices[rule], b, a) for a, b in zip(one, two)]
-        rows.append(dict(rule=rule, effect=effect, first=first, last=last, spread=spread, model=model, trials=trials,
-                         extended=float(choices[rule].mean()), half_width=float(final[1].mean()),
-                         **{k: float(v.mean()) for k, v in shares(*final).items()}))
-    return rows
+def pick_shared(scores, start):
+    """The rate for both arms. scores: arms x rates, NaN for a run that stopped on a non-finite value. start: score of the
+    warm-up checkpoint. A rate that makes one arm diverge is out for both."""
+    scores = np.asarray(scores, dtype=float)
+    if scores.shape != (2, len(PLAN["tuning"]["rates"])) or not math.isfinite(start):
+        raise ValueError("Expected both arms at every rate and the warm-up score")
+    usable = (np.isfinite(scores) & (scores > start - PLAN["tuning"]["diverged_below_start"])).all(0)
+    return int(pick(scores.mean(0), usable))
 
 
-def pick(scores, tie=PLAN["tuning"]["tie"]):
-    """Index of the chosen rate, for scores in the order low, default, high. Within the tie band of the best, the
-    default wins, then the lower rate."""
-    near = [s >= max(scores) - tie - 1e-12 for s in scores]
-    return next(i for i in (1, 0, *range(2, len(scores))) if near[i])
+# True success of each arm at the three rates, relative to the best score of `positive`. All invented.
+CURVES = {
+    "identical, clear best": ((-0.05, 0, -0.05), (-0.05, 0, -0.05)),
+    "identical, flat": ((0, 0, 0), (0, 0, 0)),
+    "crossing, GRPO best at the low rate": ((0.05, 0.02, -0.05), (-0.05, -0.02, 0)),
+    "crossing, GRPO best at the high rate": ((-0.05, 0.02, 0.05), (0, -0.02, -0.05)),
+    "equal best, far apart": ((0, -0.03, -0.10), (-0.10, -0.03, 0)),
+    "equal best, next to each other": ((0, -0.05, -0.10), (-0.05, 0, -0.05)),
+}
 
 
-def simulate_tuning(*, gap, best=2, spread="middle", trials=20000, rng_seed=20261224):
-    """How often one tuning seed finds the best of three rates when both others are `gap` lower.
+@lru_cache(maxsize=None)
+def chances(gap, seeds, spread):
+    """Chance of each verdict for a true gap between the two trained configurations. A negative gap swaps the arms."""
+    row = simulate(effect=abs(gap), seeds=seeds, spread=spread, model="ceiling", trials=8000)
+    swap = {"better": "worse", "worse": "better"} if gap < 0 else {}
+    return {k: row[swap.get(k, k)] for k in ("better", "worse", "equal", "inconclusive")}
 
-    The SD of a run is that of the change between two arms, divided by the square root of 2. Then the bias that a wrong
-    rate gives the main comparison, when both arms have the same true curve and tune independently.
-    """
+
+def choose(curves, method, spread, trials, rng_seed=20261224):
+    """Chosen rate index of each arm, trials x 2. Development noise per run is the SD of the change between two arms in
+    E12 divided by the square root of 2, plus the sampling error of the metric."""
     _, seed, cell, _ = SPREAD[spread]
     noise = math.sqrt((seed + cell / 58) / 2 + PLAN["tuning"]["sampling_se"] ** 2)
-    true = np.full(3, -gap)
-    true[best] = 0
-    scores = true + noise * np.random.default_rng(rng_seed).standard_normal((trials, 2, 3))
-    chosen = np.array([[pick(arm) for arm in t] for t in scores.tolist()])
-    bias = true[chosen[:, 0]] - true[chosen[:, 1]]
-    differ = float((bias != 0).mean())
-    false = {n: sum(p * (r["better"] + r["worse"]) for p, r in zip((1 - differ, differ), (
-        simulate(effect=e, seeds=n, spread=spread, model="ceiling", trials=4000) for e in (0.0, gap)))) for n in (5, 10)}
-    return dict(gap=gap, best=("low", "default", "high")[best], spread=spread, run_sd=noise, trials=trials,
-                found=float((chosen == best).mean()), mean_loss=float(-true[chosen].mean()), arms_differ=differ,
-                false_verdict_5=false[5], false_verdict_10=false[10])
+    scores = np.asarray(curves) + noise * np.random.default_rng(rng_seed).standard_normal((trials, 2, 3))
+    return pick(scores) if method == "per arm" else np.repeat(pick(scores.mean(1))[:, None], 2, axis=1)
+
+
+def simulate_choice(*, curve, method, spread="middle", seeds=10, trials=20000):
+    """One tuning seed, then the main comparison at the chosen rates.
+
+    gap: true difference between the chosen configurations. best_gap: between the arms at their own best rates.
+    false_for_chosen: a better or worse verdict that is wrong about the chosen configurations.
+    against_best: a better or worse verdict that is wrong about the arms at their own best rates.
+    """
+    curves = np.asarray(CURVES[curve], dtype=float)
+    chosen = choose(curves, method, spread, trials)
+    best_gap = round(float(curves[0].max() - curves[1].max()), 6)
+    result = dict.fromkeys(("better", "worse", "equal", "inconclusive", "false_for_chosen", "against_best"), 0.0)
+    gaps, loss = np.zeros(trials), 0.0
+    for g, p in np.unique(chosen, axis=0):
+        rows = (chosen == (g, p)).all(1)
+        gap, share = round(float(curves[0, g] - curves[1, p]), 6), float(rows.mean())
+        gaps[rows] = gap
+        loss += share * float(curves.max(1).sum() - curves[0, g] - curves[1, p]) / 2
+        chance = chances(gap, seeds, spread)
+        for name, value in chance.items():
+            result[name] += share * value
+        for name, truth in (("false_for_chosen", gap), ("against_best", best_gap)):
+            result[name] += share * (chance["better"] * (truth <= 0) + chance["worse"] * (truth >= 0))
+    return dict(curve=curve, method=method, spread=spread, seeds=seeds, trials=trials, best_gap=best_gap,
+                rates_differ=float((chosen[:, 0] != chosen[:, 1]).mean()), mean_gap=float(gaps.mean()),
+                gap_nonzero=float((gaps != 0).mean()), distance=float(np.abs(gaps - best_gap).mean()), mean_loss=loss, **result)
 
 
 # ---- Cost ----
@@ -184,22 +214,24 @@ def price(upper=False):
     return p["a10"] + cpu * p["cpu_core"] + memory * p["memory_gib"]
 
 
-def seconds(job, *, updates=64, seeds=5):
-    """Expected seconds of one job, from the probe. tune: both arms at one rate. seed: warm-up and both arms."""
+def seconds(job, *, models=30):
+    """Expected seconds of one job, from the probe. start: warm-up of the tuning seed and its development score.
+    tune: both arms at one rate. pair: warm-up and both arms of one main seed. final: answers of all models."""
     m = {**COST["measured_seconds"], **COST["assumed_seconds"]}
     warm = PLAN["warmup"]["updates"] * m["warmup_update"] + m["process"]
-    arm = updates * (m["online_update"] + m["save_state"]) + m["process"]
-    return {"tune_warmup": warm,
-            "tune": m["container"] + 2 * (arm + m["dev_sampled"] + m["dev_greedy"] + m["process"]),
-            "seed": m["container"] + warm + 2 * (arm + m["dev_greedy"] + m["process"]),
-            "final": m["container"] + 3 * seeds * (COST["final_batches"] * m["batch"] + m["process"])}[job]
+    arm = PLAN["online"]["updates"] * (m["online_update"] + m["save_state"]) + m["process"]
+    score = m["dev_sampled"] + m["dev_greedy"] + m["process"]
+    return {"start": m["container"] + warm + score, "tune": m["container"] + 2 * (arm + score), "pair": m["container"] + warm + 2 * arm,
+            "final": m["container"] + models * (COST["final_batches"] * m["batch"] + m["process"])}[job]
 
 
-def design_cost(*, name, seeds, rates=3, tuning_updates=64):
-    parts = dict(tuning=rates * seconds("tune", updates=tuning_updates) + seconds("tune_warmup") if rates else 0,
-                 main=seeds * seconds("seed"), final=seconds("final", seeds=seeds))
-    return dict(name=name, seeds=seeds, rates=rates, tuning_updates=tuning_updates, hours=sum(parts.values()) / 3600,
-                usd=sum(parts.values()) * price(), **{f"{k}_usd": v * price() for k, v in parts.items()})
+def jobs(phase):
+    pairs = ["pair"] * len(PLAN["seeds"][phase])
+    return ["start"] + ["tune"] * len(PLAN["tuning"]["rates"]) + pairs if phase == "december" else pairs + ["final"]
+
+
+def expected(phase, slower=1.0):
+    return sum(map(seconds, jobs(phase))) * slower * price()
 
 
 def ceiling(job):
@@ -208,30 +240,25 @@ def ceiling(job):
     return (limit["seconds"][job] + limit["attempts"] * (limit["startup_seconds"] + limit["slack_seconds"])) * price(True)
 
 
-def may_start(job, spent):
-    """The spending guard. A job starts only if its own ceiling and that of the final scoring still fit the budget."""
-    return spent + ceiling(job) + (0 if job == "final" else ceiling("final")) <= COST["budget_usd"]
+def may_start(phase, job, spent):
+    """The spending guard. A job starts only if its own ceiling still fits the cap of the phase. In January the ceiling
+    of the final scoring is kept free as well."""
+    reserve = ceiling("final") if phase == "january" and job != "final" else 0
+    return spent + ceiling(job) + reserve <= COST["cap_usd"][phase]
 
 
-def spending(*, edge, slower=1.0):
-    """Follow the rules through December. `slower` multiplies every expected time.
-
-    After the first tuning job the plan stops for a decision if the projected total is above the limit. The extra rate
-    needs a projection below the same limit, so it cannot take the money of the main pairs.
-    """
-    used = lambda job, **k: slower * price() * seconds(job, **k)
-    planned, limit = len(PLAN["seeds"]["december"]), COST["stop_if_projected_usd_above"]
-    spent = used("tune_warmup") + used("tune")
-    projected = spent + 2 * used("tune") + planned * used("seed") + used("final", seeds=planned)
-    if projected > limit:
-        return dict(edge=edge, slower=slower, stopped=True, extended=False, seeds=0, usd=spent)
-    extended, done = edge and projected + used("tune") <= limit, 0
-    for _ in range(2 + extended):
-        if may_start("tune", spent):
-            spent += used("tune")
-    while done < planned and may_start("seed", spent):
-        spent, done = spent + used("seed"), done + 1
-    return dict(edge=edge, slower=slower, stopped=False, extended=extended, seeds=done, usd=spent + used("final", seeds=done))
+def spending(phase, slower=1.0):
+    """Follow the guard through one phase. `slower` multiplies every expected time. After the first long job, the phase
+    stops for a decision if its projected total is above the limit."""
+    spent, done = 0.0, []
+    for job in jobs(phase):
+        if not may_start(phase, job, spent):
+            break
+        spent, done = spent + slower * price() * seconds(job), done + [job]
+        if job != "start" and len(set(done) - {"start"}) == 1 and done.count(job) == 1 \
+                and expected(phase, slower) > COST["stop_if_projected_usd_above"][phase]:
+            return dict(phase=phase, slower=slower, stopped=True, pairs=done.count("pair"), complete=False, usd=spent)
+    return dict(phase=phase, slower=slower, stopped=False, pairs=done.count("pair"), complete=done == jobs(phase), usd=spent)
 
 
 # ---- Everything in the plan ----
@@ -244,19 +271,17 @@ def _run(case):
 def everything(workers=2):
     """About half a minute with two processes."""
     main = [("simulate", dict(effect=e, seeds=n, spread=s, model=m)) for m in MODELS for s in SPREAD for n in (5, 10) for e in EFFECTS]
-    more = [("simulate", dict(effect=e, seeds=n, spread=s, model="ceiling", trials=8000))
-            for s in SPREAD for n in (6, 7, 9, 20) for e in EFFECTS]
-    extra = [("simulate_extra", dict(spread=s, model=m, effect=e)) for m in MODELS for s in SPREAD for e in (0.0, 0.05)]
-    tuning = [("simulate_tuning", dict(gap=g, spread=s, best=b)) for s in SPREAD for b in (1, 2) for g in (0.02, 0.05, 0.1)]
+    more = [("simulate", dict(effect=e, seeds=20, spread=s, model="ceiling", trials=8000)) for s in SPREAD for e in EFFECTS]
+    choice = [("simulate_choice", dict(curve=c, method=m, spread=s)) for s in SPREAD for c in CURVES for m in ("shared", "per arm")]
     with ProcessPoolExecutor(workers) as pool:
-        main, more, extra, tuning = (list(pool.map(_run, cases, chunksize=4)) for cases in (main, more, extra, tuning))
-    extra = [row for rows in extra for row in rows]
-    cost = [design_cost(**c) for c in (
-        dict(name="agreed", seeds=5), dict(name="agreed, extra rate at the edge", seeds=5, rates=4), dict(name="one more pair", seeds=6),
-        dict(name="two rates per arm", seeds=7, rates=2), dict(name="half-length tuning", seeds=7, tuning_updates=32),
-        dict(name="no tuning", seeds=9, rates=0), dict(name="December and January", seeds=10))]
-    guard = [spending(edge=x, slower=s) for x in (False, True) for s in (1.0, 1.15, 1.3)]
-    return dict(spread={k: list(v) for k, v in SPREAD.items()}, main=main, more_seeds=more, extra_seeds=extra, tuning=tuning, cost=cost,
+        main, more, choice = (list(pool.map(_run, cases, chunksize=n)) for cases, n in ((main, 4), (more, 4), (choice, 6)))
+    cost = [dict(name=n, hours=sum(t) / 3600, usd=sum(t) * price()) for n, t in (
+        ("tuning", [seconds(j) for j in jobs("december") if j != "pair"]), ("one pair", [seconds("pair")]),
+        ("final, 30 models", [seconds("final")]), ("final, 15 models", [seconds("final", models=15)]),
+        ("december", map(seconds, jobs("december"))), ("january", map(seconds, jobs("january"))))
+        for t in [list(t)]]
+    guard = [spending(p, s) for p in ("december", "january") for s in (1.0, 1.15, 1.3)]
+    return dict(spread={k: list(v) for k, v in SPREAD.items()}, curves=CURVES, main=main, more_seeds=more, choice=choice, cost=cost,
                 guard=guard, ceilings={j: ceiling(j) for j in COST["limits"]["seconds"]})
 
 

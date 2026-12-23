@@ -41,6 +41,29 @@ class RuleTests(unittest.TestCase):
             np.testing.assert_allclose([one["delta"], one["high"] - one["delta"], one["high90"] - one["delta"]],
                                        [delta[i], half95[i], half90[i]], rtol=2e-3)
 
+    def test_no_spread(self):
+        for value, name in ((0.0, "practically equal"), (0.1, "better"), (-0.1, "worse"), (0.02, "better")):
+            table = np.full((10, 35), value)
+            one, many = e.analyze(table), e.bounds(np.stack([table, table]))
+            self.assertTrue(one["no_spread"])
+            self.assertEqual(one["verdict"], name)
+            for key in ("low", "high", "low90", "high90"):
+                self.assertAlmostEqual(one[key], value)
+            for part, expected in zip(many, (value, 0, 0)):
+                np.testing.assert_allclose(part, expected, atol=1e-15)
+            shares = e.shares(*many)
+            self.assertTrue(shares["equal" if name == "practically equal" else name].all())
+        # Spread in only one of the two directions is not a degenerate case.
+        for table in (np.tile(np.arange(35) / 100, (10, 1)), np.tile(np.arange(10)[:, None] / 100, (1, 35))):
+            self.assertFalse(e.analyze(table)["no_spread"])
+            self.assertTrue(np.isfinite(e.bounds(table[None])).all())
+
+    def test_missing_values_stop(self):
+        table = np.zeros((2, 5, 35))
+        table[1, 2, 3] = np.nan
+        with self.assertRaises(ValueError):
+            e.bounds(table)
+
 
 class SimulationTests(unittest.TestCase):
     def test_spreads_come_from_e12(self):
@@ -66,19 +89,46 @@ class SimulationTests(unittest.TestCase):
             if row["effect"] == 0:
                 self.assertLess(row["better"], 0.025, row)
                 self.assertLess(row["worse"], 0.025, row)
-        for row in SAVED["extra_seeds"]:
-            if row["effect"] == 0 and row["rule"] == "development":
-                self.assertLess(row["better"] + row["worse"], 0.05, row)
 
     def test_a_difference_at_the_limit_is_rarely_called_equal(self):
         self.assertLess(max(r["equal"] for r in SAVED["main"] if r["effect"] == e.USEFUL), 0.05)
 
 
-class TuningTests(unittest.TestCase):
-    def test_pick(self):
-        for scores, index in (((0.70, 0.71, 0.72), 1), ((0.70, 0.71, 0.74), 2), ((0.75, 0.71, 0.76), 0), ((0.80, 0.71, 0.72), 0),
-                              ((0.70, 0.71, 0.75, 0.76), 2), ((0.70, 0.71, 0.75, 0.80), 3), ((0.70, 0.70, 0.72), 1)):
+class RateTests(unittest.TestCase):
+    def test_pick_takes_the_lowest_rate_within_the_band(self):
+        for scores, index in (((0.70, 0.71, 0.72), 0), ((0.70, 0.71, 0.74), 2), ((0.70, 0.73, 0.74), 1), ((0.80, 0.71, 0.72), 0),
+                              ((0.70, 0.70, 0.70), 0), ((0.70, 0.75, 0.70), 1)):
             self.assertEqual(e.pick(scores), index, scores)
+
+    def test_shared_rate(self):
+        self.assertEqual(e.pick_shared([[0.70, 0.75, 0.95], [0.70, 0.75, 0.62]], start=0.7), 2)
+        self.assertEqual(e.pick_shared([[0.70, 0.75, 0.90], [0.70, 0.75, 0.59]], start=0.7), 1)      # One arm diverged.
+        self.assertEqual(e.pick_shared([[0.70, 0.75, 0.90], [0.70, 0.75, np.nan]], start=0.7), 1)
+        table = np.array([[0.70, 0.78, 0.74], [0.71, 0.72, 0.80]])
+        self.assertEqual(e.pick_shared(table, 0.7), e.pick_shared(table[::-1], 0.7))                 # Arm names do not matter.
+        for bad, start in (([[np.nan] * 3, [0.7] * 3], 0.7), ([[0.7] * 3], 0.7), ([[0.7] * 3] * 2, np.nan)):
+            with self.assertRaises(ValueError):
+                e.pick_shared(bad, start)
+
+    def test_different_rates_are_counted_by_index(self):
+        """With flat curves the arms often get different rates, and still have no true gap."""
+        row = e.simulate_choice(curve="identical, flat", method="per arm", trials=2000)
+        self.assertGreater(row["rates_differ"], 0.4)
+        self.assertEqual((row["gap_nonzero"], row["mean_gap"], row["distance"]), (0, 0, 0))
+        self.assertEqual(row["false_for_chosen"], row["against_best"])
+
+    def test_saved_choices(self):
+        for row in SAVED["choice"]:
+            self.assertAlmostEqual(sum(row[k] for k in ("better", "worse", "equal", "inconclusive")), 1)
+            self.assertLess(row["false_for_chosen"], 0.05, row)
+            if row["method"] == "shared":
+                self.assertEqual(row["rates_differ"], 0)
+                if row["curve"].startswith("identical"):
+                    self.assertEqual(row["gap_nonzero"], 0)
+
+    def test_a_negative_gap_swaps_the_arms(self):
+        up, down = e.chances(0.05, 10, "narrow"), e.chances(-0.05, 10, "narrow")
+        self.assertEqual((up["better"], up["worse"], up["equal"]), (down["worse"], down["better"], down["equal"]))
 
 
 class PlanTests(unittest.TestCase):
@@ -103,16 +153,24 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(every), len(set(every)))
 
     def test_cost(self):
-        self.assertEqual(SAVED["cost"][0], e.design_cost(name="agreed", seeds=5))
-        self.assertEqual(SAVED["guard"][0], e.spending(edge=False))
-        for edge in (False, True):
+        self.assertLessEqual(e.COST["cap_usd"]["december"], 11.5)
+        for phase in ("december", "january"):
+            self.assertAlmostEqual(next(r for r in SAVED["cost"] if r["name"] == phase)["usd"], e.expected(phase))
+            self.assertLess(e.expected(phase), e.COST["stop_if_projected_usd_above"][phase])
             for slower in (0.8, 1.0, 1.1, 1.15, 1.3, 2.0):
-                run = e.spending(edge=edge, slower=slower)
-                self.assertLess(run["usd"], e.COST["budget_usd"])
-                self.assertEqual((run["stopped"], run["seeds"]), (slower > 1.15, 0 if slower > 1.15 else 5))
-        for job in ("tune", "seed", "final"):
+                run = e.spending(phase, slower)
+                self.assertLess(run["usd"], e.COST["cap_usd"][phase])
+                self.assertEqual((run["stopped"], run["complete"]), (slower > 1.15, slower <= 1.15), run)
+
+    def test_guard(self):
+        for job in ("start", "tune", "pair", "final"):
             self.assertGreater(e.COST["limits"]["seconds"][job], 1.1 * e.seconds(job))
-            self.assertFalse(e.may_start(job, e.COST["budget_usd"] - e.ceiling(job) + 0.01))
+        self.assertFalse(e.may_start("december", "pair", e.COST["cap_usd"]["december"] - e.ceiling("pair") + 0.01))
+        room = e.COST["cap_usd"]["january"] - e.ceiling("final")
+        self.assertFalse(e.may_start("january", "pair", room - e.ceiling("pair") + 0.01))
+        self.assertTrue(e.may_start("january", "final", room - 0.01))
+        self.assertEqual(e.jobs("december").count("pair") + e.jobs("january").count("pair"), 10)
+        self.assertNotIn("final", e.jobs("december"))
 
 
 if __name__ == "__main__":

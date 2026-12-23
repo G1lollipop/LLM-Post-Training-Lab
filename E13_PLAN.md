@@ -1,24 +1,26 @@
 # E13 plan | Is online GRPO better than learning only from correct samples?
 
-Proposal of 22 December 2026. Nothing has run and nothing is approved. [`e13_plan.json`](e13_plan.json) holds the same choices for the later runner.
+Proposal of 22 December 2026, revised after review. Nothing has run and nothing is approved. [`e13_plan.json`](e13_plan.json) holds the same choices for the later runner.
 
 **Question.** When only the final answer can be checked, is online GRPO better than `positive`, which learns only from the correct samples, with the same tasks, sampling and number of updates?
 
 ## The main points
 
-1. **Five seeds will probably end inconclusive for a realistic difference.** I expect a 95% interval of about ±6 points, with ±4 to ±9 plausible. A true gain of 5 points would then be found about 31% of the time, and 8 points 71%.
-2. **The start is high, so large differences are unlikely.** Only about 11 points can be gained without solving structures that the model never solves today.
-3. **Recommendation: five pairs in December and five more in January, with the final tasks scored once after that.** This gives about ±5 points, 46% for a 5-point gain and 87% for 8 points. It is better, not decisive.
-4. **Tuning on one seed is the weakest part of the design.** A wrong rate shifts every main seed in the same direction, and the interval does not show it.
-5. **Cost:** $9.21 for December as agreed, or $10.35 if the extra rate runs. If the final scoring waits for January, December costs $8.65 and January $6.32, and the January money needs a new approval.
+1. **Ten pairs of runs, fixed now:** five in December, five in January, and one scoring of the final tasks after all ten.
+2. **Even ten pairs may end inconclusive.** I expect a 95% interval of about ±5 points, with ±3 to ±7 plausible. A true gain of 5 points would be found 46% of the time, and 8 points 87%.
+3. **Both arms use one shared learning rate,** chosen on a separate seed. The verdict is about the two arms at that rate, not about each method at its best. If the arms prefer different rates, the two can differ a lot.
+4. **The start is high, so large differences are unlikely.** Only about 11 points can be gained without solving structures that the model never solves today.
+5. **Expected cost: $8.60 in December and $6.18 in January,** $14.78 together. The caps are $10.50 and $8.00.
 
 ## Decisions for the owner
 
-| | My proposal |
-|---|---|
-| Approve December: tuning and five pairs | At most $11.50, expected $9.21 |
-| Wait for January if the blind width check says so | Yes. The check almost always will, so please decide now whether January is acceptable |
-| Learning rates | As agreed, 3e-6, 1e-5 and 3e-5, plus 1e-4 for both arms if 3e-5 wins for either |
+| Decision | Expected | Cap | Note |
+|---|---:|---:|---|
+| 1. December: tuning and pairs 61 to 65 | $8.60 | $10.50 | Gives no result on its own |
+| 2. January: pairs 66 to 70 and the final scoring | $6.18 | $8.00 | A separate approval, from the January credit |
+| Alternative: stop at five pairs and score them in December | $9.16 | $11.50 | Finds 5 points only 31% of the time. Must be chosen before the first run |
+
+Please approve December only if January is likely.
 
 ## Design
 
@@ -26,8 +28,9 @@ Proposal of 22 December 2026. Nothing has run and nothing is approved. [`e13_pla
 |---|---|
 | Model | Qwen3.5-2B on a Modal A10 |
 | Arms | `grpo` and `positive`. They differ only in the weight of each sample |
-| Seeds | Tuning 60. Main 61 to 65. January 66 to 70. None has been used before |
+| Seeds | Tuning 60. Main 61 to 65 in December and 66 to 70 in January. None has been used before |
 | Per seed | One warm-up of 16 updates at 1e-4, then 64 online updates per arm from that checkpoint |
+| Learning rate | One for both arms, chosen on seed 60 and then frozen |
 | Online update | 8 tasks with 8 samples each, temperature 0.8, at most 160 tokens, as in the probe |
 | Primary outcome | GRPO minus `positive` on `final_new`: 35 structures, 12 tasks each, greedy, every structure with equal weight |
 | Scoring that decides | Correct on all 8 databases, 4 visible and 4 hidden. The visible score is reported next to it |
@@ -37,9 +40,11 @@ Proposal of 22 December 2026. Nothing has run and nothing is approved. [`e13_pla
 
 - **Why the hidden databases decide.** Training rewards only the visible ones, so an arm could learn a query that is right by luck. In the probe this happened in 2 of 1,312 sampled answers.
 - **Only the primary outcome gives a verdict.** Everything else is reported with intervals.
-- **Final tasks.** The cloud gets only the questions and table definitions, after all training has ended. The answers are scored on the owner's computer. The correct queries and databases never leave it.
+- **Final tasks.** The cloud gets only the questions and table definitions, once, after all ten pairs have finished. The answers are scored on the owner's computer. The correct queries and databases never leave it.
 
 ## Decision rule
+
+**The verdict covers the two arms at the frozen shared rate, this model and these tasks. It does not say which method is better when each has its own best rate.** The report repeats this next to the verdict.
 
 The interval is the one from E10 and E12. It combines the variation between structures and between seeds. In the simulation it is slightly too wide: it covers the true value in 96% to 98% of trials.
 
@@ -51,6 +56,8 @@ The interval is the one from E10 and E12. It combines the variation between stru
 | 95% interval below 0 | **Worse** |
 | Otherwise, 90% interval inside -5 to +5 | **Practically equal** |
 | Anything else | **Inconclusive** |
+
+If every change is exactly the same, the data show no spread and the formula would divide zero by zero. The interval is then that one value, and the table applies as usual. The report flags the case, because it more likely means a fault than a finding. Missing values stop the analysis.
 
 The 90% interval is the standard test for equivalence. It limits a false "practically equal" to about 5% when the true difference is 5 points.
 
@@ -68,15 +75,15 @@ The simulation starts each structure at a success rate seen in the probe and kee
 
 | Seeds | Case | Half-width | False verdict at 0 | +3 | +5 | +8 | +12 | "Equal" at 0 |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
-| 5 | Narrow | 3.9 | 1.9% | 29% | 73% | 99% | 100% | 71% |
-| **5** | **Middle** | **6.4** | **2.7%** | **12%** | **31%** | **71%** | **97%** | **7%** |
-| 5 | Wide | 8.7 | 3.6% | 8% | 19% | 43% | 79% | 0% |
-| 10 | Narrow | 3.1 | 2.4% | 48% | 92% | 100% | 100% | 91% |
 | **10** | **Middle** | **5.2** | **3.3%** | **18%** | **46%** | **87%** | **100%** | **23%** |
+| 10 | Narrow | 3.1 | 2.4% | 48% | 92% | 100% | 100% | 91% |
 | 10 | Wide | 6.8 | 3.5% | 12% | 28% | 63% | 95% | 2% |
+| 5, alternative | Middle | 6.4 | 2.7% | 12% | 31% | 71% | 97% | 7% |
+| 5, alternative | Narrow | 3.9 | 1.9% | 29% | 73% | 99% | 100% | 71% |
+| 5, alternative | Wide | 8.7 | 3.6% | 8% | 19% | 43% | 79% | 0% |
 
-- **Without the 0% and 100% limits the picture is worse.** The five-seed half-widths are then 4.7, 8.8 and 12.8 points, and the middle case finds 5 points in 18% of trials.
-- **With no true difference, five seeds end inconclusive 90% of the time** in the middle case.
+- **Without the 0% and 100% limits the picture is worse.** The ten-seed half-widths are then 3.9, 7.4 and 10.1 points, and the middle case finds 5 points in 25% of trials.
+- **With no true difference, ten seeds still end inconclusive 74% of the time** in the middle case. Inconclusive does not mean equal.
 - **More tasks per structure would not help.** The variation sits between structures and seeds.
 - **The 35 structures set a floor.** Even 20 seeds would give ±4.6 points in the middle case.
 
@@ -86,66 +93,50 @@ After the warm-up, 2B solved 72% of the 72 new-structure development tasks. Of t
 
 A 12-point lead is therefore only likely if one arm gets worse. If both arms reach the ceiling, a small difference will not mean that the methods are equal in general, only that these tasks cannot separate them. The report must show how many structures are at 0% or 100% in both arms.
 
-## Alternatives
+## Choosing the shared learning rate
 
-Middle case. "Cost" is the expected total.
+1. Seed 60 gets one warm-up. Both arms then run the full 64 updates at 1e-5, 3e-5 and 1e-4.
+2. **Score:** mean success over 8 samples on all 164 development tasks, with equal weight for the 58 structures. Its sampling error in the probe was 1.1 points.
+3. **Choice:** the rate with the highest mean score of the two arms.
+4. **Ties:** every rate within 2 points of the best counts as tied, and the lowest of them wins. Two points is less than the noise between two runs, so such a lead means nothing. The lowest rate moves the model least and is the least likely to diverge on another seed.
+5. **Divergence:** a run diverges if it hits a non-finite value, or if its score ends at least 10 points below the warm-up checkpoint. That rate is then out for both arms. If no rate is left, the plan stops and the owner decides.
+6. **Edges:** no further rate is added. If 1e-4 wins, the report says that a higher rate might be better. If 1e-5 wins, it says the same for a lower one.
+7. **Report:** the full table for both arms, with greedy scores and the 12 new structures separately. The rate is frozen in the plan file before seed 61 starts.
 
-| Design | Seeds | Cost | Half-width | +5 found | +8 found | Problem |
-|---|---:|---:|---:|---:|---:|---|
-| Agreed | 5 | $9.21 | 6.4 | 31% | 71% | Probably inconclusive |
-| One more pair | 6 | $10.36 | 6.0 | 36% | 77% | Uses the reserve for a small gain |
-| Two rates per arm | 7 | $10.38 | 5.7 | 39% | 81% | More likely to miss the best rate |
-| Half-length tuning | 7 | $10.07 | 5.7 | 39% | 81% | Favours rates that are fast early, not best at 64 updates |
-| No tuning | 9 | $10.39 | 5.3 | 45% | 86% | A difference may only show that one rate suits one arm |
-| **December and January** | **10** | **$14.97** | **5.2** | **46%** | **87%** | Needs new money and a wait of about ten days |
+If a main run diverges at the frozen rate, the pair stays in the analysis and is reported. After a non-finite value, the last finite checkpoint is scored. The run is not repeated with another rate.
 
-Inside $11.50, no option changes the answer much. Weaker tuning buys two to four seeds, but adds a bias that no number of seeds removes. I recommend the last row. If January is not wanted, I would run the agreed design and accept that it can only show large effects.
+### Where the shared rate is worse
 
-## Picking the learning rates
+I simulated this exact procedure next to tuning each arm on its own, with ten pairs. The response curves are invented, because nobody knows the real ones. "Best gap" is GRPO minus `positive` when each arm has its own best rate. "Off by" is the average distance between that and the true gap of the runs we train. "Wrong" is the chance of a better or worse verdict that contradicts the best gap. Middle case:
 
-1. **Metric:** mean success over 8 samples per task on all 164 development tasks, with equal weight for the 58 structures. Its sampling error in the probe was 1.1 points. One sampled answer per task gives 3.2 points.
-2. **Pick** the highest score for each arm. Every rate within 2 points of the best counts as tied. In a tie 1e-5 wins, then the lower rate.
-3. **Upper edge.** If 3e-5 wins for either arm, both arms also run 1e-4, so the effort stays equal. This happens once, and only if the projected total stays below $10.60. If the best rate is still at the edge, the report says that the arm may be under-tuned.
-4. **Lower edge.** If 3e-6 wins, nothing is added. A lower rate would mean almost no training.
-5. **Report** the whole table, with greedy scores and the 12 new structures separately. Then freeze both rates in the plan file, before seed 61 starts.
+| True curves | Best gap | Shared: off by | Shared: wrong | Per arm: off by | Per arm: wrong |
+|---|---:|---:|---:|---:|---:|
+| Identical, one clear best rate | 0 | **0.0** | **4%** | 2.2 | 22% |
+| Identical and flat | 0 | 0.0 | 4% | 0.0 | 4% |
+| Crossing, GRPO prefers the low rate | +5 | 4.0 | 2% | **1.8** | **0%** |
+| Crossing, GRPO prefers the high rate | +5 | 4.5 | 13% | **1.7** | **1%** |
+| Equal best scores, at 1e-5 and 1e-4 | 0 | 5.1 | 52% | **1.7** | **13%** |
+| Equal best scores, at 1e-5 and 3e-5 | 0 | 5.0 | 46% | **1.8** | **19%** |
 
-**Sampled success is not the primary outcome.** An arm can raise it by becoming more certain, without a better greedy answer. If greedy and sampled scores rank the rates differently, the report says so. The pick does not change.
+- **The shared rate wins if both arms respond alike.** Per-arm tuning then gives them different rates by chance in 47% of trials, and a real gap in 43%.
+- **Per-arm tuning wins whenever the arms prefer different rates.** With equal best scores, the shared rate gives a wrong answer about the best case about half the time. More seeds would make that worse.
+- **Both are sound for the runs that were trained.** The chance of a better or worse verdict that is wrong about the chosen settings stays below 4% in every simulated case.
+- **The tie rule is not neutral.** It helps the arm that prefers low rates. In the two crossing rows the average trained gap is +7.6 and +2.8 points, although the best gap is +5 in both.
 
-**What one tuning seed can show:** a rate that fails, or one that is about 10 points better. **What it cannot show:** which of two similar rates is best. The simulation assumes that two rates differ from run to run as much as two E12 arms did:
+I still support the shared rate, because it makes the claim simple: same settings, one difference. The price is the narrow claim. If the tuning table suggests that the arms prefer different rates, the report must say so beside the verdict. One seed cannot prove it.
 
-| True lead of the best rate, 3e-5 (middle case) | Best rate found | Arms get different rates although their true curves are equal | False verdict, 5 seeds | 10 seeds |
-|---:|---:|---:|---:|---:|
-| 2 points | 33% | 45% | 5% | 6% |
-| 5 points | 58% | 50% | 17% | 25% |
-| 10 points | 89% | 20% | 20% | 22% |
+## Fixed number of pairs
 
-If 1e-5 is the best rate, the false verdict chance is 5% to 10% with five seeds. A verdict therefore covers each arm **with its chosen rate**, not each method at its best. More main seeds make this problem worse, because they make the interval narrower around a biased value.
-
-## Extra seeds
-
-Two agreed points conflict. Extra seeds should depend on the interval width, but the final tasks may be scored only once, after all training. So the width has to come from development tasks:
-
-1. After five pairs, a script computes the half-width of GRPO minus `positive` on the 12 new development structures and projects it to 35. **It prints only the width**, not the difference or which arm leads.
-2. If the width is at most 5 points, the final tasks are scored now, with five seeds.
-3. If it is larger and the owner approves January, the scoring waits until all ten pairs are done.
-4. If January is refused, the final tasks are scored with five seeds. That decision is also made without knowing any result.
-
-| Rule, middle case | Adds seeds | False verdict at 0 | +5 found |
-|---|---:|---:|---:|
-| Always five | 0% | 2.7% | 31% |
-| **Width on development tasks (proposed)** | 97% | 3.2% | 45% |
-| Always ten | 100% | 3.2% | 46% |
-| Add seeds when the result is inconclusive (not allowed) | 90% | 4.5% | 49% |
-
-The proposed rule stays below 4.4% in all six simulated settings. The last rule reaches 6.5%. In the narrow case the proposed rule still adds seeds in 68% to 84% of trials, because 12 structures give a rough estimate. In practice this is a plan for ten seeds with an early exit.
-
-Until the final scoring, nobody compares the arms on the development scores of seeds 61 to 65.
+- **All ten pairs are planned now.** No width check, no early exit and no extra seeds after them.
+- **Nobody compares the arms before the final scoring.** Main runs are not scored on development tasks. The job output shows only time, cost and errors. Training rewards are saved, but not opened until then.
+- **If the January money or credit does not come,** the final tasks stay unread until Herbert decides. The choices are to wait, or to score the finished pairs. Herbert decides without knowing which arm leads.
+- **Fewer pairs are scored only once.** The result is labelled as a departure from the plan, and later pairs cannot be added to it.
 
 ## What each result would mean
 
 | Result | Meaning for the project |
 |---|---|
-| Better | Wrong answers carry useful signal here. GRPO becomes the default when only the final answer can be checked |
+| Better | Wrong answers carry useful signal here. GRPO becomes the default here when only the final answer can be checked, at this rate |
 | Better, but less than useful | Both work. Choose by simplicity |
 | Worse | Pushing wrong answers down hurts, or it learns from too few groups. Check the all-correct groups and the step size first. Use `positive` |
 | Practically equal | Use `positive`, which is simpler. Valid for these tasks and this start only |
@@ -170,48 +161,56 @@ Measured in the probe on an A10, at $1.15 per hour:
 
 | Part | Jobs | Hours | Expected | Time cap per job |
 |---|---:|---:|---:|---:|
-| Tuning: warm-up, then both arms at one rate per job | 3 | 3.0 | $3.43 | 70 min |
-| Main: warm-up and both arms of one seed per job | 5 | 4.5 | $5.22 | 65 min |
-| Final answers of 15 models | 1 | 0.5 | $0.56 | 37 min |
-| **December, as agreed** | **9** | **8.0** | **$9.21** | |
-| Extra rate for both arms, only at the upper edge | 1 | 1.0 | $1.14 | 70 min |
-| January: five pairs, then the final answers of all 30 models | 6 | 5.5 | $6.32 | Set at approval |
+| Seed 60: warm-up and its development score | 1 | 0.1 | $0.11 | 10 min |
+| Tuning: both arms at one rate per job | 3 | 3.0 | $3.41 | 70 min |
+| Pairs 61 to 65: warm-up and both arms per job | 5 | 4.4 | $5.08 | 65 min |
+| **December** | **9** | **7.5** | **$8.60** | |
+| Pairs 66 to 70 | 5 | 4.4 | $5.08 | 65 min |
+| Final answers of all 30 models | 1 | 1.0 | $1.10 | 72 min |
+| **January** | **6** | **5.4** | **$6.18** | |
 
-January replaces the $0.56 in December, so ten seeds cost $14.97 together. December leaves about $3.30 of the $12.49 for Fitcore, or $2.10 with the extra rate. Both assume that the credit is $30.
+If the monthly credit is $30, December leaves about $3.90 of the $12.49 for Fitcore, or $2.00 if the cap is reached. Building the image is not included. It should cost a few cents.
 
 ### Hard stops
 
-- **Before each job,** the runner adds the money spent, the most this job can cost and the most the final scoring can cost. Above $11.50 it does not start.
-- **After the first tuning job,** about $1.50 in, it stops for a decision if the projected December total is above $10.60. That allows runs 15% slower than expected with five pairs complete.
+| | December | January |
+|---|---:|---:|
+| Cap | $10.50 | $8.00 |
+| Stops for a decision if the projected total is above | $10.00 | $7.20 |
+| When this is checked | After the first tuning job, about $1.25 in | After the first pair, about $1.02 in |
+
+- **Before each job,** the runner adds the money spent and the most this job can cost. Above the cap it does not start. In January it also keeps $1.69 free, the most that the final scoring can cost.
+- Both phases can finish completely if everything is 15% slower than expected.
 - Each job has a time cap, two attempts and no automatic retry, with the ledger from the probe. One job runs at a time.
-- A Modal workspace budget of $11.50 above the amount already used is the independent stop.
+- A Modal workspace budget at the same cap is the independent stop.
 
 ### If the money runs out halfway
 
 - **Both arms of a seed share one job,** so at most one pair is incomplete. The arm that goes first alternates by seed.
 - An incomplete pair is resumed with the same seed, in January if necessary. It is never replaced or scored alone.
-- **Fewer than five complete pairs give no verdict in December.** The final tasks stay unread and the remaining pairs wait for the new credit.
-- If they never run, the final tasks are scored once with the complete pairs and the result is labelled incomplete, without a verdict.
+- If December ends with fewer than five pairs, the missing ones move to January and need a higher January cap.
+- If the ten pairs are never completed, the rule for fewer pairs above applies.
 
 ## Threats to validity
 
 | Threat | What it can do | What we do |
 |---|---|---|
-| One tuning seed | Shifts all main seeds the same way | Tie band towards 1e-5, whole table reported, the verdict names the rates |
+| One shared rate from one tuning seed | May suit one arm better, which shifts all main seeds the same way | Whole table reported, the verdict names the rate and claims nothing beyond it |
 | Clipping at norm 1 | It was active in one of three probe updates in each arm. It may hit one arm more often and change its real step | Record norm, clipping and step size. Report the share of clipped updates per arm. Do not correct |
 | One warm-up per seed | Its luck is part of the seed, and both arms share it | Compare within pairs. Do not claim anything about other warm-ups |
 | Recombined structures | 28 of the 35 are near variants or compositions, so this is not a test of new skills | Say so next to the result. Show the 7 departures, too few for a conclusion |
 | Templated English | One wording per structure. Real questions may behave differently | Limit the claim to these tasks |
-| Reuse of development tasks | They chose the model and warm-up, and now choose the rates, so their scores are too optimistic | Never use them as evidence for the comparison |
+| Reuse of development tasks | They chose the model and warm-up, and now choose the rate, so their scores are too optimistic | Never use them as evidence for the comparison |
 | Unequal signal | GRPO learns nothing from all-correct groups, which will become common. `positive` does | This is part of the method. Report it with the result |
 | Two dates, one platform | GPU or driver may change between December and January | Same image and versions. Both arms of a seed always run in the same job |
 
-## Where I disagree with the agreed points
+## Where I still disagree
 
-1. **The rate grid is probably too low.** Three probe updates at 1e-5 moved the model by 0.06. The warm-up moved it by 1.66. The 3e-6 runs will hardly change anything, and they cost $1.14. I would test 1e-5, 3e-5 and 1e-4 instead, at the same price and without the extra rate.
-2. **The width rule and the single final scoring conflict.** The development width solves this, but it means that the final tasks stay unread until January.
-3. **Five seeds are not enough for this question,** unless the variance is far lower than in E12.
-4. **"Practically equal" is almost out of reach** with five seeds. If no difference is a likely answer, that is a reason for ten.
+The rate grid and the conflict between extra seeds and a single final scoring are settled. Three points remain:
+
+1. **The original question is wider than what this design answers.** "Is GRPO better?" becomes "is GRPO better at the same learning rate?". The README should use the second form.
+2. **Ten pairs are better, not enough.** A 5-point gain is still missed more often than found in the middle case.
+3. **December alone buys nothing that can be reported.** If January is doubtful, the five-pair alternative should be chosen now, not later.
 
 ## Before the first run
 
@@ -222,8 +221,8 @@ January replaces the $0.56 in December, so ten seeds cost $14.97 together. Decem
 ## Reproduce
 
 ```powershell
-python e13_stats.py --output e13_simulation.json   # About 40 s with two processes
+python e13_stats.py --output e13_simulation.json   # About 35 s with two processes
 python -m unittest test_e13_plan
 ```
 
-[`e13_simulation.json`](e13_simulation.json) has every number above. Each chance comes from 20,000 trials, or 8,000 for 6, 7, 9 and 20 seeds, so it is accurate to about one point.
+[`e13_simulation.json`](e13_simulation.json) has every number above. Each chance comes from 20,000 trials, or 8,000 for 20 seeds and for the verdicts in the learning-rate table, so it is accurate to about one point.
