@@ -31,7 +31,7 @@ SETS = dict(warmup=("train", "train", WARMUP), online=("train", "train", ONLINE)
             final_new=("final", "train", 12), final_seen=("train", "final", 4))
 TRAINING, FINAL = ("warmup", "online"), ("final_new", "final_seen")
 PRACTICE = TRAINING + ("dev_new", "dev_seen")
-SEEDS = (0, 9001)      # Training seeds with a saved hash. Add the seeds of an experiment and run --write before its first model run.
+SEEDS = (0, 9001, *range(60, 71))  # Add training seeds with --append-practice.
 
 COMPARE = {"<": "less than", ">": "more than", "<=": "at most", ">=": "at least"}
 SYSTEM = "You translate questions into SQLite queries."
@@ -421,10 +421,24 @@ def plan(hash_sets=True):
     return result
 
 
+def append_practice(path):
+    """Add only missing training hashes. Never regenerate evaluation data or replace a saved digest."""
+    saved = json.loads(path.read_bytes())
+    missing = [(name, seed) for seed in SEEDS for name in TRAINING if set_key(name, seed) not in saved["sets"]]
+    if missing:
+        for name, seed in missing:
+            saved["sets"][set_key(name, seed)] = describe(name, seed)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(saved, indent=1) + "\n", encoding="utf-8", newline="\n")
+        temporary.replace(path)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--write"]:
         made_with = dict(python=platform.python_version(), sqlite=sqlite3.sqlite_version)
         PLAN.write_text(json.dumps(dict(made_with=made_with, **plan()), indent=1) + "\n", encoding="utf-8", newline="\n")
+    elif sys.argv[1:] == ["--append-practice"]:
+        append_practice(PLAN)
     elif sys.argv[1:] == ["--check"]:
         saved = json.loads(PLAN.read_text(encoding="utf-8"))
         saved.pop("made_with")                     # A record only. Other versions may give the same tasks.
@@ -432,4 +446,4 @@ if __name__ == "__main__":
             sys.exit("The tasks differ from sql_tasks.json")
         print("All task sets match sql_tasks.json")
     else:
-        sys.exit("Use --check, or --write to fix new splits before any model run")
+        sys.exit("Use --append-practice for new seeds, --check for all sets or --write to fix new splits")

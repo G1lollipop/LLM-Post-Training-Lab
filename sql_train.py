@@ -3,6 +3,7 @@
 The arms `grpo` and `positive` differ only in weights(). The optimiser step is the E12 one, unchanged.
 """
 import json
+import math
 from pathlib import Path
 import time
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from e12_train import grpo_update, trace_update
 from evaluate_gsm8k import _atomic_json, _atomic_jsonl
 from night_worker import restore, save_state
 from sql_data import grade, guard, messages
+from sql_score import task_hash
 from train_grpo import TEMP, advantages
 
 ARMS = ("grpo", "positive")
@@ -111,7 +113,7 @@ def peak():
     return dict(peak=torch.cuda.max_memory_allocated() if cuda else 0, reserved=torch.cuda.max_memory_reserved() if cuda else 0)
 
 
-def train(folder, phase, model_path, seed, tasks, recipe, start=None):
+def train(folder, phase, model_path, seed, tasks, recipe, start=None, *, keep_finite=False):
     """Run `warmup`, `grpo` or `positive`. Repeating the call resumes after the last finished update.
 
     Every update has its own random seed. So both arms sample with the same random numbers at each update, although
@@ -124,21 +126,27 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None):
     size, last = recipe["batch"], recipe["updates"]
     check(last * size <= len(tasks), "Not enough tasks")
     check(not online or recipe["temperature"] == TEMP, "The loss uses the sampling temperature")
-    if (folder / "adapter/progress.json").exists():
-        return
     folder.mkdir(parents=True, exist_ok=True)
     config = dict(phase=phase, seed=seed, recipe=recipe, order_sha256=order_hash([t["id"] for t in tasks[:last * size]]),
                   model_sha256=checksum(Path(model_path) / "config.json"),
                   start_sha256=checksum(Path(start) / "adapter_model.safetensors") if start else None)
     freeze(folder / "settings.json", config)
     freeze(folder / "environment.json", environment())
+    if (folder / "adapter/progress.json").exists():
+        progress = read(folder / "adapter/progress.json")
+        check(progress["settings"] == config and progress["adapter_sha256"] ==
+              checksum(folder / "adapter/adapter_model.safetensors"), "Changed training result")
+        return
     seed_everything(seed)
     tok, model, names, params = load_policy(model_path, start)
     opt = torch.optim.AdamW(params, lr=recipe["lr"], weight_decay=0.)
     origin = [p.detach().clone() for p in params]
     state, states = dict(config, names=names), sorted(folder.glob("state-*.pt"))
+    if keep_finite and states:
+        check(checksum(states[-1]) == read(states[-1].with_suffix(".sha256")), "Changed optimizer checkpoint")
     steps = restore(states[-1], state, params, opt) if states else []
-    while len(steps) < last:
+    divergence = folder / "nonfinite.json"
+    while len(steps) < last and not divergence.exists():
         done = len(steps)
         seed_everything(step_seed(seed, done + 1))
         if torch.cuda.is_available():
@@ -148,6 +156,8 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None):
         if online:
             group = recipe["group"]
             answers, sequences = sample(model, tok, batch, group=group, cap=recipe["cap"], temperature=recipe["temperature"])
+            if keep_finite and done == 0:
+                freeze(folder / "first_tokens.json", dict(sha256=task_hash(sequences)))
             sampled = time.perf_counter()
             records = grade(batch, answers, group)
             scored = time.perf_counter()
@@ -158,7 +168,19 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None):
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
             training = time.perf_counter()
-            stats = grpo_update(model, opt, params, sequences, w.flatten(), tok.pad_token_id, recipe["micro"])
+            try:
+                stats = grpo_update(model, opt, params, sequences, w.flatten(), tok.pad_token_id, recipe["micro"])
+                check(all(math.isfinite(x) for x in stats.values()), "Nonfinite loss")
+            except (ValueError, RuntimeError) as error:
+                if not keep_finite or (str(error) not in ("Nonfinite loss", "Nonfinite weights")
+                                       and "is non-finite" not in str(error)):
+                    raise
+                # The optimizer may already have stepped. Export exactly the previous finite policy.
+                with torch.no_grad():
+                    for param, saved in zip(params, before, strict=True):
+                        param.copy_(saved)
+                freeze(divergence, dict(step=done + 1, sha256=checksum(path)))
+                break
             check(done or abs(stats["kl"]) <= 1e-5, "Initial KL mismatch")
             stats.update(weight_positive=w.clamp(min=0).sum().item(), weight_negative=w.clamp(max=0).sum().item(),
                          mixed=int(((right > 0) & (right < group)).sum()), all_correct=int((right == group).sum()),
@@ -171,14 +193,22 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None):
         stats.update(step=done + 1, clipped=stats["grad_norm"] > 1, step_norm=distance(params, before),
                      moved=distance(params, origin), seconds=time.perf_counter() - began, **peak())
         steps.append(stats)
-        save_state(folder / f"state-{done + 1:03}.pt", state, steps, params, opt)
+        target = folder / f"state-{done + 1:03}.pt"
+        if keep_finite:
+            # Publish the digest before the checkpoint becomes eligible for restore.
+            staging = target.with_suffix(".pending")
+            save_state(staging, state, steps, params, opt)
+            _atomic_json(target.with_suffix(".sha256"), checksum(staging))
+            staging.replace(target)
+        else:
+            save_state(target, state, steps, params, opt)
         prune(folder, done + 1, ())
         print(json.dumps({k: stats[k] for k in ("step", "seconds", "tokens", "reserved")}), flush=True)
     # Only here, from the restored steps too. So a crash after the last saved state cannot lose an update.
     _atomic_json(folder / "metrics.json", dict(steps=steps))
     adapter = folder / "adapter"
     model.save_pretrained(adapter, selected_adapters=["default"], save_embedding_layers=False)
-    _atomic_json(adapter / "progress.json", dict(settings=config, updates=last,
+    _atomic_json(adapter / "progress.json", dict(settings=config, updates=len(steps),
                  adapter_sha256=checksum(adapter / "adapter_model.safetensors")))
 
 
@@ -203,7 +233,8 @@ def evaluate(folder, model_path, adapter, tasks, recipe, seed):
                 began = time.perf_counter()
                 answers, _ = sample(model, tok, batch, group=group, cap=recipe["cap"], temperature=temperature)
                 records = grade(batch, answers, group, hidden=True)
-                _atomic_json(path, dict(seconds=time.perf_counter() - began, records=records))
+                _atomic_json(path, dict(seconds=time.perf_counter() - began, records=records,
+                                        sha256=task_hash([folder.parent.name, folder.name, path.name, records])))
             result[mode] += read(path)["records"]
     return result
 

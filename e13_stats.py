@@ -194,6 +194,10 @@ def tuning_score(records):
     return float(np.mean([np.mean(v) for v in by.values()]))
 
 
+class NoEligibleRate(ValueError):
+    """The tuning rule requires the experiment to stop."""
+
+
 def pick_shared(scores, start):
     """The real selection. scores: arms x rates, NaN for a run that stopped on a non-finite value. start: score of the
     warm-up checkpoint."""
@@ -202,7 +206,7 @@ def pick_shared(scores, start):
         raise ValueError("Expected both arms at every rate and the warm-up score")
     index = int(pick_both(scores, start, np.random.default_rng(PLAN["tuning"]["tie_seed"]).random()))
     if index < 0:
-        raise ValueError("No usable rate. Stop and ask")
+        raise NoEligibleRate("No eligible learning rate. Stop for review.")
     return index
 
 
