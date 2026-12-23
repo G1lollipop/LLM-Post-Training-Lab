@@ -1,0 +1,260 @@
+"""Offline rehearsal. No real tasks, pretrained weights or network calls."""
+from contextlib import ExitStack, redirect_stdout
+import hashlib
+import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+import torch
+
+import e13
+import e13_final
+import e13_stats as stats
+import sql_data
+import sql_score
+import sql_tasks
+import sql_train
+from e10_data import checksum, read
+from sql_score import task_hash
+from test_e12 import tiny_model
+from test_sql_probe import write_file, write_hashes
+
+
+class Store(dict):
+    def put(self, key, value, skip_if_exists):
+        if key in self and skip_if_exists:
+            return False
+        self[key] = value
+        return True
+
+
+def submit(rows, name, month, **options):
+    return e13.preflight(stats, rows, name, month, stats.COST["hard_limit_usd"][month],
+                         options.get("spent", 0), options.get("sources", {}))
+
+
+def complete(ticket, seconds=1, done=True):
+    return ticket, dict(ticket=task_hash(ticket), seconds=seconds, total=seconds, done=done, seal="digest")
+
+
+class Guards(unittest.TestCase):
+    def test_submission_and_terminated_owner(self):
+        try:
+            import e13_modal as app
+        except ModuleNotFoundError as error:
+            if error.name == "modal":
+                self.skipTest("Modal client not installed")
+            raise
+        store, start = Store(), Mock()
+        args = ("start", "december", e13.file_hash(e13.PLAN), stats.COST["hard_limit_usd"]["december"])
+
+        def spawn(ticket, payload):
+            self.assertEqual(store["claim-0"], ticket)
+            return Mock(object_id="call")
+        start.spawn.side_effect = spawn
+        with patch.object(app, "queue", store), patch.object(app, "start", start), \
+                patch.object(app, "git_revision", return_value="clean"), patch.object(e13, "practice", return_value=b"x"), \
+                patch.object(app, "runs") as runs, patch.object(app.modal, "FunctionCall") as call, redirect_stdout(io.StringIO()):
+            self.assertRaises(ValueError, app.main, *args, 100.)
+            self.assertFalse(store)
+            app.main(*args, 0.)
+            self.assertRaises(ValueError, app.main, *args, 0.)
+            start.spawn.assert_called_once()
+            store["started-0"] = "call"
+            call.from_id.return_value.get.side_effect = TimeoutError
+            self.assertRaises(TimeoutError, app.reconcile, 0, "call")
+            self.assertNotIn("result-0", store)
+            call.from_id.return_value.get.side_effect = ValueError("Automatic retry refused")
+            now = store["claim-0"]["submitted"]
+            runs.read_file.return_value = [json.dumps(dict(attempts=[dict(owner="call", state="running",
+                                                                          start=now-5, beat=now)])).encode()]
+            app.reconcile(0, "call")
+            self.assertGreaterEqual(e13.history(store)[0][1]["seconds"], 5)
+
+    def test_append_training_only(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hashes.json"
+            path.write_text('{"sets":{"warmup:1":"keep","final_new":"sealed"}}')
+
+            def describe(name, seed):
+                self.assertIn(name, sql_tasks.TRAINING)
+                return seed
+            with patch.object(sql_tasks, "SEEDS", (1, 2)), patch.object(sql_tasks, "describe", describe):
+                sql_tasks.append_practice(path)
+                sql_tasks.append_practice(path)
+            self.assertEqual(read(path)["sets"], {"warmup:1":"keep", "final_new":"sealed",
+                                                  "online:1":1, "online:2":2, "warmup:2":2})
+        saved = read(sql_tasks.PLAN)["sets"]
+        for _, seed, _ in e13.schedule(stats.PLAN).values():
+            if seed is not None:
+                for name in sql_tasks.TRAINING:
+                    self.assertEqual(saved[f"{name}:{seed}"]["seed"], seed)
+
+    def test_global_claim_and_limits(self):
+        store = Store()
+        start = submit([], "start", "december")
+        e13.reserve(store, start)
+        self.assertRaises(ValueError, e13.reserve, store, start)
+        self.assertRaises(ValueError, e13.history, store)
+        self.assertRaises(ValueError, submit, [], "tune-1", "december")
+        self.assertRaises(ValueError, submit, [], "start", "december", spent=100)
+        cap = stats.COST["limits"]["seconds"]["start"]
+        self.assertRaises(ValueError, submit, [complete(start, cap, False)], "start", "december")
+        rows = [complete(start)]
+        slow = submit(rows, "tune-1", "december")
+        rows.append(complete(slow, stats.seconds("tune")*1.3))
+        self.assertRaises(ValueError, submit, rows, "tune-2", "december")
+        self.assertRaises(ValueError, submit, rows, "tune-2", "december", sources={"new": 1})
+
+    def test_rollover(self):
+        rows = []
+        for name, (month, _, _) in e13.schedule(stats.PLAN).items():
+            if month == "january":
+                break
+            ticket = submit(rows, name, month)
+            rows.append(complete(ticket, stats.seconds(ticket["kind"])*1.1))
+        rows[-1] = complete(ticket, 100, False)
+        retry = submit(rows, ticket["job"], "january")
+        self.assertEqual(retry["remaining"], ticket["remaining"]-100)
+        self.assertEqual(retry["attempt"], 2)
+        self.assertRaises(ValueError, submit, rows, ticket["job"], "january",
+                          spent=stats.COST["hard_limit_usd"]["january"]-stats.ceiling("final"))
+        rows.append(complete(retry, 100, False))
+        self.assertRaises(ValueError, submit, rows, ticket["job"], "january")
+
+    def test_structure_weighting_and_hidden_failures(self):
+        rows = [dict(set="dev_new", structure=s, samples=[dict(score=1, hidden=x)])
+                for s, x in zip("abbb", [1, 0, 0, 0])]
+        with patch.dict(stats.PLAN["tuning"], samples=1, tasks=4, structures=2):
+            self.assertEqual(e13.development(dict(sampled=rows))["sampled"]["all"], .5)
+        with patch.object(e13_final, "score", side_effect=lambda t, a, hidden: [
+                dict(status="none", score=int(not hidden)) for _ in t]):
+            self.assertEqual(e13_final.grade([dict(id=1), dict(id=2)], [dict(ended=True, text="x"), dict(ended=False)]),
+                             [[1, 0], [0, 0]])
+
+
+class Rehearsal(unittest.TestCase):
+    def test_full_chain(self):
+        with ExitStack() as stack:
+            patching = lambda obj, key, value: stack.enter_context(patch.object(obj, key, value))
+            home = Path(stack.enter_context(TemporaryDirectory()))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            move, generate = torch.nn.Module.to, sql_train._generate
+            patching(torch.Tensor, "cuda", lambda t, *a, **k: t)
+            patching(torch.cuda, "is_available", lambda: False)
+            patching(torch.nn.Module, "to", lambda m, *a, **k: m if a and a[0] == "cuda" else move(m, *a, **k))
+            tiny_model(home)
+            model = home / ".models/Qwen3.5-0.8B"
+            model_hash = checksum(model / "config.json")
+            plan = read(e13.PLAN)
+            plan["warmup"].update(batch=1, updates=1, micro=1)
+            plan["online"].update(batch=1, updates=2, group=2, micro=2, cap=2)
+            plan["tuning"].update(samples=2, tasks=4, structures=4)
+            plan["final"].update(structures=6, tasks_per_structure=1)
+            path = home / "plan.json"
+            path.write_text(json.dumps(plan))
+            patching(e13, "PLAN", path)
+            patching(stats, "PLAN", plan)
+            stack.enter_context(patch.dict(e13.PROBE["evaluation"], sequences=4, cap=2))
+            patching(sql_score, "SAVED_HASHES", home / "hashes.json")
+            patching(sql_score, "_from_file", set())
+            patching(sql_data, "_messages", {})
+            patching(sql_train, "_generate", lambda *a: [(t, True) for t, _ in generate(*a)])
+            # Deterministic mixed groups, including the warm-up and tuning development evaluations.
+            patching(sql_data, "score", lambda t, a, hidden=False: [
+                dict(status="synthetic", score=int(hidden or i%2 == 0)) for i in range(len(a))])
+
+            def fixture(name, count):
+                return [dict(id=f"{name}-{i}", set=name, structure=f"{name}-{i}",
+                             sql="SECRET", question="Q", schema="T", databases=["PRIVATE"]) for i in range(count)]
+
+            sets, payloads = {}, {}
+            for seed in {s for _, s, _ in e13.schedule(plan).values()} - {None}:
+                part = {f"{n}:{seed}": fixture(n, 2) for n in sql_tasks.TRAINING}
+                if seed == plan["seeds"]["tuning"]:
+                    part.update({n: fixture(n, 2) for n in plan["tuning"]["sets"]})
+                sets.update(part)
+                write_file(home / "tasks.json", part)
+                payloads[seed] = (home / "tasks.json").read_bytes()
+            write_hashes(sql_score.SAVED_HASHES, sets)
+            digest = checksum(home / "tasks.json")
+            self.assertRaises(ValueError, e13.verify_tasks, home / "tasks.json", digest, -1, plan)
+            (home / "tasks.json").write_bytes(payloads[seed].replace(b"user", b"other"))
+            self.assertRaises(ValueError, e13.verify_tasks, home / "tasks.json", digest, seed, plan)
+            fake = fixture("final_new", 6) + fixture("final_seen", 2)
+            patching(e13_final, "final_tasks", lambda: fake)
+            patching(sql_tasks, "messages", lambda t: [dict(role="user", content=t["question"]+t["schema"])])
+            patching(sql_tasks, "NOVELTY", {t["structure"]: n for t, n in zip(fake, list(plan["final"]["classes"])*2)})
+            patching(e13_final, "score", lambda t, a, hidden: [dict(status="none", score=0) for _ in t])
+            sources = e13.manifest()
+            root, rows = home / "runs", []
+
+            def verify(base, name):
+                self.assertEqual(checksum(base / "config.json"), model_hash)
+
+            def execute(command, ledger, log):
+                e13.run_phase(*command[-3:])
+
+            def run(job, month):
+                ticket = submit(rows, job, month, sources=sources)
+                if job == "final":
+                    pairs_only = [row for row in rows if row[0]["job"] != "final"]
+                    self.assertRaises(ValueError, e13_final.export, pairs_only[:-1], sources)
+                    payload = e13_final.export(rows, sources)
+                    self.assertNotIn(b"SECRET", payload)
+                    self.assertNotIn(b"PRIVATE", payload)
+                else:
+                    payload = payloads[ticket["seed"]]
+                ticket["payload"] = hashlib.sha256(payload).hexdigest()
+                folder = root / job
+                try:
+                    e13.run_job(stats, root, model, ticket, payload, str(len(rows)), lambda: None, verify, execute)
+                finally:
+                    entries = read(folder / "ledger.json")["attempts"]
+                    last = entries[-1]
+                    done = last["state"] == "done"
+                    rows.append((ticket, dict(seconds=last["beat"]-last["start"], done=done,
+                                              total=sum(e["beat"]-e["start"] for e in entries),
+                                              seal=checksum(folder / "seal.json") if done else None)))
+
+            prune = sql_train.prune
+            first = next(j for j in e13.schedule(plan) if j.startswith("pair-"))
+
+            def interrupt(folder, *args):
+                prune(folder, *args)
+                if folder.name == "grpo":
+                    raise InterruptedError
+
+            for job, (month, _, _) in e13.schedule(plan).items():
+                if job == first:
+                    with patch.object(sql_train, "prune", interrupt):
+                        self.assertRaises(InterruptedError, run, job, month)
+                    state = root / job / "grpo/state-001.pt"
+                    before = checksum(state)
+                if job == "final":
+                    calls = []
+
+                    def fail_batch(*args):
+                        calls.append(1)
+                        if len(calls) == 2:
+                            raise InterruptedError
+                        return generate(*args)
+                    with patch("e12_rollout._generate", fail_batch):
+                        self.assertRaises(InterruptedError, run, job, month)
+                    self.assertFalse((root / "e13_result.json").exists())
+                    self.assertRaises(ValueError, e13.collect, root / job, plan, read(root / job / "ticket.json"))
+                run(job, month)
+                if job == first:
+                    self.assertEqual(checksum(state), before)
+                    self.assertEqual(e13.phases(plan, job)[1], "grpo")
+                    self.assertEqual(e13.phases(plan, f"pair-{plan['seeds']['december'][1]}")[1], "positive")
+            self.assertEqual(len(rows), len(e13.schedule(plan))+2)
+            report = e13_final.finish(root)
+            self.assertEqual(report["final_new/all_eight"]["grpo_minus_positive"]["verdict"], "practically equal")
+            with patch.object(e13_final, "score", side_effect=AssertionError):
+                self.assertEqual(e13_final.finish(root), report)
+            state.write_bytes(b"corrupt")
+            self.assertRaises(ValueError, e13_final.finish, root)
