@@ -6,6 +6,7 @@ import numpy as np
 
 import e13_stats as e
 from e10_data import HERE, read
+from e10_stats import interval
 import sql_probe
 
 SAVED = read(HERE / "e13_simulation.json")
@@ -18,10 +19,11 @@ def saved(table, **key):
 
 class RuleTests(unittest.TestCase):
     def test_verdicts(self):
-        for bounds, expected in (((0.01, 0.2, 0.02, 0.19), "better"), ((-0.2, -0.01, -0.19, -0.02), "worse"),
-                                 ((-0.05, 0.04, -0.04, 0.03), "practically equal"), ((-0.06, 0.05, -0.05, 0.04), "inconclusive"),
-                                 ((-0.02, 0.1, -0.01, 0.09), "inconclusive"), ((0.0, 0.04, 0.01, 0.03), "practically equal")):
-            self.assertEqual(e.verdict(*bounds), expected, bounds)
+        for delta, half95, half90, expected in ((0.1, 0.09, 0.08, "better"), (-0.1, 0.09, 0.08, "worse"), (0.0, 0.05, 0.04, "equal"),
+                                                (0.01, 0.05, 0.04, "inconclusive"), (0.04, 0.06, 0.05, "inconclusive"),
+                                                (0.02, 0.02, 0.01, "equal"), (0.1 + 0.2, 0.3, 0.2, "inconclusive")):
+            flags = e.shares(*map(np.array, (delta, half95, half90)))
+            self.assertEqual([k for k, v in flags.items() if v], [expected], (delta, half95, half90))
 
     def test_analyze(self):
         rng = np.random.default_rng(1)
@@ -34,13 +36,42 @@ class RuleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 e.analyze(bad)
 
-    def test_many_trials_match_the_single_rule(self):
-        change = np.random.default_rng(2).normal(0.03, 0.2, (20, 5, 35))
-        delta, half95, half90 = e.bounds(change)
-        for i, table in enumerate(change):
+    def test_interval_is_the_one_from_e10(self):
+        for table in np.random.default_rng(2).normal(0.03, 0.2, (20, 10, 35)):
+            one, parts = e.analyze(table), (table.mean(1).tolist(), float(table.mean(0).var(ddof=1)), 35)
+            for names, alpha in ((("low", "high"), 0.025), (("low90", "high90"), 0.05)):
+                old = interval(*parts, alpha=alpha)
+                np.testing.assert_allclose([one[k] for k in names], [old["low"], old["high"]], atol=2e-4)
+
+    def test_balanced_table_with_rounding_noise(self):
+        """Every seed mean and structure mean is exactly 0, but the sums are not exactly 0 in floating point."""
+        table = np.zeros((10, 35))
+        table[:3, :3] = np.array([[1, 2, -3], [-4, 0, 4], [3, -2, -1]]) / 12
+        rng = np.random.default_rng(4)
+        tables = [t for sign in (1, -1) for t in [sign * table] + [
+            sign * table[rng.permutation(10)][:, rng.permutation(35)] for _ in range(200)]]
+        self.assertTrue(e.shares(*e.bounds(np.stack(tables)))["equal"].all())
+        for t in tables:
+            one = e.analyze(t)
+            self.assertEqual((one["verdict"], one["delta"], one["low"], one["high"], one["no_spread"]), ("practically equal", 0, 0, 0, True))
+
+    def test_order_and_sign(self):
+        rng = np.random.default_rng(5)
+        swap = {"better": "worse", "worse": "better"}
+        for shift in (0, 1, 3):
+            table = np.clip(rng.integers(-3, 4, (10, 35)) + shift, -12, 12) / 12
             one = e.analyze(table)
-            np.testing.assert_allclose([one["delta"], one["high"] - one["delta"], one["high90"] - one["delta"]],
-                                       [delta[i], half95[i], half90[i]], rtol=2e-3)
+            for _ in range(20):
+                mixed = table[rng.permutation(10)][:, rng.permutation(35)]
+                self.assertEqual(e.analyze(mixed)["verdict"], one["verdict"])
+                self.assertEqual(e.analyze(-mixed)["verdict"], swap.get(one["verdict"], one["verdict"]))
+
+    def test_change_row(self):
+        rows = lambda right: [dict(id=i, structure="ab"[i > 0], correct=int(i in right)) for i in range(4)]
+        np.testing.assert_allclose(e.change_row(rows({0, 1}), rows({1, 2})), [1, -1 / 3])   # Not 0, the mean over tasks.
+        for bad in (rows({0})[1:], rows({0}) + rows({0})[:1], [dict(r, structure="a") for r in rows({0})]):
+            with self.assertRaises(ValueError):
+                e.change_row(rows({0}), bad)
 
     def test_no_spread(self):
         for value, name in ((0.0, "practically equal"), (0.1, "better"), (-0.1, "worse"), (0.02, "better")):
@@ -96,20 +127,43 @@ class SimulationTests(unittest.TestCase):
 
 
 class RateTests(unittest.TestCase):
-    def test_pick_takes_the_lowest_rate_within_the_band(self):
-        for scores, index in (((0.70, 0.71, 0.72), 0), ((0.70, 0.71, 0.74), 2), ((0.70, 0.73, 0.74), 1), ((0.80, 0.71, 0.72), 0),
-                              ((0.70, 0.70, 0.70), 0), ((0.70, 0.75, 0.70), 1)):
-            self.assertEqual(e.pick(scores), index, scores)
+    def test_pick(self):
+        every = np.ones(3, bool)
+        for scores, draw, index in (((0.70, 0.71, 0.72), 0, 2), ((0.72, 0.71, 0.70), 0.9, 0), ((0.7, 0.7, 0.6), 0.49, 0),
+                                    ((0.7, 0.7, 0.6), 0.51, 1), ((0.6, 0.7, 0.7), 0.99, 2), ((0.1 + 0.2, 0.3, 0.0), 0.9, 1)):
+            self.assertEqual(e.pick(np.array(scores), every, draw), index, (scores, draw))
+        self.assertEqual(e.pick(np.array([0.7, 0.8, 0.9]), np.array([True, True, False]), 0.9), 1)
+        self.assertEqual(e.pick(np.array([0.7, 0.8, 0.9]), ~every, 0.9), -1)
+        chosen = e.pick(np.full((9000, 3), 0.7), np.ones((9000, 3), bool), np.random.default_rng(6).random(9000))
+        self.assertTrue((abs(np.bincount(chosen) - 3000) < 200).all())
 
     def test_shared_rate(self):
-        self.assertEqual(e.pick_shared([[0.70, 0.75, 0.95], [0.70, 0.75, 0.62]], start=0.7), 2)
-        self.assertEqual(e.pick_shared([[0.70, 0.75, 0.90], [0.70, 0.75, 0.59]], start=0.7), 1)      # One arm diverged.
+        self.assertEqual(e.pick_shared([[0.70, 0.75, 0.90], [0.70, 0.75, 0.62]], start=0.7), 2)
+        self.assertEqual(e.pick_shared([[0.70, 0.75, 0.90], [0.70, 0.75, 0.60]], start=0.7), 1)      # One arm diverged.
         self.assertEqual(e.pick_shared([[0.70, 0.75, 0.90], [0.70, 0.75, np.nan]], start=0.7), 1)
         table = np.array([[0.70, 0.78, 0.74], [0.71, 0.72, 0.80]])
         self.assertEqual(e.pick_shared(table, 0.7), e.pick_shared(table[::-1], 0.7))                 # Arm names do not matter.
-        for bad, start in (([[np.nan] * 3, [0.7] * 3], 0.7), ([[0.7] * 3], 0.7), ([[0.7] * 3] * 2, np.nan)):
+        tie = [[0.7] * 3] * 2
+        self.assertEqual({e.pick_shared(tie, 0.7) for _ in range(5)}, {e.pick_shared(tie, 0.7)})     # The seed is fixed.
+        for bad, start in (([[np.nan] * 3, [0.7] * 3], 0.7), ([[0.5] * 3] * 2, 0.7), ([[0.7] * 3], 0.7), (tie, np.nan)):
             with self.assertRaises(ValueError):
                 e.pick_shared(bad, start)
+
+    def test_simulated_selection_is_the_real_one(self):
+        rng = np.random.default_rng(7)
+        scores = rng.normal(0.65, 0.08, (300, 2, 3))
+        many = e.pick_both(scores, np.full((300, 1, 1), 0.7), 0.5)
+        self.assertIn(-1, many)
+        for table, index in zip(scores, many):
+            if index < 0:
+                with self.assertRaises(ValueError):
+                    e.pick_shared(table, 0.7)
+            else:
+                self.assertEqual(e.pick_shared(table, 0.7), index)
+
+    def test_mirrored_curves_give_mirrored_gaps(self):
+        low, high = (saved("choice", curve=f"crossing, GRPO best at the {k} rate", method="shared", spread="middle") for k in ("low", "high"))
+        self.assertAlmostEqual(low["mean_gap"], high["mean_gap"], delta=0.003)
 
     def test_tuning_score_weights_structures_equally(self):
         sizes = [107] + [1] * 57
@@ -129,9 +183,9 @@ class RateTests(unittest.TestCase):
 
     def test_saved_choices(self):
         for row in SAVED["choice"]:
-            self.assertAlmostEqual(sum(row[k] for k in ("better", "worse", "equal", "inconclusive")), 1)
+            self.assertAlmostEqual(sum(row[k] for k in ("stopped", "better", "worse", "equal", "inconclusive")), 1)
             self.assertLess(row["false_for_chosen"], 0.05, row)
-            if row["method"] == "shared":
+            if row["method"] == "shared" and row["stopped"] < 1:
                 self.assertEqual(row["rates_differ"], 0)
                 if row["curve"].startswith("identical"):
                     self.assertEqual(row["gap_nonzero"], 0)
@@ -170,7 +224,7 @@ class PlanTests(unittest.TestCase):
                 self.assertLessEqual(run["charged_usd"], e.COST["hard_limit_usd"][phase])
                 self.assertEqual(run["state"] == "stopped, too slow", slower > 1.25)
         self.assertEqual([e.spending("december", s)["pairs"] for s in (1.0, 1.1, 1.15, 1.25)], [5, 5, 4, 4])
-        self.assertEqual([e.spending("january", s, postponed=1)["state"] for s in (1.0, 1.15)], ["complete"] * 2)
+        self.assertEqual([e.spending("january", s, postponed=1)["state"] for s in (1.0, 1.15, 1.25)], ["complete"] * 3)
         self.assertEqual(SAVED["guard"][0], e.spending("december"))
         self.assertEqual(SAVED["ceilings"], {j: e.ceiling(j) for j in e.COST["limits"]["seconds"]})
 
@@ -185,7 +239,7 @@ class PlanTests(unittest.TestCase):
 
     def test_guard(self):
         limit = e.COST["hard_limit_usd"]
-        self.assertEqual(limit["december"], 11.5)
+        self.assertEqual(limit, dict(december=11.5, january=11.5))
         edge = limit["december"] - e.ceiling("pair")                       # No room for a final scoring in December.
         self.assertEqual([e.may_start("december", "pair", edge + d) for d in (-0.01, 0.01)], [True, False])
         edge = limit["january"] - e.ceiling("pair") - e.ceiling("final")
