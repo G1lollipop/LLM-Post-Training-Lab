@@ -9,7 +9,7 @@ Numbers are in [`e12_diagnosis.json`](e12_diagnosis.json), from [`e12_diagnosis.
 1. **Both contrasts reproduce exactly.** GRPO minus traces is +13.6 points (+0.5 to +26.6). GRPO minus more traces is +3.1 (-16.4 to +22.6).
 2. **Seeds change whole templates, not single tasks.** The seed-by-template interaction is 14 to 21 times what task noise alone would give. More tasks per template would therefore help very little.
 3. **The small average against more traces hides large opposite effects.** GRPO gains 158 tasks over 10 templates and loses 109 over 6. One template, the choir story, went from 43 of 72 correct with more traces to 0 with GRPO.
-4. **Few remaining failures come down to one wrong number.** In 457 of 465 GRPO failures, no single number replacement fixes the expression. I label these "wrong structure". It is a residual class, not a proven root cause. No answer in any trained arm had the right expression and a wrong final line.
+4. **Most remaining failures were not fixed by swapping in one number from the story.** In 457 of 465 GRPO failures, no single replacement that the heuristic tried (story values or percentage shares derived from them) corrected the answer. I label these "wrong structure". Another replacement might still work, so this is a residual class, not a proven root cause. No answer in any trained arm had the right expression and a wrong final line.
 5. **GRPO's scores were closer together across seeds, but three seeds cannot establish a difference in stability.** The spread was 2.2 points, against 8.3 for more traces. GRPO took about 10 times the training time.
 
 ## 1. Where the uncertainty comes from
@@ -24,7 +24,7 @@ The E12 interval adds a template term and a seed term. The interaction enters bo
 
 Shares are of the variance of the mean change. The earlier "about half each" for GRPO minus more traces is right for the rule's two terms. After separating the interaction, neither part reaches half.
 
-- **Interaction is clear in all three contrasts** (approximate permutation p = 0.001, the smallest value 999 shuffles can give). The test subtracts each seed's overall mean, then shuffles the results of each task between seeds, so seed and template main effects cannot cause it.
+- **Interaction is clear in all three contrasts** (permutation p = 0.001, the smallest value 999 shuffles can give; approximate, because it assumes exchangeable residuals). The test subtracts each seed's overall mean, then shuffles the results of each task between seeds, so seed and template main effects cannot cause it.
 - **The seed shares are weak estimates.** They rest on two degrees of freedom. For GRPO minus traces, a seed part of zero also fits (F = 1.7).
 - **One seed sets the sign against more traces.** Without seed 51 the mean is -2.4 points; without seed 52 it is +7.8. Removing any single template leaves it between +0.9 and +6.1.
 - **GRPO minus traces stays positive** without any one seed (+10.2 to +16.6) or any one template (+11.3 to +15.2).
@@ -37,7 +37,7 @@ Shares are of the variance of the mean change. The earlier "about half each" for
 | 52 | -33 | 47 / 80 | hotel +12, cyclist +10 | choir -24, coats -20, lake ice -14 |
 | 53 | +8 | 43 / 35 | hotel +16, reserve border +11 | choir -18, lake ice -10 |
 
-**What failed.** Labels compare the written expression with the story's numbers. "Wrong operand" means one story number stands where another belongs; "wrong number" means a number that is not in the story. Both require that replacing that one number gives the right answer. "Wrong structure" is every other valid expression with a wrong value. It says what the expression is not, not why the model failed. For example, GRPO seed 52 wrote `(47544 * 636 - 15468 * 892) / 1000` for the two companies story: the right calculation with an extra division, still counted here.
+**What failed.** Labels compare the written expression with the story's numbers. "Wrong operand" means one story number stands where another belongs; "wrong number" means a number that is not in the story. Both require that replacing that one number with a story value, or with a percentage share derived from one, gives the right answer. "Wrong structure" is every other valid expression with a wrong value. It means that no replacement tried worked, not that none could, and it does not say why the model failed. For example, GRPO seed 52 wrote `(47544 * 636 - 15468 * 892) / 1000` for the two companies story. Replacing 1000 with 1 gives the correct 16440528, but 1 was not among the candidates, so it is counted here.
 
 | Failures, three seeds | Traces | More traces | GRPO |
 |---|---:|---:|---:|
@@ -139,7 +139,7 @@ GRPO used 9.9 times the time and 4.3 times the tokens of more traces. About half
 
 **Assumptions:** the E12 interval formula, 24 tasks per template, variance parts exactly as estimated here, and new seeds and templates that behave like these. The seed part is the weak point. With no true seed spread, 5 x 44 would give 6.9 and 8.4. At the upper end of its 95% range, 5 x 44 would give 49 and 80 points, so these projections are rough.
 
-If the true gap between GRPO and more traces is +3 points, the expected half-width is at least twice the gap in every design above. The chance that the interval lies entirely above zero is then low: about 1% for 3 x 22, 4% for 5 x 44 and 15% for 20 x 88. These are rough normal approximations under the same assumptions. For this contrast, both more seeds and more templates help.
+If the true gap between GRPO and more traces is +3 points, the expected half-width is at least twice the gap in every design above. The chance that the interval lies entirely above zero is then low: about 1% for 3 x 22, 4% for 5 x 44 and 15% for 20 x 88. These are fixed-width normal approximations under the same assumptions, not calibrated power. For this contrast, both more seeds and more templates help.
 
 ## Compared with E12_RESULTS.md
 

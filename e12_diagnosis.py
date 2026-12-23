@@ -68,7 +68,7 @@ def half_width(parts, seeds, templates, tasks=24, plan_tasks=24):
 def chance_to_separate(parts, seeds, templates, gap):
     """Approximate chance that the interval lies above zero when the true gap is `gap`.
 
-    Normal estimate around the gap, and every interval taken at its expected width. A rough guide, not a guarantee.
+    Normal estimate around the gap, with every interval fixed at its expected width. Not calibrated power.
     """
     se = math.sqrt(parts["template"] / templates + parts["seed"] / seeds
                    + (parts["interaction"] + parts["noise"]) / (seeds * templates))
@@ -76,7 +76,7 @@ def chance_to_separate(parts, seeds, templates, gap):
 
 
 def shuffled_interaction(change, trials=999, rng_seed=12):
-    """Permutation p value for the interaction alone, approximate.
+    """Permutation p value for the interaction alone. Approximate: it assumes exchangeable residuals.
 
     Each seed's overall mean is subtracted first, then the results of each task are shuffled between seeds. Seed
     main effects are gone before the shuffle, and template and task means never move.
@@ -144,8 +144,9 @@ def classify(sample, task):
 
     wrong number     the operators fit, but one number is neither in the story nor a usual constant
     wrong operand    the operators fit, but one story number stands where another belongs
-    wrong structure  what remains: a valid expression with the wrong value that no single number replacement fixes.
-                     A residual class, not a proven cause. It includes added steps such as "/ 1000" and wrong constants
+    wrong structure  what remains: a valid expression with the wrong value that no single replacement tried here corrects.
+                     Only story values and derived percentage shares are tried, so another number could still work:
+                     "/ 1000" would need 1. A residual class, not a proven cause
     no call          answered without the calculator and got it wrong, or never gave a valid final line
     """
     if sample["reward"]:
