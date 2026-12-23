@@ -5,6 +5,7 @@ The arms `grpo` and `positive` differ only in weights(). The optimiser step is t
 import json
 from pathlib import Path
 import time
+from types import SimpleNamespace
 
 import torch
 
@@ -172,8 +173,9 @@ def train(folder, phase, model_path, seed, tasks, recipe, start=None):
         steps.append(stats)
         save_state(folder / f"state-{done + 1:03}.pt", state, steps, params, opt)
         prune(folder, done + 1, ())
-        _atomic_json(folder / "metrics.json", dict(steps=steps))
         print(json.dumps({k: stats[k] for k in ("step", "seconds", "tokens", "reserved")}), flush=True)
+    # Only here, from the restored steps too. So a crash after the last saved state cannot lose an update.
+    _atomic_json(folder / "metrics.json", dict(steps=steps))
     adapter = folder / "adapter"
     model.save_pretrained(adapter, selected_adapters=["default"], save_embedding_layers=False)
     _atomic_json(adapter / "progress.json", dict(settings=config, updates=last,
@@ -206,16 +208,34 @@ def evaluate(folder, model_path, adapter, tasks, recipe, seed):
     return result
 
 
+@torch.no_grad()
+def sample_to_cap(model, tok, prompts, cap, temperature):
+    """Sample with an end token that does not exist, so every answer reaches the cap. Returns the answer lengths."""
+    model.eval()
+    never = SimpleNamespace(pad_token_id=tok.pad_token_id, eos_token_id=2 ** 31 - 1)
+    return [len(tokens) for tokens, _ in _generate(model, never, prompts, cap, temperature)]
+
+
 def stress(model_path, start, task, recipe, seed):
-    """Peak memory of one update where every sequence has the longest prompt and an answer at the token cap."""
+    """Peak memory of sampling and of one update, when every sequence has the longest prompt and an answer at the token cap."""
     seed_everything(seed)
     tok, model, _, params = load_policy(model_path, start)
     prompt, count = prompt_ids(tok, task), recipe["batch"] * recipe["group"]
     answer = (prompt * recipe["cap"])[:recipe["cap"]]
     sequences = [(prompt + answer, [0] * len(prompt) + [1] * len(answer))] * count
-    if torch.cuda.is_available():
-        torch.cuda.reset_peak_memory_stats()
-    began = time.perf_counter()
-    grpo_update(model, torch.optim.AdamW(params, lr=recipe["lr"], weight_decay=0.), params, sequences,
-                torch.tensor([1., -1.] * (count // 2)), tok.pad_token_id, recipe["micro"])
-    return dict(peak(), seconds=time.perf_counter() - began, prompt_tokens=len(prompt), sequences=count)
+
+    def measure(work):
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            torch.cuda.reset_peak_memory_stats()
+        began = time.perf_counter()
+        work()
+        return dict(peak(), seconds=time.perf_counter() - began)
+
+    def sampling():
+        lengths = sample_to_cap(model, tok, [prompt] * count, recipe["cap"], recipe["temperature"])
+        check(lengths == [recipe["cap"]] * count, "The stress sampling stopped early")
+    parts = dict(sampling=measure(sampling), update=measure(lambda: grpo_update(
+        model, torch.optim.AdamW(params, lr=recipe["lr"], weight_decay=0.), params, sequences,
+        torch.tensor([1., -1.] * (count // 2)), tok.pad_token_id, recipe["micro"])))
+    return dict(parts, reserved=max(p["reserved"] for p in parts.values()), prompt_tokens=len(prompt), sequences=count)

@@ -47,6 +47,8 @@ def load_file(path, sha256):
     if not sha256 or hashlib.sha256(content).hexdigest() != sha256:
         raise ValueError("Task file differs from its expected hash")
     data, saved = json.loads(content), json.loads(SAVED_HASHES.read_text(encoding="utf-8"))["sets"]
+    if set(data) != {"sets", "messages"} or not data["sets"] or not all(data["sets"].values()):
+        raise ValueError("A task file has exactly the keys sets and messages, and no empty set")
     for key, tasks in data["sets"].items():
         if key.split(":")[0] not in TRAINING + ("dev_new", "dev_seen"):
             raise ValueError(f"The set {key} may not come from a file")

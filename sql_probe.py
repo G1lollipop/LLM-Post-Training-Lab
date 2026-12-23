@@ -8,14 +8,17 @@ import argparse
 import hashlib
 from pathlib import Path
 import sys
+import time
+import uuid
 
 from e10_data import HERE, check, checksum, freeze, read
-from e10_job import Ledger, rate, supervise
+from e10_job import STALE, Ledger, rate, supervise
 from evaluate_gsm8k import _atomic_json
 from sql_data import build, tasks_from
 
 PLAN = HERE / "sql_probe.json"
-STAGES = dict(prepare=["prepare"], fit=["fit"], learnable=["learnable-0.8b", "learnable-2b"])
+LEARNABLE = ("learnable-0.8b", "learnable-2b")
+JOBS = ("prepare", "fit", *LEARNABLE)
 # Sent to the cloud next to the E10 sources. sql_tasks and sql_structures must never be added.
 SOURCES = ("sql_probe", "sql_train", "sql_data", "sql_score", "sql_verifier", "e12_data", "e12_env", "e12_rollout", "e12_tasks", "e12_train")
 
@@ -26,32 +29,40 @@ def file_hash(path):
 
 # ---- Cost ----
 
-def ceiling(stage):
-    """USD if every limit is reached: all attempts, whole time caps, and CPU and memory at their hard limits."""
-    plan = read(PLAN)
-    limits, prices, total = plan["limits"], plan["prices_usd_per_second"], 0
-    start = limits["startup_seconds"] + limits["slack_seconds"]
-    for job in STAGES[stage]:
-        if job == "prepare":  # No GPU. The function timeout is the only cap, so every attempt can use all of it.
-            free = dict(prices, gpu={limits["gpu"]: 0})
-            total += limits["attempts_per_job"] * (limits["prepare_seconds"] + start) * rate(limits, free, upper=True)
-        else:
-            total += (limits["seconds"][job] + limits["attempts_per_job"] * start) * rate(limits, prices, upper=True)
-    return total
+def job_rate(job, *, upper, gpu=None):
+    """USD per second. `prepare` has no GPU. The upper rate bills CPU and memory at their hard limits."""
+    limits, prices = read(PLAN)["limits"], read(PLAN)["prices_usd_per_second"]
+    gpu = gpu or limits["gpu"]
+    return rate(dict(limits, gpu=gpu), dict(prices, gpu={gpu: 0}) if job == "prepare" else prices, upper=upper)
 
 
-def approve(stage, approve_usd):
-    """The hard stop is the ceiling. It must lie below the approved amount, and all stages together below the cap."""
-    check(stage in STAGES, f"Choose from {list(STAGES)}")
+def time_cap(job):
+    """Seconds that all attempts of a job may use together."""
+    limits = read(PLAN)["limits"]
+    return limits["attempts_per_job"] * limits["prepare_seconds"] if job == "prepare" else limits["seconds"][job]
+
+
+def function_timeout(job):
+    """The longest that Modal lets one attempt run."""
+    limits = read(PLAN)["limits"]
+    return limits["prepare_seconds"] if job == "prepare" else limits["seconds"][job] + limits["slack_seconds"]
+
+
+def ceiling(job):
+    """USD if every limit is reached: the whole time cap, and the start-up and slack of every attempt. Two start-ups each,
+    because Modal may restart an interrupted call once more before open_ledger stops it."""
+    limits = read(PLAN)["limits"]
+    start = 2 * limits["startup_seconds"] + limits["slack_seconds"]
+    return (time_cap(job) + limits["attempts_per_job"] * start) * job_rate(job, upper=True)
+
+
+def approve(job, approve_usd):
+    """The hard stop is the ceiling. It must lie below the approved amount, and all jobs together below the total."""
+    check(job in JOBS, f"Choose from {', '.join(JOBS)}")
     total = read(PLAN)["limits"]["total_usd"]
-    check(sum(map(ceiling, STAGES)) < total, f"The stages together could cost more than ${total:.2f}")
-    check(ceiling(stage) < approve_usd <= total,
-          f"Not started. {stage} can cost up to ${ceiling(stage):.2f}. Approve more than that, and at most ${total:.2f}")
-
-
-def usd(seconds, gpu=None):
-    plan = read(PLAN)
-    return seconds * rate(dict(plan["limits"], gpu=gpu or plan["limits"]["gpu"]), plan["prices_usd_per_second"], upper=False)
+    check(sum(map(ceiling, JOBS)) < total, f"The jobs together could cost more than ${total:.2f}")
+    check(ceiling(job) < approve_usd <= total,
+          f"Not started. {job} can cost up to ${ceiling(job):.2f}. Approve more than that, and at most ${total:.2f}")
 
 
 # ---- Phases, each in its own process ----
@@ -144,9 +155,9 @@ def project_learnable(plan, warmup_s, batch_s):
     evaluation, future, caps = plan["evaluation"], plan["projection"], plan["limits"]["seconds"]
     batches = sum(-(-future["dev_tasks"] * n // evaluation["sequences"]) for n in (1, evaluation["group"]))  # Greedy, sampled.
     one = 2 * future["process_seconds"] + plan["warmup"]["updates"] * warmup_s + batches * batch_s
-    jobs = {job: dict(seconds=one, cap=caps[job], within_cap=one < caps[job]) for job in STAGES["learnable"]}
+    jobs = {job: dict(seconds=one, cap=caps[job], within_cap=one < caps[job]) for job in LEARNABLE}
     total, cap = one * len(jobs), sum(j["cap"] for j in jobs.values())
-    return dict(jobs=jobs, seconds=total, cap=cap, usd=usd(total),
+    return dict(jobs=jobs, seconds=total, cap=cap, usd=total * job_rate("fit", upper=False),
                 within_caps=total < cap and all(j["within_cap"] for j in jobs.values()))
 
 
@@ -168,23 +179,39 @@ def fit_report(folder):
     return dict(peak_reserved_gib=max([s["reserved"] for v in steps.values() for s in v] + [stress["reserved"]]) / 2 ** 30,
                 seconds_per_update=mean, stress=stress, updates={p: [{k: s[k] for k in keys} for s in steps[p]] for p in ("grpo", "positive")},
                 learnable=project_learnable(plan, mean["warmup"], batch),
-                five_seeds=dict(hours=seeds / 3600, usd=usd(seeds)))
+                five_seeds=dict(hours=seeds / 3600, usd=seeds * job_rate("fit", upper=False)))
 
 
 # ---- Job runner ----
 
-def open_ledger(folder, owner, cap, commit):
-    """Count this container start. If Modal restarted the same call by itself, stop instead of spending again."""
-    path, plan = folder / "ledger.json", read(PLAN)
-    if path.exists():
-        saved = read(path)
-        last = saved["attempts"][-1]
-        if last["state"] == "running" and last["owner"] == owner:
-            last["state"] = "lost"
-            _atomic_json(path, saved)
+def open_ledger(folder, job, owner, commit, claim):
+    """Start one attempt, or stop. Two attempts can never start from the same ledger, and a killed one is always charged.
+
+    `claim(key)` returns True only for the first caller of a key. The key holds the number of the attempt, so of two
+    invocations that read the same ledger, only one can start.
+    """
+    path, now, limits = folder / "ledger.json", time.time(), read(PLAN)["limits"]
+    check(path.exists() or not folder.exists(), f"{job} has a folder but no ledger, so its cost is unknown. Not started")
+    entries = read(path)["attempts"] if path.exists() else []
+    if entries:
+        last = entries[-1]
+        again = last["owner"] == owner             # Modal restarted an interrupted call, so its old container is gone.
+        if last["state"] == "running":
+            check(again or now - last["beat"] > STALE, "Another attempt of this job may still be running")
+            # It ended without a record. Charge the longest time that it can have run.
+            last.update(state="lost", beat=max(last["beat"], min(now, last["start"] + function_timeout(job))))
+            _atomic_json(path, dict(cap=time_cap(job), attempts=entries))
             commit()
-            raise RuntimeError("Interrupted. Not restarted automatically. Repeat the command to resume")
-    return Ledger(path, owner, cap, plan["limits"]["attempts_per_job"], commit)
+        check(not again, "Interrupted. Not restarted automatically. Repeat the command to resume")
+    check(len(entries) < limits["attempts_per_job"], "Attempt limit reached")
+    check(claim(f"{job}:{len(entries) + 1}"), "This attempt was already started by another invocation")
+    folder.mkdir(parents=True, exist_ok=True)
+    return Ledger(path, owner, time_cap(job), limits["attempts_per_job"], commit)
+
+
+def finished(folder):
+    path = folder / "ledger.json"
+    return path.exists() and read(path)["attempts"][-1]["state"] == "done"
 
 
 def verify_model(path, name):
@@ -192,21 +219,23 @@ def verify_model(path, name):
         check(checksum(Path(path) / file) == sha, f"Model file mismatch: {name} {file}")
 
 
-def run_job(root, job, *, approve_usd, inputs=".", owner="local", commit=lambda: None):
-    """Finish one GPU job under its time cap, skipping completed phases."""
+def run_job(root, job, *, approve_usd, inputs=".", owner=None, commit=lambda: None, claim=lambda key: True):
+    """Finish one GPU job under its time cap, skipping completed phases. A finished job only returns its report."""
     root, plan = Path(root), read(PLAN)
-    stage = next(s for s, jobs in STAGES.items() if job in jobs)
-    approve(stage, approve_usd)
-    if stage == "learnable":
+    check(job in JOBS[1:], "Unknown GPU job")
+    approve(job, approve_usd)
+    if job in LEARNABLE:
         report = root / "fit/report.json"
         check(report.exists() and read(report)["learnable"]["within_caps"], "Run fit first. Its projection must fit the cap of every learnable job")
     folder = root / job
-    folder.mkdir(parents=True, exist_ok=True)
-    if (folder / "report.json").exists():
+    if finished(folder):
         return read(folder / "report.json")
-    freeze(folder / "job.json", dict(job=job, plan_sha256=file_hash(PLAN), sources={n: file_hash(HERE / f"{n}.py") for n in SOURCES}))
-    ledger, state = open_ledger(folder, owner, plan["limits"]["seconds"][job], commit), "failed"
+    record = dict(job=job, plan_sha256=file_hash(PLAN), sources={n: file_hash(HERE / f"{n}.py") for n in SOURCES})
+    if (folder / "job.json").exists():
+        freeze(folder / "job.json", record)        # A changed plan or code stops here, before it uses an attempt.
+    ledger, state = open_ledger(folder, job, owner or uuid.uuid4().hex, commit, claim), "failed"
     try:
+        freeze(folder / "job.json", record)
         name = plan["fit"]["model"] if job == "fit" else job.split("-", 1)[1]
         verify_model(Path(inputs) / ".models" / name, name)
         for phase in phases(job):
@@ -227,11 +256,13 @@ def run_job(root, job, *, approve_usd, inputs=".", owner="local", commit=lambda:
 def show_cost():
     plan = read(PLAN)
     for gpu, seconds in plan["estimate_seconds"].items():
-        items = ", ".join(f"{job} {s / 60:.0f} min ${usd(s, gpu):.2f}" for job, s in seconds.items())
-        print(f"{gpu} estimate: {items}. Total {sum(seconds.values()) / 60:.0f} min ${usd(sum(seconds.values()), gpu):.2f}")
-    for stage in STAGES:
-        print(f"{stage}: hard stop ${ceiling(stage):.2f} on {plan['limits']['gpu']}")
-    print(f"All stages: ${sum(map(ceiling, STAGES)):.2f} of ${plan['limits']['total_usd']:.2f}")
+        cost = {job: s * job_rate(job, upper=False, gpu=gpu) for job, s in seconds.items()}
+        items = ", ".join(f"{job} {s / 60:.0f} min ${cost[job]:.2f}" for job, s in seconds.items())
+        print(f"{gpu} estimate: {items}. Total {sum(seconds.values()) / 60:.0f} min ${sum(cost.values()):.2f}")
+    for job in JOBS:
+        print(f"{job}: hard stop ${ceiling(job):.2f} on {'CPU' if job == 'prepare' else plan['limits']['gpu']}, "
+              f"function timeout {function_timeout(job)} s")
+    print(f"All jobs: ${sum(map(ceiling, JOBS)):.2f}. Approved total ${plan['limits']['total_usd']:.2f}")
 
 
 if __name__ == "__main__":
@@ -245,7 +276,7 @@ if __name__ == "__main__":
     if args.build:
         print("Task file ready:", build(args.build, read(PLAN)["seed"], read(PLAN)["tasks_sha256"]))
     elif args.phase:
-        check(args.job in sum(STAGES.values(), []) and args.phase in phases(args.job), "Unknown job or phase")
+        check(args.job in JOBS[1:] and args.phase in phases(args.job), "Unknown job or phase")
         run_phase(args.folder, args.job, args.phase, args.inputs)
     else:
         show_cost()

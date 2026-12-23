@@ -41,9 +41,9 @@
  "projection": {"seeds": 5, "updates": 64, "dev_tasks": 164, "final_tasks": 604, "process_seconds": 60},
  "limits": {
   "gpu": "A10",
-  "total_usd": 4.0,
+  "total_usd": 3.0,
   "attempts_per_job": 3,
-  "startup_seconds": 180,
+  "startup_seconds": 120,
   "slack_seconds": 60,
   "cpu": [2.0, 4.0],
   "memory_mib": [8192, 16384],
@@ -51,8 +51,8 @@
   "seconds": {"fit": 1500, "learnable-0.8b": 1200, "learnable-2b": 1800}
  },
  "estimate_seconds": {
-  "A10": {"fit": 600, "learnable-0.8b": 320, "learnable-2b": 575},
-  "L4": {"fit": 815, "learnable-0.8b": 460, "learnable-2b": 845}
+  "A10": {"prepare": 300, "fit": 615, "learnable-0.8b": 320, "learnable-2b": 575},
+  "L4": {"prepare": 300, "fit": 840, "learnable-0.8b": 460, "learnable-2b": 845}
  },
  "prices_usd_per_second": {
   "source": "https://modal.com/pricing",

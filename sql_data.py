@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from e10_data import check, checksum
-from sql_score import load_file, score
+from sql_score import check_tasks, load_file, score
 
 ALLOWED = ("warmup", "online", "dev_new", "dev_seen")
 _messages = {}         # Task ID -> prompt, from the task file. Kept apart, because a changed task cannot be scored.
@@ -56,7 +56,15 @@ def tasks_from(path, name, expected):
 
 def messages(task):
     check(task["id"] in _messages, "Only tasks from the task file have a prompt here")
+    check_tasks([task])                            # The content must be unchanged too, not just the ID.
     return _messages[task["id"]]
+
+
+def check_scoring(task):
+    """Score a correct, a wrong and an endless answer. Shows that the scoring process and its limits work on this machine."""
+    endless = "WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r) SELECT COUNT(*) FROM r"
+    found = score([task] * 3, [task["sql"], "SELECT 'wrong'", endless])
+    check([r["score"] for r in found] == [1, 0, 0] and found[2]["status"] in ("timeout", "killed"), f"Scoring does not work here: {found}")
 
 
 def grade(tasks, answers, group, *, hidden=False):

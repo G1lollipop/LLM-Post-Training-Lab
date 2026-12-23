@@ -6,7 +6,7 @@ The later experiment asks: when only the final answer can be checked, is online 
 
 | Stage | Model | What it runs | What it decides |
 |---|---|---|---|
-| `fit` | 2B | 3 warm-up updates, then 3 online updates per arm, on the longest training examples, ranked by tokens: prompt plus query for the warm-up, prompt for online. One extra update with every answer at the token cap | Whether 2B fits, seconds per update, projected cost of `learnable` and of a 5-seed run |
+| `fit` | 2B | 3 warm-up updates, then 3 online updates per arm, on the longest training examples, ranked by tokens: prompt plus query for the warm-up, prompt for online. Then sampling 64 answers and one update with every answer at the token cap, to find the memory peak | Whether 2B fits, seconds per update, projected cost of `learnable` and of a 5-seed run |
 | `learnable` | 0.8B and 2B | 16 warm-up updates, then 1 greedy and 8 sampled answers for each of the 164 development tasks | Which model, if any, has enough tasks with both right and wrong samples |
 
 **Gate, already agreed:** at least 25% of the development tasks have mixed samples, spread over several structures. "Several" is not yet a number. The code uses at least 10 of 58 structures as a proposal.
@@ -62,11 +62,11 @@ Prices from [modal.com/pricing](https://modal.com/pricing) on 22 December 2026: 
 
 | Job | A10 time | A10 cost | L4 time | L4 cost | Hard stop, A10 |
 |---|---:|---:|---:|---:|---:|
-| `prepare` (CPU) | about 5 min | $0.01 | the same | $0.01 | $0.30 |
-| `fit` | 10 min | $0.19 | 14 min | $0.20 | $0.81 |
-| `learnable`, 0.8B | 5 min | $0.10 | 8 min | $0.11 | } $1.61 |
-| `learnable`, 2B | 10 min | $0.18 | 14 min | $0.21 | } for both |
-| **All** | **30 min** | **$0.49** | **41 min** | **$0.54** | **$2.72** |
+| `prepare` (CPU) | 5 min | $0.01 | 5 min | $0.01 | $0.32 |
+| `fit` | 10 min | $0.20 | 14 min | $0.21 | $0.87 |
+| `learnable-0.8b` | 5 min | $0.10 | 8 min | $0.11 | $0.76 |
+| `learnable-2b` | 10 min | $0.18 | 14 min | $0.21 | $0.98 |
+| **All, with `prepare`** | **30 min** | **$0.49** | **41 min** | **$0.55** | **$2.93** |
 
 **These are estimates, not measurements.** Assumptions, in seconds on the A10:
 
@@ -79,6 +79,8 @@ Prices from [modal.com/pricing](https://modal.com/pricing) on 22 December 2026: 
 | 64 answers, sampled and scored | 7 | 12 |
 
 - An E10 update on an A10 (0.8B, 64 longer answers) took 29 s, of which 16 s was sampling. SQL answers are shorter. 2B has about three times as much computation in its layers, which I assume makes training up to three times slower.
+- **No fast kernels.** The optional packages `flash-linear-attention` and `causal-conv1d` are not installed, as in E10. The linear attention layers use the slower PyTorch fallback, and the estimates assume that.
+- Sampling computes logits only for the last position of the prompt. For the whole prompt they would need about 7 GiB with 2B. A test checks this.
 - The L4 has about half the memory bandwidth of the A10. I assume 1.6 times the time for GPU work.
 - **I recommend the A10:** about the same cost, faster, and used before in this project. If the L4 is less than 1.3 times slower, it would be cheaper, but only by a few cents here.
 - A 5-seed run with 2B, 64 updates per arm and three scored models per seed would take roughly 10 A10 hours, about $12. `fit` replaces this guess.
@@ -86,10 +88,12 @@ Prices from [modal.com/pricing](https://modal.com/pricing) on 22 December 2026: 
 
 ### Spending limits
 
-- Nothing starts unless `--approve-usd` is above the hard stop of that stage. The hard stops of all stages must add up to less than $4.
-- A ledger on the volume counts time over all attempts and stops the job at its cap: 25 min for `fit`, 20 and 30 min for `learnable`. The function timeout is a second stop.
+- Nothing starts unless `--approve-usd` is above the hard stop of that job. The hard stops of all jobs must add up to less than $3.
+- A ledger on the volume counts time over all attempts and stops each job at its cap: 25 min for `fit`, 20 min for 0.8B, 30 min for 2B. Each job also has its own Modal function timeout, one minute above its cap.
 - **No automatic retry.** Retries are off. Modal can also restart an interrupted call by itself. The code detects that and stops, and only a repeated command continues.
-- Each job may start 3 times. The hard stop includes 3 full start-ups of 180 s.
+- **Two invocations cannot start the same attempt.** Each one reloads the ledger, then claims the attempt number with one atomic write to a shared Modal Dict, and only the first writer continues.
+- **A killed attempt is never free.** It is charged from its start until now, up to its function timeout. If it was not restarted by Modal, another attempt has to wait 15 minutes, and after a longer wait the job may be over its cap. A job folder without a ledger stops the job.
+- Each job may start 3 times. The hard stop includes two full start-ups of 120 s for each, because Modal may restart a call once before the code stops it. Not included: the few seconds of a container that finds nothing to do and stops.
 - There is one fixed run ID. A new one needs a change to the plan file, and a new approval.
 - These limits are in our code. A [workspace budget](https://modal.com/docs/guide/budgets) is an independent stop.
 
@@ -104,15 +108,16 @@ Run them from a clean checkout of the merged commit, one at a time. Steps 2 to 4
 # 1. Free. Builds the task file on this computer in about two minutes.
 .\.venv\Scripts\python.exe sql_probe.py --build results/sql-probe/tasks.json
 
-# 2. CPU only. Uploads the task file, then downloads and checks both public models.
-uvx --python 3.12 modal@1.7.1 run sql_probe_modal.py::main --stage prepare --approve-usd 0.35
+# 2. CPU only. Uploads the task file, tests the scoring on Linux, then downloads and checks both public models.
+uvx --python 3.12 modal@1.7.1 run sql_probe_modal.py::main --job prepare --approve-usd 0.33
 
-# 3. Fit, then read its report before approving the next stage.
-uvx --python 3.12 modal@1.7.1 run --detach sql_probe_modal.py::main --stage fit --approve-usd 0.85
+# 3. Fit, then read its report before approving the next jobs.
+uvx --python 3.12 modal@1.7.1 run --detach sql_probe_modal.py::main --job fit --approve-usd 0.88
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-sql-probe-runs sql-probe-1/fit/report.json results/sql-probe/fit.json
 
-# 4. Learnable, both models.
-uvx --python 3.12 modal@1.7.1 run --detach sql_probe_modal.py::main --stage learnable --approve-usd 1.65
+# 4. Learnable, one command per model.
+uvx --python 3.12 modal@1.7.1 run --detach sql_probe_modal.py::main --job learnable-0.8b --approve-usd 0.77
+uvx --python 3.12 modal@1.7.1 run --detach sql_probe_modal.py::main --job learnable-2b --approve-usd 0.99
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-sql-probe-runs sql-probe-1 results/sql-probe/runs
 ```
 
