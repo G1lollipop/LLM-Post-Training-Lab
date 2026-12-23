@@ -7,14 +7,15 @@ from pathlib import Path
 import signal
 import time
 
-import modal
-
 import e13
 import e13_stats as stats
 from e10_data import HERE, check, environment, freeze, read
-from e10_modal import git_revision, image as base
 from sql_probe import file_hash, verify_model
 from sql_score import task_hash
+
+check("cost" in stats.PLAN, "This plan requires Kaggle. Modal is disabled.")
+import modal
+from e10_modal import git_revision, image as base
 
 COST = stats.COST
 LIMITS = COST["limits"]

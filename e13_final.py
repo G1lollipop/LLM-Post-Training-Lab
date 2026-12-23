@@ -31,6 +31,7 @@ def prompts(tasks):
 
 
 def export(rows, sources):
+    check("cost" in stats.PLAN, "Freeze the Kaggle roster before exporting prompts")
     check(e13.next_job(stats.PLAN, rows, sources) == "final", "All ten verified pairs are required")
     return prompts(final_tasks())
 
@@ -47,8 +48,7 @@ def grade(tasks, answers):
     return [[visible.get(t["id"], 0), full.get(t["id"], 0)] for t in tasks]
 
 
-def report(tasks, scores):
-    pairs = [n for n in e13.schedule(stats.PLAN) if n.startswith("pair-")]
+def report(tasks, scores, pairs):
     sets = {"final_new": lambda t: t["set"] == "final_new", "final_seen": lambda t: t["set"] == "final_seen",
             "all": lambda t: True}
     for label in stats.PLAN["final"]["classes"]:
@@ -101,28 +101,54 @@ def score_batches(directory, tasks, answers):
     return scores
 
 
-def finish(root, queue):
+def pin_roster(roster):
+    directory = REGISTRY / e13.file_hash(e13.PLAN)
+    directory.mkdir(parents=True, exist_ok=True)
+    with FileLock(directory/"scoring.lock", timeout=0):
+        check(not (directory/"binding.json").exists(), "Scoring already started")
+        freeze(directory/"roster.json", roster)
+
+
+def finish(root, queue, *, roster=None):
     folder, sources = root / "final", e13.manifest()
-    rows = e13.history(queue)
-    check(e13.next_job(stats.PLAN, rows, sources) is None, "Final answers have not settled")
-    key = rows[-1][1]["seal"]
+    plan = stats.PLAN
+    if roster is None:
+        check("cost" in plan, "Kaggle requires a frozen scoring roster")
+        rows = e13.history(queue)
+        check(e13.next_job(plan, rows, sources) is None, "Final answers have not settled")
+        key = rows[-1][1]["seal"]
+        names = list(e13.schedule(plan))[:-1]
+    else:
+        key = queue["final"]
+        check(roster and roster == stats.scoring_seeds(int(j[5:]) for j in queue if j.startswith("pair-")),
+              "Wrong scoring roster")
+        plan = dict(plan, roster=roster)
+        names = [j for j in e13.schedule(plan) if j != "final" and (not j.startswith("pair-") or int(j[5:]) in roster)]
     e13.verify_seal(folder, key)
     ticket = read(folder / "ticket.json")
     check(ticket["sources"] == sources and ticket["job"] == "final", "Plan or source changed")
-    check(list(ticket["previous"]) == list(e13.schedule(stats.PLAN))[:-1], "Incomplete roster")
+    check(list(ticket["previous"]) == names, "Incomplete roster")
+    if roster is not None:
+        check(ticket["roster"] == roster and ticket["previous"] == {j: queue[j] for j in names}, "Roster changed")
     for name, digest in ticket["previous"].items():
         e13.verify_seal(root / name, digest)
     choice = read(root / stats.PLAN["tuning"]["selection_file"])
     check(task_hash(choice) == ticket["selection"] and choice == e13.selection(stats, root), "Selection changed")
-    answers = e13.collect(folder, stats.PLAN, ticket)
-    directory = REGISTRY / sources["e13_plan.json"] / key
-    directory.mkdir(parents=True, exist_ok=True)
-    receipt = directory / "e13_result.json"
-    with FileLock(directory / "scoring.lock", timeout=0):
+    registry = REGISTRY / sources["e13_plan.json"]
+    registry.mkdir(parents=True, exist_ok=True)
+    with FileLock(registry / "scoring.lock", timeout=0):
+        seeds = roster if roster is not None else plan["seeds"]["main"]
+        freeze(registry/"roster.json", seeds)
+        freeze(registry/"binding.json", dict(seal=key, seeds=seeds))
+        directory = registry/key
+        directory.mkdir(exist_ok=True)
+        receipt = directory / "e13_result.json"
         if receipt.exists():
+            check(roster is None, "Already scored. Read the saved result.")
             saved = read(receipt)
             check(saved["seal"] == key and task_hash(saved["result"]) == saved["sha256"], "Result changed")
             return saved["result"]["report"]
+        answers = e13.collect(folder, plan, ticket)
         tasks = final_tasks()
         check(prompts(tasks) == (folder / "tasks.json").read_bytes(), "Final prompts changed")
         scores = score_batches(directory, tasks, answers)
@@ -133,12 +159,17 @@ def finish(root, queue):
             diagnostics[phase] = dict(attempted=len(steps)+int(failed), applied=sum(s["applied"] for s in steps),
                                       clipped=sum(s["clipped"] for s in steps),
                                       nonfinite=failed)
-        result = dict(report=report(tasks, scores), scores=scores, diagnostics=diagnostics,
+        summary = report(tasks, scores, [j for j in names if j.startswith("pair-")])
+        if roster is not None:
+            moved = {j: root / j / "first_rollout.json" for j in names}
+            summary.update(first_rollouts_after_a_move={j: read(p) for j, p in moved.items() if p.exists()})
+            summary.update(seeds=roster, tuning=choice, departure_from_plan=roster != plan["seeds"]["main"],
+                           scope=plan["decision"]["scope"])
+        result = dict(report=summary, scores=scores, diagnostics=diagnostics,
                       ids=[t["id"] for t in tasks], rate=choice["rate"])
         freeze(receipt, dict(seal=key, result=result, sha256=task_hash(result)))
     return result["report"]
 
 
 if __name__ == "__main__":
-    from e13_modal import read_queue
-    print(json.dumps(finish(Path(sys.argv[1]), read_queue()), indent=2))
+    raise SystemExit("Use python e13_kaggle.py score on the owner computer")

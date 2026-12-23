@@ -61,7 +61,27 @@ def complete(ticket, seconds=1, done=True):
     return ticket, dict(ticket=task_hash(ticket), seconds=seconds, total=seconds, done=done, seal="digest")
 
 
-class Guards(unittest.TestCase):
+class ModalFixture(unittest.TestCase):
+    """Keep the historical queue and ledger tests offline after the plan moved to Kaggle."""
+    def setUp(self):
+        limits = dict(attempts=2, startups_per_attempt=2, startup_seconds=120, slack_seconds=60,
+                      seconds=dict(start=900, tune=5100, pair=4500, final=4800))
+        cost = dict(limits=limits, cpu=[2, 4], memory_gib=[8, 16], hard_limit_usd=dict(december=12, january=12), stop_if_slower_than=1.25)
+        seeds = stats.PLAN["seeds"]
+        self.enterContext(patch.dict(stats.PLAN, cost=cost, seeds=dict(seeds, december=seeds["main"][:5],
+                                                                    january=seeds["main"][5:])))
+
+        def ceiling(job, used=0, attempts=2):
+            return (limits["seconds"][job]-used+attempts*300)*.0003
+
+        def may_start(month, job, charged, **left):
+            reserve = ceiling("final") if month == "january" and job != "final" else 0
+            return charged + ceiling(job, **left) + reserve <= cost["hard_limit_usd"][month]
+        self.enterContext(patch.multiple(stats, create=True, COST=cost, seconds=lambda job: 100,
+                                         price=lambda upper: .0003, ceiling=ceiling, may_start=may_start))
+
+
+class Guards(ModalFixture):
     def claimed(self, started=True):
         try:
             import e13_modal as app
@@ -372,12 +392,12 @@ class Guards(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "summary", check)
 
 
-class Rehearsal(unittest.TestCase):
+class Rehearsal(ModalFixture):
     def test_full_chain(self):
         self.rehearse(None)
 
     def test_full_chain_with_shared_prompts(self):
-        self.rehearse(dict(PROPOSED, max_tokens=200, diagnosed=[1]))
+        self.rehearse(dict(PROPOSED, max_tokens=200, diagnosed=[1], dtype="float32"))
 
     def rehearse(self, method):
         with ExitStack() as stack:
@@ -392,13 +412,14 @@ class Rehearsal(unittest.TestCase):
             tiny_model(home)
             model = home / ".models/Qwen3.5-0.8B"
             model_hash = checksum(model / "config.json")
-            plan = read(e13.PLAN)
+            plan = json.loads(json.dumps(stats.PLAN))
             plan["warmup"].update(batch=1, updates=1, micro=1)
             plan["online"].update(batch=1, updates=2, group=2, micro=2, cap=2)
             if method:
                 plan["online"].update(update=method)
                 self.assertRaisesRegex(ValueError, "does not use micro", e13.schedule, plan)
-                del plan["online"]["micro"]
+                del plan["online"]["update"]
+                plan["update_choice"]["fast"] = method
             plan["tuning"].update(samples=2, tasks=4, structures=4)
             plan["final"].update(structures=6, tasks_per_structure=1)
             path = home / "plan.json"
@@ -447,6 +468,7 @@ class Rehearsal(unittest.TestCase):
 
             def run(job, month):
                 ticket = submit(rows, job, month, sources=sources)
+                ticket["method"] = "fast" if method else "old"
                 if job == "final":
                     pairs_only = [row for row in rows if row[0]["job"] != "final"]
                     self.assertRaises(ValueError, e13_final.export, pairs_only[:-1], sources)
@@ -496,7 +518,7 @@ class Rehearsal(unittest.TestCase):
                         self.assertRaises(InterruptedError, run, job, month)
                     state = root / job / "grpo/state-001.pt"
                     recorded = read(root / job / "grpo/settings.json")["update"]
-                    self.assertEqual(recorded, method or dict(method="grpo_update", dtype="bfloat16", micro=2))
+                    self.assertEqual(recorded, method or dict(method="grpo_update", dtype="float32", micro=2))
                     before = checksum(state)
                     self.assertNotEqual(read(root / plan["tuning"]["selection_file"])["rate_index"], 0)
                 if job == "final":

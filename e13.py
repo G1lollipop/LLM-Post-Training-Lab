@@ -1,4 +1,4 @@
-"""E13 schedule, submission checks and training. The only launch command is in e13_modal.py."""
+"""E13 schedule, submission checks and training. See E13_RUNNER.md."""
 from collections import defaultdict
 import json
 import math
@@ -21,7 +21,7 @@ CLOUD = (*SOURCES, "sql_update", "e13", "e13_modal", "e13_stats")
 
 
 def manifest():
-    files = [f"{n}.py" for n in (*BASE, *CLOUD, "e10_modal", "e13_final",
+    files = [f"{n}.py" for n in (*BASE, *CLOUD, "e10_modal", "e13_final", "e13_session", "e13_kaggle", "e13_kernel",
                                  "sql_tasks", "sql_structures", "sql_mutations")]
     files += ["sql_tasks.json", "sql_probe.json", "e10_requirements.txt"]
     return {**{n: file_hash(HERE / n) for n in files}, "e13_plan.json": file_hash(PLAN)}
@@ -29,12 +29,16 @@ def manifest():
 
 def schedule(plan):
     seeds, rates = plan["seeds"], plan["tuning"]["rates"]
-    months = list(plan["cost"]["hard_limit_usd"])
+    months = list(plan["cost"]["hard_limit_usd"]) if "cost" in plan else ["main"]
     main = [seed for month in months for seed in seeds[month]]
     check(len(set(main)) == len(main) == 10 and seeds["tuning"] not in main, "Expected ten distinct pairs")
     check(tuple(plan["arms"]) == ARMS and sorted(set(rates)) == rates and rates[0] > 0, "Invalid arms or rates")
-    if "update" in plan["online"]:
-        check(update_settings("grpo", plan["online"])["dtype"] == "bfloat16", "The warm-up and the scoring only load bfloat16")
+    if "platform" in plan:
+        platform = plan["platform"]
+        check(set(platform["dtype"].values()) == {"float32"} and not platform["autocast"]
+              and not platform["grad_scaler"], "E13 requires float32 without mixed precision")
+        for phase, recipe in (("warmup", plan["warmup"]), ("grpo", plan["online"])):
+            check(update_settings(phase, dict(recipe, dtype="float32"))["dtype"] == "float32", "Wrong precision")
     jobs = {"start": (months[0], seeds["tuning"], None)}
     for i, rate in enumerate(rates):
         jobs[f"tune-{i+1}"] = (months[0], seeds["tuning"], rate)
@@ -51,8 +55,8 @@ def phases(plan, job):
     if job.startswith("tune-"):
         return [phase for arm in ARMS for phase in (arm, "dev-" + arm)]
     if job == "final":
-        return [f"{name}/{arm}" for name in schedule(plan) if name.startswith("pair-")
-                for arm in ("warmup", *ARMS)]
+        seeds = plan["roster"] if "roster" in plan else plan["seeds"]["main"]
+        return [f"pair-{seed}/{arm}" for seed in seeds for arm in ("warmup", *ARMS)]
     pairs = [name for name in schedule(plan) if name.startswith("pair-")]
     return ["warmup", *(ARMS if pairs.index(job) % 2 == 0 else reversed(ARMS))]
 
@@ -207,6 +211,18 @@ def selection(stats, root):
                     f"{name}/{a}": checksum(root / name / f"dev-{a}/summary.json") for name in table for a in table[name]})
 
 
+def recipe_for(plan, ticket, phase):
+    recipe = dict(plan["warmup" if phase == "warmup" else "online"])
+    if phase != "warmup":
+        recipe["lr"] = ticket["rate"]
+    if "method" in ticket:
+        recipe["dtype"] = plan["platform"]["dtype"]["model"]
+        if phase != "warmup" and ticket["method"] == "fast":
+            del recipe["micro"]
+            recipe["update"] = plan["update_choice"]["fast"]
+    return recipe
+
+
 def run_phase(folder, model, phase):
     import sql_train
     from sql_data import tasks_from
@@ -224,12 +240,14 @@ def run_phase(folder, model, phase):
         return tasks_from(path, name, ticket["payload"])
 
     if phase == "warmup":
-        sql_train.train(folder / phase, phase, model, seed, tasks(phase), plan[phase], keep_finite=True)
+        sql_train.train(folder / phase, phase, model, seed, tasks(phase), recipe_for(plan, ticket, phase), keep_finite=True)
     elif phase.startswith("dev-"):
         arm = folder / phase[4:]
         summary = None
         if not (arm / "nonfinite.json").exists():
             recipe = dict(PROBE["evaluation"], group=plan["tuning"]["samples"])
+            if "method" in ticket:
+                recipe["dtype"] = plan["platform"]["dtype"]["model"]
             rows = sql_train.evaluate(folder / phase, model, arm / "adapter", tasks("dev_new") + tasks("dev_seen"),
                                       recipe, seed + 10000)
             summary = development(rows)
@@ -238,7 +256,7 @@ def run_phase(folder, model, phase):
     else:
         source = folder.parent / "start" if job.startswith("tune-") else folder
         sql_train.train(folder / phase, phase, model, seed, tasks("online"),
-                        dict(plan["online"], lr=ticket["rate"]), source / "warmup/adapter", keep_finite=True)
+                        recipe_for(plan, ticket, phase), source / "warmup/adapter", keep_finite=True)
 
 
 def verify_training(folder, ticket, plan):
@@ -246,7 +264,7 @@ def verify_training(folder, ticket, plan):
     path = folder / "tasks.json"
     verify_tasks(path, ticket["payload"], ticket["seed"], plan)
     data = read(path)["sets"]
-    first = []
+    first, shared = [], set()
     for phase in phases(plan, ticket["job"]):
         if phase.startswith("dev-"):
             checked_summary(folder, phase[4:], data["dev_new"] + data["dev_seen"], plan)
@@ -254,7 +272,7 @@ def verify_training(folder, ticket, plan):
         base = folder / phase
         progress = read(base / "adapter/progress.json")
         settings = read(base / "settings.json")
-        recipe = plan["warmup"] if phase == "warmup" else dict(plan["online"], lr=ticket["rate"])
+        recipe = recipe_for(plan, ticket, phase)
         key = "warmup" if phase == "warmup" else "online"
         tasks = data[f"{key}:{ticket['seed']}"][:recipe["updates"] * recipe["batch"]]
         check(settings == progress["settings"] and settings["seed"] == ticket["seed"] and
@@ -276,12 +294,30 @@ def verify_training(folder, ticket, plan):
             source = folder.parent / "start" if ticket["kind"] == "tune" else folder
             check(settings["start_sha256"] == checksum(source / "warmup/adapter/adapter_model.safetensors"),
                   "Wrong start")
+            shared.add(task_hash({k: v for k, v in settings.items() if k != "phase"}))
             rows = steps + ([read(failed)] if failed.exists() else [])
             for i, step in enumerate(rows, 1):
                 check(step["step"] == i and checksum(base / f"rollout-{i:03}.jsonl") == step["sha256"],
                       "Missing or changed rollout")
             first.append((rows[0]["sha256"], read(base / "first_tokens.json")["sha256"]))
-    check(len(set(first)) <= 1, "Initial samples or rewards differ")
+    # Seed, recipe, task order, model and start adapter. The prompts are fixed by the hash of the task file.
+    check(len(shared) <= 1, "The arms have different settings or starts")
+    if len(set(first)) > 1:
+        freeze(folder / "first_rollout.json", moved_rollouts(folder))
+
+
+def moved_rollouts(folder):
+    """Record how the two first rollouts differ. Allowed only if the arms sampled them in other sessions or on other T4s.
+    The two arms of a tuning rate always use both T4s. A main pair does so only after a pause."""
+    paths = [folder / arm / "placement.json" for arm in ARMS]
+    places = [read(p) for p in paths] if all(p.exists() for p in paths) else [None] * 2
+    check(None not in places and places[0] != places[1], "Initial samples or rewards differ")
+    left, right = [[json.loads(line) for line in (folder / arm / "rollout-001.jsonl").read_text(encoding="utf-8").splitlines()]
+                   for arm in ARMS]
+    check([(r["id"], len(r["samples"])) for r in left] == [(r["id"], len(r["samples"])) for r in right],
+          "First tasks differ")
+    pairs = [(a, b) for l, r in zip(left, right) for a, b in zip(l["samples"], r["samples"])]
+    return dict(placement=dict(zip(ARMS, places)), answers=len(pairs), different=sum(a["text"] != b["text"] for a, b in pairs))
 
 
 def seal(folder):
@@ -352,6 +388,8 @@ def run_job(stats, root, model, ticket, payload, owner, commit, verify_model, ex
         for name, digest in ticket["previous"].items():
             verify_seal(root / name, digest)
         fixed = {k: ticket[k] for k in ("job", "kind", "sources", "seed", "rate", "payload", "previous")}
+        if "method" in ticket:
+            fixed["method"] = ticket["method"]
         choice_path = root / plan["tuning"]["selection_file"]
         if kind in ("pair", "final"):
             choice = read(choice_path)
@@ -403,8 +441,9 @@ def answer_batches(folder, model, phase, plan, ticket):
         batch, path = prompts[i:i+size], output / f"{i:04}.json"
         if path.exists():
             continue
+        sql_train.pause_point()
         if policy is None:
-            tok, base = sql_train.load_base(model)
+            tok, base = sql_train.load_base(model, plan["platform"]["dtype"]["model"] if "method" in ticket else "bfloat16")
             policy = load_adapter(base, adapter).to("cuda").eval()
         ids = [tok.encode(tok.apply_chat_template(t["messages"], tokenize=False, add_generation_prompt=True,
                                                  enable_thinking=False), add_special_tokens=False) for t in batch]
