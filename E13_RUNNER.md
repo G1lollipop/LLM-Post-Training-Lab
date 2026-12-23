@@ -12,7 +12,13 @@ Print the plan digest and job order offline with `python -c "import e13; print(e
 
 ## After approval only
 
-Use the pinned client in requirements-modal.txt. Replace the placeholders in this example. Run one command for one job.
+Use the pinned client in requirements-modal.txt. Replace the placeholders below. Initialize once, before the first submission, with the approved plan digest. Initialization requires empty run and journal volumes and an empty lock table. Never initialize to recover a previous experiment.
+
+```text
+python -c "import e13_modal as m; m.initialize('SHA256')"
+```
+
+Run one command for one job.
 
 ```text
 modal run --detach e13_modal.py --job JOB --month MONTH --approve-plan SHA256 --approve-usd LIMIT --spent-usd SPENT
@@ -26,6 +32,14 @@ modal run --detach e13_modal.py --job JOB --month MONTH --approve-plan SHA256 --
 
 ## Recover an unsettled slot
 
+The `llm-lab-e13-journal` Volume stores one append-only snapshot at initialization and after each claim, owner assignment and result. It includes the final seal. Back up this Volume alongside the runs. Each operation checks the sequence and compares the journal with the lock table. [Modal Dict entries expire after seven inactive days](https://modal.com/docs/sdk/py/latest/Dict). If only locks have expired, pause submissions and restore them from the verified journal before continuing or scoring.
+
+```text
+python -c "import e13_modal as m; m.read_queue(restore=True)"
+```
+
+This command only fills missing locks. A broken journal, a conflicting lock or an interrupted snapshot write needs manual review. Preserve both stores and the reservation. Never discard an entry to force a retry.
+
 Use the pinned client. The first command finds the unsettled slot even if submission failed before printing its number. Both commands run locally and submit no job.
 
 ```text
@@ -33,11 +47,15 @@ python -c "import e13_modal as m; m.inspect_slot()"
 python -c "import e13_modal as m; m.reconcile(SLOT, 'OWNER')"
 ```
 
-Inspect first. If the slot is already settled, leave it alone. For a finished ledger, use the displayed call ID as OWNER. Settlement checks the owner's seal and restores the result without rerunning the job. For an interrupted call, wait for terminal failure. A missing or running ledger then costs one attempt and time through reconciliation, up to the remaining cap. If there is no owner, confirm the launch was abandoned and use `unstarted`. This consumes the slot and blocks a late container from starting. Reconcile actual billing before retrying. A live call, conflicting owner or changed seal must stay locked for review.
+Inspect first. If the slot is already settled, leave it alone. Use the displayed call ID as OWNER. Recovery polls that exact call even for a finished ledger, then checks the owner, ledger and queue again. A successful call requires a matching completed seal. Only [FunctionCallError or FunctionTimeoutError](https://modal.com/docs/sdk/py/latest/exception) can confirm remote failure. A live call, expired output, client error or conflicting evidence keeps the reservation locked. A confirmed failure with a missing or running ledger costs one attempt and time through reconciliation, up to the remaining cap. If the journal has no owner, confirm the launch was abandoned and use `unstarted`. This consumes the slot and blocks a late container from starting. Reconcile billing before retrying.
 
 ## One local result
 
-After final completion, download the entire `llm-lab-e13-runs` volume to a fresh private directory. Preserve every file and its bytes. Run `python e13_final.py DIRECTORY` on the same revision and owner account. It reads the settled seal from the queue and verifies all files and ordered answers before local scoring. Keep the private registry at `~/.llm-post-training-lab/e13/PLAN_HASH/FINAL_SEAL` on that one machine. Every copy of the download shares its lock, saved batches and atomic receipt. Repeat the same command after interruption. Only batches without committed scores run again. No report appears until all scores are committed. Preserve the registry and do not inspect its partial batches.
+After final completion, download the entire `llm-lab-e13-runs` volume to a fresh private directory. Preserve every file and its bytes. Run `python e13_final.py DIRECTORY` on the same revision and owner account. It reads the settled seal from the journal and verifies all files and ordered answers before local scoring.
+
+**The scoring registry protects one computer and one home directory.** Back up `~/.llm-post-training-lab/e13/PLAN_HASH/FINAL_SEAL` privately. After changing computers, accounts or home directories, or if the registry was deleted, restore its saved state before any scoring. If the backup is unavailable, stop. A fresh registry would allow another evaluation.
+
+Every download on that computer shares the lock, saved batches and receipt. Repeat the command after interruption. The batch in progress at a crash can run again if its scores had not been committed. No report appears until all scores are committed. Leave partial batches unopened.
 
 The primary verdict uses all eight databases on new structures. Visible scores, seen structures, all structures and novelty classes are descriptive. Each structure gets equal weight within its set. Warm-up comparisons and per-seed differences are in the result. Training diagnostics count applied and clipped steps. The conclusions concern the shared selected rate.
 

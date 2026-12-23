@@ -140,5 +140,5 @@ def finish(root, queue):
 
 
 if __name__ == "__main__":
-    from e13_modal import queue
-    print(json.dumps(finish(Path(sys.argv[1]), queue), indent=2))
+    from e13_modal import read_queue
+    print(json.dumps(finish(Path(sys.argv[1]), read_queue()), indent=2))

@@ -1,5 +1,6 @@
 """One E13 job per submission. See E13_RUNNER.md. Importing this module does not submit a job."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,49 @@ for file in ("sql_probe.json", "sql_tasks.json", "e13_plan.json"):
 app = modal.App("llm-lab-e13", image=image, include_source=False)
 inputs = modal.Volume.from_name("llm-lab-sql-probe-inputs")
 runs = modal.Volume.from_name("llm-lab-e13-runs", create_if_missing=True, version=2)
+journal = modal.Volume.from_name("llm-lab-e13-journal", create_if_missing=True, version=2)
 queue = modal.Dict.from_name("llm-lab-e13-queue", create_if_missing=True)
+
+
+def checkpoint(records, key, value):
+    """One immutable Volume snapshot per transition. Dict entries only arbitrate concurrent writers."""
+    if records:
+        check(read_queue() == records, "Queue changed before publication")
+    check(key not in records and queue.put(key, task_hash(value), skip_if_exists=True), "Slot already claimed")
+    updated = {**records, key: value}
+    name = f"{len(records):04}-{task_hash(updated)}.json"
+    with journal.batch_upload() as batch:
+        batch.put_file(io.BytesIO(json.dumps(updated).encode()), "/" + name)
+    check(read_queue() == updated, "Queue changed during publication")
+
+
+def initialize(approve_plan):
+    check(approve_plan == file_hash(e13.PLAN), "Wrong plan")
+    check(not journal.listdir("/") and not runs.listdir("/") and not dict(queue.items()),
+          "Existing experiment. Restore its history instead")
+    checkpoint({}, "plan", approve_plan)
+
+
+def read_queue(*, restore=False):
+    names = sorted(Path(f.path).name for f in journal.listdir("/"))
+    check(names and all(name.startswith(f"{i:04}-") for i, name in enumerate(names)),
+          "Missing queue history. Restore the journal or initialize a new experiment explicitly")
+    data = json.loads(b"".join(journal.read_file(names[-1])))
+    check(data.get("plan") == file_hash(e13.PLAN) and len(data) == len(names), "Wrong plan or queue length")
+    prefix = {}
+    for i, (key, value) in enumerate(data.items()):
+        prefix[key] = value
+        expected = "plan" if not i else f"{('claim', 'started', 'result')[(i-1)%3]}-{(i-1)//3}"
+        check(key == expected and names[i] == f"{i:04}-{task_hash(prefix)}.json", "Broken queue history")
+    locks = dict(queue.items())
+    want = {key: task_hash(value) for key, value in data.items()}
+    check(locks.items() <= want.items(), "Queue locks conflict with the journal. Stop for review")
+    if restore:
+        for key in want.keys() - locks.keys():
+            check(queue.put(key, want[key], skip_if_exists=True), "Concurrent lock change")
+        locks = dict(queue.items())
+    check(locks == want, "Missing queue locks. Inspect the journal and restore expired locks before continuing")
+    return data
 
 
 def gpu(kind):
@@ -35,24 +78,24 @@ def gpu(kind):
 
 
 def slot(index):
-    ticket = queue.get(f"claim-{index}")
+    records = read_queue()
+    ticket = records.get(f"claim-{index}")
     check(ticket and ticket["index"] == index, "Unknown slot")
     try:
         entries = json.loads(b"".join(runs.read_file(f"{ticket['job']}/ledger.json")))["attempts"]
     except FileNotFoundError:
         entries = []
-    return ticket, queue.get(f"started-{index}"), entries
+    return ticket, records.get(f"started-{index}"), entries, records
 
 
 def inspect_slot(index=None):
     if index is None:
-        index = 0
-        while queue.get(f"result-{index}") is not None:
-            index += 1
-        check(queue.get(f"claim-{index}"), "No unsettled slot")
-    ticket, owner, entries = slot(index)
+        records = read_queue()
+        index = (len(records)-1)//3
+        check(records.get(f"claim-{index}"), "No unsettled slot")
+    ticket, owner, entries, records = slot(index)
     print(dict(slot=index, job=ticket["job"], attempt=ticket["attempt"], owner=owner, ledger=entries,
-               settled=queue.get(f"result-{index}") is not None))
+               settled=f"result-{index}" in records))
 
 
 def settle(ticket, entries, lost=None):
@@ -63,18 +106,34 @@ def settle(ticket, entries, lost=None):
     result = dict(ticket=task_hash(ticket), done=last["state"] == "done", seconds=used, lost=lost,
                   elapsed=max(elapsed, used), seal=last.get("seal"),
                   total=sum(e["beat"]-e["start"] for e in entries))
-    check(queue.put(f"result-{ticket['index']}", result, skip_if_exists=True), "Already settled")
+    records = read_queue()
+    index = ticket["index"]
+    check(records.get(f"claim-{index}") == ticket and records.get(f"started-{index}") == last["owner"],
+          "Claim or owner changed")
+    checkpoint(records, f"result-{index}", result)
     return used
 
 
 def reconcile(index, owner):
     """Fence an unstarted slot, recover a durable result, or charge a confirmed interruption."""
-    ticket, started, entries = slot(index)
-    check(not queue.get(f"result-{index}") and owner == (started or "unstarted"), "Wrong owner or settled slot")
+    ticket, started, entries, records = slot(index)
+    check(f"result-{index}" not in records and owner == (started or "unstarted"), "Wrong owner or settled slot")
     if owner == "unstarted":
         check(len(entries) == ticket["attempt"]-1, "Unexpected ledger for unstarted call")
-        check(started or queue.put(f"started-{index}", owner, skip_if_exists=True), "Call already started")
-    elif len(entries) == ticket["attempt"]:
+        if not started:
+            checkpoint(records, f"started-{index}", owner)
+    else:
+        call = modal.FunctionCall.from_id(owner)
+        check(call.object_id == owner, "Wrong call")
+        try:
+            call.get(timeout=0)
+        except (modal.exception.FunctionTimeoutError, modal.exception.FunctionCallError):
+            pass
+        else:
+            check(len(entries) == ticket["attempt"] and entries[-1]["state"] == "done",
+                  "Successful call without a completed ledger")
+        check(slot(index) == (ticket, started, entries, records), "Slot changed during recovery. Inspect again")
+    if len(entries) == ticket["attempt"]:
         last = entries[-1]
         check(last["owner"] == owner, "Ledger owner changed")
         if last["state"] == "done":
@@ -83,9 +142,6 @@ def reconcile(index, owner):
             return settle(ticket, entries)
         if last["state"] == "failed":
             return settle(ticket, entries)
-    if owner != "unstarted":
-        require_terminal_error(owner)
-        check(slot(index) == (ticket, started, entries), "Ledger changed during recovery. Inspect again")
     now = time.time()
     if len(entries) == ticket["attempt"]-1:
         start = ticket["submitted"]
@@ -97,18 +153,6 @@ def reconcile(index, owner):
           "Inconsistent interrupted ledger")
     last["beat"] = max(last["beat"], min(now, last["start"]+ticket["remaining"]))
     return settle(ticket, entries, lost=dict(owner=owner, beat=last["beat"]))
-
-
-def require_terminal_error(owner):
-    call = modal.FunctionCall.from_id(owner)
-    try:
-        call.get(timeout=0)
-    except (modal.exception.FunctionTimeoutError, modal.exception.FunctionCallError, FileNotFoundError):
-        pass
-    except ValueError:
-        pass  # A remote check raised. A live poll raises TimeoutError, which must propagate.
-    else:
-        raise ValueError("Call succeeded. Reconcile its artifacts instead")
 
 
 def execute(ticket, payload, kind):
@@ -128,9 +172,11 @@ def execute(ticket, payload, kind):
 def execute_claim(ticket, payload, kind):
     os.environ.update(HF_HUB_OFFLINE="1", PYTHONPATH="/root", HF_HUB_DISABLE_PROGRESS_BARS="1")
     index = ticket["index"]
-    check(kind == ticket["kind"] and queue.get(f"claim-{index}") == ticket, "Unclaimed job")
+    records = read_queue()
+    check(kind == ticket["kind"] and records.get(f"claim-{index}") == ticket, "Unclaimed job")
     owner = modal.current_function_call_id()
-    check(queue.put(f"started-{index}", owner, skip_if_exists=True), "Automatic retry refused")
+    check(owner, "Missing call ID")
+    checkpoint(records, f"started-{index}", owner)
     runs.reload()
     root = Path(ROOT)
     folder = root / ticket["job"]
@@ -184,7 +230,8 @@ def main(job: str, month: str, approve_plan: str, approve_usd: float, spent_usd:
     model = stats.PLAN["model"]
     pinned = e13.PROBE["models"]["2b"]
     check(model["name"] == "2b" and all(model[k] == pinned[k] for k in ("repository", "revision")), "Wrong model")
-    rows = e13.history(queue)
+    records = read_queue()
+    rows = e13.history(records)
     ticket = e13.preflight(stats, rows, job, month, approve_usd, spent_usd, sources)
     if job == "final":
         from e13_final import export
@@ -192,7 +239,7 @@ def main(job: str, month: str, approve_plan: str, approve_usd: float, spent_usd:
     else:
         payload = e13.practice(stats.PLAN, ticket["seed"])
     ticket.update(revision=revision, payload=hashlib.sha256(payload).hexdigest(), submitted=time.time())
-    e13.reserve(queue, ticket)
+    checkpoint(records, f"claim-{ticket['index']}", ticket)
     functions = dict(start=start, tune=tune, pair=pair, final=final)
     call = functions[ticket["kind"]].with_options(timeout=int(ticket["remaining"])).spawn(ticket, payload)
     print(f"Submitted {job} in slot {ticket['index']} as {call.object_id}. Reserved up to ${ticket['reserved']:.2f}.")
