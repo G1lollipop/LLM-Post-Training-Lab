@@ -34,7 +34,8 @@ results = score(tasks[:1], ["SELECT ..."])    # [{"score": 0, "status": "syntax_
 ```
 
 - `load_practice` never returns final tasks. `load_final(name, final_evaluation=True)` is only for the final evaluation of finished models.
-- Both compare the set with its saved hash. **A training seed needs a saved hash first:** add it to `SEEDS` in `sql_tasks.py` and run `python sql_tasks.py --write` before the first model run. Only seed 0 has one now.
+- Both compare the set with its saved hash. **A training seed needs a saved hash first:** add it to `SEEDS` in `sql_tasks.py` and run `python sql_tasks.py --write` before the first model run. Seeds 0 and 9001 (the [probe](SQL_PROBE.md)) have one now.
+- A cloud job has no generator. `sql_score.load_file` lets it score practice and development tasks from a file, if the file and every set in it match their saved hashes. It refuses final sets.
 - `messages` and `score` accept only tasks that a load function returned in the same process, with nothing changed. Unknown, altered or relabelled tasks raise an error.
 - This guards against accidents. It keeps nothing secret, because the generator is public.
 

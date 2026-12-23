@@ -20,7 +20,9 @@ VERIFIER = Path(__file__).with_name("sql_verifier.py")
 # Update only after checking that a verifier change does not alter scores.
 VERIFIER_SHA256 = "eba60f6ddb67e8b13e29bffc6833d9251ec90d7f9a9a59d0ce0a04273f5f0ce0"
 FENCE = re.compile(r"```[ \t]*(?:sqlite|sql)?[ \t]*\r?\n(.*?)```", re.S | re.I)
+SAVED_HASHES = Path(__file__).with_name("sql_tasks.json")
 _valid_tasks = set()   # Digests of tasks whose correct query ran on every database.
+_from_file = set()     # Digests of tasks accepted by load_file.
 
 
 def extract_sql(answer):
@@ -30,16 +32,52 @@ def extract_sql(answer):
     return (block[1] if block else answer).strip()
 
 
+def task_hash(value):
+    """The same digest as sql_tasks.set_hash, for one task or a whole set."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def load_file(path, sha256):
+    """Practice and development sets from a JSON file, for a machine without the task generator. Final sets are refused.
+
+    The file must match `sha256`, and every complete set in it must match its own hash in sql_tasks.json. So a final or
+    changed task cannot get in under another name, whatever file hash the caller gives.
+    """
+    content = Path(path).read_bytes()
+    if not sha256 or hashlib.sha256(content).hexdigest() != sha256:
+        raise ValueError("Task file differs from its expected hash")
+    data, saved = json.loads(content), json.loads(SAVED_HASHES.read_text(encoding="utf-8"))["sets"]
+    if set(data) != {"sets", "messages"} or not data["sets"] or not all(data["sets"].values()):
+        raise ValueError("A task file has exactly the keys sets and messages, and no empty set")
+    for key, tasks in data["sets"].items():
+        if key.split(":")[0] not in TRAINING + ("dev_new", "dev_seen"):
+            raise ValueError(f"The set {key} may not come from a file")
+        if task_hash(tasks) != saved.get(key, {}).get("sha256"):
+            raise ValueError(f"The set {key} differs from its saved hash")
+    _from_file.update(task_hash(t) for tasks in data["sets"].values() for t in tasks)
+    return data
+
+
+def check_tasks(tasks):
+    """Raise unless every task came unchanged from load_file, or from a load function of sql_tasks."""
+    others = [t for t in {id(t): t for t in tasks}.values() if task_hash(t) not in _from_file]
+    if others:
+        try:
+            from sql_tasks import check_known      # Here, because a cloud job and the worker process do not have it.
+        except ModuleNotFoundError as error:
+            raise ValueError(f"Unknown or altered task {others[0].get('id')}") from error
+        check_known(others)
+
+
 def score(tasks, answers, *, hidden=False):
     """One dict per answer. `score` is 1 only if the result is right on every visible database, otherwise 0. `status` says why.
 
     With hidden=True the hidden databases must match too. That is only for evaluation, and training tasks are refused.
-    Tasks must be unchanged since load_practice() or load_final(). Only an answer can score 0. A broken task, a changed verifier or a scoring process that does not start raises an error.
+    Tasks must be unchanged since load_practice(), load_final() or load_file(). Only an answer can score 0. A broken task, a changed verifier or a scoring process that does not start raises an error.
     """
     if len(tasks) != len(answers):
         raise ValueError("Need one answer for each task")
-    from sql_tasks import check_known              # Here, because the worker process does not need it.
-    check_known(tasks)
+    check_tasks(tasks)
     if hidden and any(t.get("set") in TRAINING or not t.get("hidden") for t in tasks):
         raise ValueError("Hidden databases are only for evaluation tasks")
     if any(not t["databases"] for t in tasks):
