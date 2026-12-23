@@ -63,7 +63,7 @@ SCHEMAS = {
         M=dict(table="routes", one="route", many="routes", id="route_id", name=("route_name", "name"), group=("vehicle", "vehicle"),
                num=("stops", "number of stops", 14, 22), opt=("last_changed", "last change year", 2000, 2012), top="operator_id"),
         L=dict(table="incidents", one="incident", many="incidents", id="incident_id", fk="route_id", kind=("cause", "cause"),
-               qty=("delay_minutes", "delay in minutes", 5, 13), year=("quarter", "quarter", 1, 6)),
+               qty=("delay_minutes", "delay in minutes", 5, 13), year=("quarter", "quarter", 1, 4)),
         T=dict(table="operators", one="operator", many="operators", id="operator_id", name=("company", "company name"),
                region=("district", "district")),
         names="Airport Link,Arena Loop,Avenue,Bay Shuttle,Bridge Line,Campus,Castle Hop,Cross Town,Dockside,Downtown,Eastgate,"
@@ -143,7 +143,7 @@ STRUCTURES = {
     "filter_nested": ("SELECT M.out FROM M WHERE M.group = :G AND (M.num :N OR M.opt IS NULL)",
         "Among the {ms} whose {group} is {G}, list the {out} of those whose {num} is {N} or whose {opt} is missing (NULL)."),
     "filter_prefix": ("SELECT M.out FROM M WHERE M.name LIKE :P",
-        "List the {out} of every {m} whose {name} starts with the letter {P}.",
+        "List the {out} of every {m} whose {name} starts with the capital letter {P}.",
         "SELECT M.out FROM M WHERE SUBSTR(M.name, 1, 1) || '%' = :P"),
     "sort": ("SELECT M.name, M.num FROM M WHERE M.group = :G ORDER BY M.num :D, M.name",
         "List the {name} and the {num} of every {m} whose {group} is {G}. Sort by {num} from {D}, and break ties by {name} in alphabetical order."),
@@ -182,9 +182,9 @@ STRUCTURES = {
     "group_where_having": ("SELECT M.group FROM M WHERE M.num :N GROUP BY M.group HAVING COUNT(*) :C",
         "List every {group} that has {C} {ms} whose {num} is {N}."),
     "group_sort": ("SELECT M.group, COUNT(*) FROM M WHERE M.num :N GROUP BY M.group ORDER BY COUNT(*) DESC, M.group",
-        "Count the {ms} whose {num} is {N} for each {group} that has any. Return the {group} and the count. Sort by the count from largest to smallest, and break ties by {group} in alphabetical order."),
+        "For each {group} that has at least one {m} whose {num} is {N}, count these {ms}. Return the {group} and the count. Sort by the count from largest to smallest, and break ties by {group} in alphabetical order."),
     "group_top": ("SELECT M.group FROM M WHERE M.num :N GROUP BY M.group ORDER BY COUNT(*) DESC, M.group LIMIT 1",
-        "Which {group} has the most {ms} whose {num} is {N}? If several tie, return only the one that comes first in alphabetical order."),
+        "Consider only the {ms} whose {num} is {N}. Which {group} has the most of them? If several tie, return only the one that comes first in alphabetical order."),
     "group_conditional": ("SELECT M.group, SUM(CASE WHEN M.num :N THEN 1 ELSE 0 END) FROM M GROUP BY M.group",
         "For each {group} in the table, return the {group} and how many of its {ms} have a {num} that is {N}. Include a {group} where this count is 0.",
         "SELECT M.group, COUNT(CASE WHEN M.num :N THEN 1 END) FROM M GROUP BY M.group"),
@@ -195,7 +195,7 @@ STRUCTURES = {
     "group_every": ("SELECT M.group FROM M GROUP BY M.group HAVING MIN(M.num) :F",
         "List every {group} for which the {num} of each of its {ms} is {F}.",
         "SELECT DISTINCT M.group FROM M WHERE M.group NOT IN (SELECT M.group FROM M WHERE NOT M.num :F)"),
-    "difference": ("SELECT SUM(CASE WHEN M.group = :G THEN 1 ELSE 0 END) - SUM(CASE WHEN M.group = :G2 THEN 1 ELSE 0 END) FROM M",
+    "difference": ("SELECT COUNT(CASE WHEN M.group = :G THEN 1 END) - COUNT(CASE WHEN M.group = :G2 THEN 1 END) FROM M",
         "Take the number of {ms} whose {group} is {G} and subtract the number of {ms} whose {group} is {G2}. What is the result? It may be negative.",
         "SELECT (SELECT COUNT(*) FROM M WHERE M.group = :G) - (SELECT COUNT(*) FROM M WHERE M.group = :G2)"),
     "group_spread": ("SELECT M.group, MAX(M.num) - MIN(M.num) FROM M WHERE M.group <> :G GROUP BY M.group",
@@ -271,11 +271,11 @@ STRUCTURES = {
     "join_top": ("SELECT M.out FROM M JOIN L ON L.fk = M.id WHERE L.kind = :K GROUP BY M.id ORDER BY SUM(L.qty) :D, M.name LIMIT 1",
         "Consider only the {ls} whose {kind} is {K}, and only {ms} that have such {ls}. Sort these {ms} by the total {qty} of these {ls} from {D}, breaking ties by {name} in alphabetical order. What is the {out} of the first {m}?"),
     "join_top_ties": ("SELECT M.out FROM M JOIN L ON L.fk = M.id WHERE L.year = :Y GROUP BY M.id HAVING SUM(L.qty) = (SELECT MAX(s) FROM (SELECT SUM(L.qty) AS s FROM L WHERE L.year = :Y GROUP BY L.fk))",
-        "Consider only the {ls} whose {year} is {Y}. Which {m} has the largest total {qty} over these {ls}? List the {out} of all such {ms} if several tie."),
+        "Consider only the {ls} whose {year} is {Y}, and only {ms} that have such {ls}. Which of these {ms} has the largest total {qty} over these {ls}? List the {out} of all such {ms} if several tie."),
     "leaf_distinct_parents": ("SELECT L.kind, COUNT(DISTINCT L.fk) FROM L WHERE L.qty :Q GROUP BY L.kind",
         "Consider the {ls} whose {qty} is {Q}. For each {kind} among them, return the {kind} and the number of different {ms} that these {ls} belong to."),
     "leaf_max_count": ("SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM L WHERE L.kind = :K GROUP BY L.fk)",
-        "Count the {ls} whose {kind} is {K} for each {m}. What is the largest of these counts?",
+        "Consider only {ms} that have at least one {l} whose {kind} is {K}. Count these {ls} for each of these {ms}. What is the largest count?",
         "SELECT COUNT(*) FROM L WHERE L.kind = :K GROUP BY L.fk ORDER BY COUNT(*) DESC LIMIT 1"),
     "leaf_extreme": ("SELECT L.id, M.name FROM L JOIN M ON L.fk = M.id WHERE L.kind = :K AND L.qty = (SELECT :X(L.qty) FROM L WHERE L.kind = :K)",
         "Among the {ls} whose {kind} is {K}, find those with the {X} {qty}. Return the {l} id and the {name} of the {m}, with one row for each {l} if several tie."),
@@ -316,7 +316,7 @@ STRUCTURES = {
     "three_anti": ("SELECT T.out FROM T WHERE T.id NOT IN (SELECT M.top FROM M JOIN L ON L.fk = M.id WHERE L.qty :Q)",
         "List the {tout} of every {t} for which no {m} has a {l} whose {qty} is {Q}. Include {ts} without any {ms}."),
     "three_distinct": ("SELECT DISTINCT T.out FROM T JOIN M ON M.top = T.id JOIN L ON L.fk = M.id WHERE M.group = :G AND L.kind = :K",
-        "List the {tout} of every {t} that has at least one {m} whose {group} is {G} and that itself has at least one {l} whose {kind} is {K}. List each {t} once."),
+        "List the {tout} of every {t} that has at least one {m} for which both are true: the {group} of this {m} is {G}, and this same {m} has at least one {l} whose {kind} is {K}. List each {t} once."),
     "three_having": ("SELECT T.out FROM T JOIN M ON M.top = T.id JOIN L ON L.fk = M.id WHERE L.year = :Y GROUP BY T.id HAVING SUM(L.qty) :S",
         "Consider only the {ls} whose {year} is {Y}. List the {tout} of every {t} for which the total {qty} of these {ls} over all its {ms} is {S}."),
     "three_having_distinct": ("SELECT T.out FROM T JOIN M ON M.top = T.id JOIN L ON L.fk = M.id GROUP BY T.id HAVING COUNT(DISTINCT L.kind) :C",
@@ -334,6 +334,19 @@ STRUCTURES = {
     "three_every": ("SELECT T.out FROM T WHERE T.id IN (SELECT M.top FROM M) AND T.id NOT IN (SELECT M.top FROM M WHERE M.id NOT IN (SELECT L.fk FROM L WHERE L.qty :Q))",
         "List the {tout} of every {t} that has at least one {m} and for which each of its {ms} has at least one {l} whose {qty} is {Q}."),
 }
+
+# How new each final structure is, compared with the training and development structures. Labelled by a reviewer before any
+# model run. Results are reported for each class.
+NOVELTY_CLASSES = dict(
+    near="One small change to a known structure: a wrapper, a removed or flipped condition, other output, or one join more or less.",
+    composition="Combines parts of two or more known structures.",
+    departure="Needs an operation or a kind of condition that no training or development structure has.")
+NOVELTY = {name: label for label, names in dict(
+    near="anti_count both_kinds compare_to_named count_groups filter_and join_group join_group_two_filters join_having join_sort "
+         "join_where_having leaf_extreme min_and_max sort three_having_distinct three_top top_n",
+    composition="anti_join_two case_label count filter_nested group_known group_spread group_total join_aggregate "
+                "join_group_two_keys leaf_distinct_parents three_two_counts three_two_keys",
+    departure="bigger_group filter_between filter_prefix group_every join_every second_value three_every").items() for name in names.split()}
 
 TOKEN = re.compile(r"'(?:[^']|'')*'|\w+(?:\.\w+)?|<=|>=|<>|\S")
 KEYWORDS = set("SELECT DISTINCT FROM WHERE AND OR NOT IN IS NULL BETWEEN LIKE GROUP BY HAVING ORDER LIMIT OFFSET JOIN LEFT ON CASE WHEN "

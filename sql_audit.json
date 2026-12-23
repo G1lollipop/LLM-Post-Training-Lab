@@ -6,64 +6,160 @@
   "final_new": 420,
   "final_seen": 184
  },
- "one_mistake": {
-  "wrong": 13417,
-  "caught": 13417,
+ "used_by_generator": {
+  "wrong": 13660,
+  "caught": 13660,
   "share": 1.0,
-  "share_without_selection": 0.968,
-  "equivalent": 1656
+  "share_without_selection": 0.9619,
+  "equivalent": 1680
  },
- "two_mistakes": {
-  "wrong": 5649,
-  "caught": 5638,
-  "share": 0.9981,
-  "share_without_selection": 0.9789,
-  "equivalent": 615
+ "held_out": {
+  "two mistakes": {
+   "wrong": 5640,
+   "caught": 5632,
+   "share": 0.9986,
+   "share_without_selection": 0.9773,
+   "equivalent": 624
+  },
+  "wrong column": {
+   "wrong": 9067,
+   "caught": 8989,
+   "share": 0.9914,
+   "share_without_selection": 0.9849,
+   "equivalent": 84
+  },
+  "wrong unit": {
+   "wrong": 985,
+   "caught": 942,
+   "share": 0.9563,
+   "share_without_selection": 0.9188,
+   "equivalent": 379
+  }
  },
- "sets": {
+ "held_out_sets": {
   "warmup": {
-   "wrong": 3575,
-   "caught": 3575,
-   "share": 1.0,
-   "share_without_selection": 0.9645,
-   "equivalent": 426
+   "two mistakes": {
+    "wrong": 1497,
+    "caught": 1495,
+    "share": 0.9987,
+    "share_without_selection": 0.9833,
+    "equivalent": 159
+   },
+   "wrong column": {
+    "wrong": 2363,
+    "caught": 2347,
+    "share": 0.9932,
+    "share_without_selection": 0.9877,
+    "equivalent": 18
+   },
+   "wrong unit": {
+    "wrong": 225,
+    "caught": 214,
+    "share": 0.9511,
+    "share_without_selection": 0.9244,
+    "equivalent": 103
+   }
   },
   "dev_new": {
-   "wrong": 966,
-   "caught": 966,
-   "share": 1.0,
-   "share_without_selection": 0.9876,
-   "equivalent": 108
+   "two mistakes": {
+    "wrong": 399,
+    "caught": 399,
+    "share": 1.0,
+    "share_without_selection": 0.9825,
+    "equivalent": 33
+   },
+   "wrong column": {
+    "wrong": 683,
+    "caught": 681,
+    "share": 0.9971,
+    "share_without_selection": 0.9941,
+    "equivalent": 36
+   },
+   "wrong unit": {
+    "wrong": 63,
+    "caught": 60,
+    "share": 0.9524,
+    "share_without_selection": 0.8571,
+    "equivalent": 18
+   }
   },
   "dev_seen": {
-   "wrong": 1192,
-   "caught": 1192,
-   "share": 1.0,
-   "share_without_selection": 0.9639,
-   "equivalent": 142
+   "two mistakes": {
+    "wrong": 511,
+    "caught": 511,
+    "share": 1.0,
+    "share_without_selection": 0.9746,
+    "equivalent": 41
+   },
+   "wrong column": {
+    "wrong": 780,
+    "caught": 773,
+    "share": 0.991,
+    "share_without_selection": 0.9885,
+    "equivalent": 6
+   },
+   "wrong unit": {
+    "wrong": 75,
+    "caught": 71,
+    "share": 0.9467,
+    "share_without_selection": 0.8933,
+    "equivalent": 34
+   }
   },
   "final_new": {
-   "wrong": 5302,
-   "caught": 5302,
-   "share": 1.0,
-   "share_without_selection": 0.9674,
-   "equivalent": 696
+   "two mistakes": {
+    "wrong": 2230,
+    "caught": 2226,
+    "share": 0.9982,
+    "share_without_selection": 0.9731,
+    "equivalent": 290
+   },
+   "wrong column": {
+    "wrong": 3660,
+    "caught": 3619,
+    "share": 0.9888,
+    "share_without_selection": 0.9795,
+    "equivalent": 12
+   },
+   "wrong unit": {
+    "wrong": 471,
+    "caught": 454,
+    "share": 0.9639,
+    "share_without_selection": 0.9257,
+    "equivalent": 156
+   }
   },
   "final_seen": {
-   "wrong": 2382,
-   "caught": 2382,
-   "share": 1.0,
-   "share_without_selection": 0.9685,
-   "equivalent": 284
+   "two mistakes": {
+    "wrong": 1003,
+    "caught": 1001,
+    "share": 0.998,
+    "share_without_selection": 0.9771,
+    "equivalent": 101
+   },
+   "wrong column": {
+    "wrong": 1581,
+    "caught": 1569,
+    "share": 0.9924,
+    "share_without_selection": 0.9873,
+    "equivalent": 12
+   },
+   "wrong unit": {
+    "wrong": 151,
+    "caught": 143,
+    "share": 0.947,
+    "share_without_selection": 0.9272,
+    "equivalent": 68
+   }
   }
  },
  "kinds": {
   "DISTINCT": {
-   "wrong": 144,
-   "caught": 144,
+   "wrong": 387,
+   "caught": 387,
    "share": 1.0,
-   "share_without_selection": 0.9583,
-   "equivalent": 972
+   "share_without_selection": 0.7804,
+   "equivalent": 996
   },
   "NULL": {
    "wrong": 24,
@@ -76,7 +172,7 @@
    "wrong": 408,
    "caught": 408,
    "share": 1.0,
-   "share_without_selection": 0.9608,
+   "share_without_selection": 0.951,
    "equivalent": 0
   },
   "and/or": {
@@ -90,7 +186,7 @@
    "wrong": 4176,
    "caught": 4176,
    "share": 1.0,
-   "share_without_selection": 0.9983,
+   "share_without_selection": 0.9976,
    "equivalent": 0
   },
   "empty result": {
@@ -104,14 +200,14 @@
    "wrong": 804,
    "caught": 804,
    "share": 1.0,
-   "share_without_selection": 0.9353,
+   "share_without_selection": 0.9328,
    "equivalent": 156
   },
   "missing filter": {
    "wrong": 1728,
    "caught": 1728,
    "share": 1.0,
-   "share_without_selection": 0.9803,
+   "share_without_selection": 0.9809,
    "equivalent": 0
   },
   "negation": {
@@ -125,21 +221,21 @@
    "wrong": 1863,
    "caught": 1863,
    "share": 1.0,
-   "share_without_selection": 0.8513,
+   "share_without_selection": 0.8492,
    "equivalent": 0
   },
   "order": {
    "wrong": 384,
    "caught": 384,
    "share": 1.0,
-   "share_without_selection": 0.9089,
+   "share_without_selection": 0.9141,
    "equivalent": 0
   },
   "wrong join": {
    "wrong": 1398,
    "caught": 1398,
    "share": 1.0,
-   "share_without_selection": 0.9993,
+   "share_without_selection": 0.9986,
    "equivalent": 528
   },
   "wrong value": {
@@ -152,1585 +248,3303 @@
  },
  "structures": {
   "aggregate": {
-   "wrong": 48,
-   "caught": 48,
-   "share": 1.0,
-   "share_without_selection": 0.9792,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 50,
+    "caught": 50,
+    "share": 1.0,
+    "share_without_selection": 0.98,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 52,
+    "caught": 52,
+    "share": 1.0,
+    "share_without_selection": 0.9615,
+    "equivalent": 5
+   }
   },
   "anti_count": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 0.9231,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 0.9231,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 195,
+    "caught": 191,
+    "share": 0.9795,
+    "share_without_selection": 0.9282,
+    "equivalent": 30
+   }
   },
   "anti_group": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 0.9,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 0.9167,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 196,
+    "caught": 196,
+    "share": 1.0,
+    "share_without_selection": 0.9796,
+    "equivalent": 4
+   }
   },
   "anti_join": {
-   "wrong": 168,
-   "caught": 168,
-   "share": 1.0,
-   "share_without_selection": 0.9286,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 168,
+    "caught": 168,
+    "share": 1.0,
+    "share_without_selection": 0.9286,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 176,
+    "caught": 176,
+    "share": 1.0,
+    "share_without_selection": 0.9943,
+    "equivalent": 9
+   }
   },
   "anti_join_condition": {
-   "wrong": 132,
-   "caught": 132,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 141,
+    "caught": 141,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 5
+   }
   },
   "anti_join_two": {
-   "wrong": 228,
-   "caught": 228,
-   "share": 1.0,
-   "share_without_selection": 0.8816,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 228,
+    "caught": 228,
+    "share": 1.0,
+    "share_without_selection": 0.886,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 194,
+    "caught": 194,
+    "share": 1.0,
+    "share_without_selection": 0.9433,
+    "equivalent": 1
+   }
   },
   "bigger_group": {
-   "wrong": 120,
-   "caught": 120,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 120,
+    "caught": 120,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 183,
+    "caught": 173,
+    "share": 0.9454,
+    "share_without_selection": 0.929,
+    "equivalent": 57
+   }
   },
   "both_conditions": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 0.8056,
-   "equivalent": 0
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 0.8222,
+    "equivalent": 0
+   },
+   "held_out": {
+    "wrong": 150,
+    "caught": 149,
+    "share": 0.9933,
+    "share_without_selection": 0.9533,
+    "equivalent": 6
+   }
   },
   "both_kinds": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 196,
+    "caught": 195,
+    "share": 0.9949,
+    "share_without_selection": 0.9949,
+    "equivalent": 3
+   }
   },
   "case_label": {
-   "wrong": 108,
-   "caught": 108,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 108,
+    "caught": 108,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 92,
+    "caught": 92,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 22
+   }
   },
   "compare_to_named": {
-   "wrong": 108,
-   "caught": 108,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 108,
+    "caught": 108,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 157,
+    "caught": 157,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 8
+   }
   },
   "count": {
-   "wrong": 108,
-   "caught": 108,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 108,
+    "caught": 108,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 123,
+    "caught": 123,
+    "share": 1.0,
+    "share_without_selection": 0.9837,
+    "equivalent": 45
+   }
   },
   "count_distinct": {
-   "wrong": 120,
-   "caught": 120,
-   "share": 1.0,
-   "share_without_selection": 0.9167,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 120,
+    "caught": 120,
+    "share": 1.0,
+    "share_without_selection": 0.9,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 101,
+    "caught": 100,
+    "share": 0.9901,
+    "share_without_selection": 0.9307,
+    "equivalent": 13
+   }
   },
   "count_groups": {
-   "wrong": 103,
-   "caught": 103,
-   "share": 1.0,
-   "share_without_selection": 0.9612,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 103,
+    "caught": 103,
+    "share": 1.0,
+    "share_without_selection": 0.9806,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 105,
+    "caught": 102,
+    "share": 0.9714,
+    "share_without_selection": 0.9238,
+    "equivalent": 57
+   }
   },
   "count_null": {
-   "wrong": 120,
-   "caught": 120,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 120,
+    "caught": 120,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 145,
+    "caught": 141,
+    "share": 0.9724,
+    "share_without_selection": 0.9448,
+    "equivalent": 35
+   }
   },
   "difference": {
-   "wrong": 108,
-   "caught": 108,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 144,
+    "caught": 144,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 89,
+    "caught": 89,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 7
+   }
   },
   "distinct": {
-   "wrong": 132,
-   "caught": 132,
-   "share": 1.0,
-   "share_without_selection": 0.8939,
-   "equivalent": 0
+   "used_by_generator": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 0.8939,
+    "equivalent": 0
+   },
+   "held_out": {
+    "wrong": 100,
+    "caught": 100,
+    "share": 1.0,
+    "share_without_selection": 0.97,
+    "equivalent": 14
+   }
   },
   "extreme_in_group": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 0.9551,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 0.9551,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 172,
+    "caught": 171,
+    "share": 0.9942,
+    "share_without_selection": 0.9826,
+    "equivalent": 3
+   }
   },
   "extreme_per_group": {
-   "wrong": 144,
-   "caught": 144,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 144,
+    "caught": 144,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 191,
+    "caught": 191,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 8
+   }
   },
   "filter": {
-   "wrong": 96,
-   "caught": 96,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 96,
+    "caught": 96,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 97,
+    "caught": 97,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 11
+   }
   },
   "filter_and": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 0.9167,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 0.9167,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 125,
+    "caught": 125,
+    "share": 1.0,
+    "share_without_selection": 0.968,
+    "equivalent": 9
+   }
   },
   "filter_between": {
-   "wrong": 132,
-   "caught": 132,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 117,
+    "caught": 117,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 9
+   }
   },
   "filter_in": {
-   "wrong": 108,
-   "caught": 108,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 108,
+    "caught": 108,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 105,
+    "caught": 105,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 3
+   }
   },
   "filter_nested": {
-   "wrong": 192,
-   "caught": 192,
-   "share": 1.0,
-   "share_without_selection": 0.9167,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 192,
+    "caught": 192,
+    "share": 1.0,
+    "share_without_selection": 0.9167,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 155,
+    "caught": 155,
+    "share": 1.0,
+    "share_without_selection": 0.9548,
+    "equivalent": 9
+   }
   },
   "filter_not": {
-   "wrong": 132,
-   "caught": 132,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 4
+   }
   },
   "filter_null": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 0.9295,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 0.9295,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 144,
+    "caught": 144,
+    "share": 1.0,
+    "share_without_selection": 0.9722,
+    "equivalent": 7
+   }
   },
   "filter_or": {
-   "wrong": 78,
-   "caught": 78,
-   "share": 1.0,
-   "share_without_selection": 0.9872,
-   "equivalent": 6
+   "used_by_generator": {
+    "wrong": 78,
+    "caught": 78,
+    "share": 1.0,
+    "share_without_selection": 0.9872,
+    "equivalent": 6
+   },
+   "held_out": {
+    "wrong": 64,
+    "caught": 64,
+    "share": 1.0,
+    "share_without_selection": 0.9688,
+    "equivalent": 3
+   }
   },
   "filter_prefix": {
-   "wrong": 84,
-   "caught": 84,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 84,
+    "caught": 84,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 96,
+    "caught": 96,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 9
+   }
   },
   "group_conditional": {
-   "wrong": 120,
-   "caught": 120,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 111,
+    "caught": 111,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 15
+   }
   },
   "group_count": {
-   "wrong": 120,
-   "caught": 120,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 120,
+    "caught": 120,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 156,
+    "caught": 155,
+    "share": 0.9936,
+    "share_without_selection": 0.9936,
+    "equivalent": 36
+   }
   },
   "group_every": {
-   "wrong": 132,
-   "caught": 132,
-   "share": 1.0,
-   "share_without_selection": 0.9242,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 0.9242,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 115,
+    "caught": 115,
+    "share": 1.0,
+    "share_without_selection": 0.9391,
+    "equivalent": 11
+   }
   },
   "group_having": {
-   "wrong": 115,
-   "caught": 115,
-   "share": 1.0,
-   "share_without_selection": 0.9826,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 115,
+    "caught": 115,
+    "share": 1.0,
+    "share_without_selection": 0.9826,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 128,
+    "caught": 124,
+    "share": 0.9688,
+    "share_without_selection": 0.9609,
+    "equivalent": 34
+   }
   },
   "group_known": {
-   "wrong": 132,
-   "caught": 132,
-   "share": 1.0,
-   "share_without_selection": 0.9924,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 144,
+    "caught": 144,
+    "share": 1.0,
+    "share_without_selection": 0.9514,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 187,
+    "caught": 186,
+    "share": 0.9947,
+    "share_without_selection": 0.9947,
+    "equivalent": 35
+   }
   },
   "group_sort": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 212,
+    "caught": 203,
+    "share": 0.9575,
+    "share_without_selection": 0.934,
+    "equivalent": 58
+   }
   },
   "group_spread": {
-   "wrong": 120,
-   "caught": 120,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 120,
+    "caught": 120,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 157,
+    "caught": 157,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 11
+   }
   },
   "group_top": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 0.8667,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 0.9111,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 174,
+    "caught": 167,
+    "share": 0.9598,
+    "share_without_selection": 0.8793,
+    "equivalent": 30
+   }
   },
   "group_total": {
-   "wrong": 144,
-   "caught": 144,
-   "share": 1.0,
-   "share_without_selection": 0.9097,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 0.9111,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 211,
+    "caught": 211,
+    "share": 1.0,
+    "share_without_selection": 0.9905,
+    "equivalent": 5
+   }
   },
   "group_where_having": {
-   "wrong": 84,
-   "caught": 84,
-   "share": 1.0,
-   "share_without_selection": 0.9643,
-   "equivalent": 6
+   "used_by_generator": {
+    "wrong": 84,
+    "caught": 84,
+    "share": 1.0,
+    "share_without_selection": 0.9643,
+    "equivalent": 6
+   },
+   "held_out": {
+    "wrong": 80,
+    "caught": 79,
+    "share": 0.9875,
+    "share_without_selection": 0.975,
+    "equivalent": 16
+   }
   },
   "in_big_group": {
-   "wrong": 128,
-   "caught": 128,
-   "share": 1.0,
-   "share_without_selection": 0.9922,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 128,
+    "caught": 128,
+    "share": 1.0,
+    "share_without_selection": 0.9922,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 159,
+    "caught": 155,
+    "share": 0.9748,
+    "share_without_selection": 0.9748,
+    "equivalent": 35
+   }
   },
   "join": {
-   "wrong": 60,
-   "caught": 60,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 60,
+    "caught": 60,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 86,
+    "caught": 86,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 2
+   }
   },
   "join_aggregate": {
-   "wrong": 168,
-   "caught": 168,
-   "share": 1.0,
-   "share_without_selection": 0.9881,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 171,
+    "caught": 171,
+    "share": 1.0,
+    "share_without_selection": 0.9766,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 202,
+    "caught": 202,
+    "share": 1.0,
+    "share_without_selection": 0.9851,
+    "equivalent": 9
+   }
   },
   "join_compare_years": {
-   "wrong": 192,
-   "caught": 192,
-   "share": 1.0,
-   "share_without_selection": 0.9688,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 228,
+    "caught": 228,
+    "share": 1.0,
+    "share_without_selection": 0.8421,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 325,
+    "caught": 324,
+    "share": 0.9969,
+    "share_without_selection": 0.9877,
+    "equivalent": 3
+   }
   },
   "join_count": {
-   "wrong": 108,
-   "caught": 108,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 108,
+    "caught": 108,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 175,
+    "caught": 175,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 25
+   }
   },
   "join_count_distinct": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 0.9872,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 0.9744,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 162,
+    "caught": 155,
+    "share": 0.9568,
+    "share_without_selection": 0.9321,
+    "equivalent": 10
+   }
   },
   "join_distinct": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 0.9423,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 0.9423,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 182,
+    "caught": 182,
+    "share": 1.0,
+    "share_without_selection": 0.9835,
+    "equivalent": 6
+   }
   },
   "join_every": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 204,
+    "caught": 204,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 8
+   }
   },
   "join_group": {
-   "wrong": 132,
-   "caught": 132,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 138,
+    "caught": 138,
+    "share": 1.0,
+    "share_without_selection": 0.9855,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 200,
+    "caught": 199,
+    "share": 0.995,
+    "share_without_selection": 0.98,
+    "equivalent": 6
+   }
   },
   "join_group_two_filters": {
-   "wrong": 168,
-   "caught": 168,
-   "share": 1.0,
-   "share_without_selection": 0.9881,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 168,
+    "caught": 168,
+    "share": 1.0,
+    "share_without_selection": 0.9881,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 283,
+    "caught": 262,
+    "share": 0.9258,
+    "share_without_selection": 0.9011,
+    "equivalent": 2
+   }
   },
   "join_group_two_keys": {
-   "wrong": 144,
-   "caught": 144,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 144,
+    "caught": 144,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 226,
+    "caught": 225,
+    "share": 0.9956,
+    "share_without_selection": 0.9956,
+    "equivalent": 21
+   }
   },
   "join_having": {
-   "wrong": 141,
-   "caught": 141,
-   "share": 1.0,
-   "share_without_selection": 0.9858,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 141,
+    "caught": 141,
+    "share": 1.0,
+    "share_without_selection": 0.9787,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 241,
+    "caught": 241,
+    "share": 1.0,
+    "share_without_selection": 0.9834,
+    "equivalent": 9
+   }
   },
   "join_having_distinct": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 0.9936,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 0.9936,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 174,
+    "caught": 173,
+    "share": 0.9943,
+    "share_without_selection": 0.9943,
+    "equivalent": 10
+   }
   },
   "join_same_kind": {
-   "wrong": 150,
-   "caught": 150,
-   "share": 1.0,
-   "share_without_selection": 0.98,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 150,
+    "caught": 150,
+    "share": 1.0,
+    "share_without_selection": 0.98,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 242,
+    "caught": 242,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 5
+   }
   },
   "join_sort": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 279,
+    "caught": 279,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 4
+   }
   },
   "join_top": {
-   "wrong": 192,
-   "caught": 192,
-   "share": 1.0,
-   "share_without_selection": 0.9479,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 204,
+    "caught": 204,
+    "share": 1.0,
+    "share_without_selection": 0.902,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 227,
+    "caught": 211,
+    "share": 0.9295,
+    "share_without_selection": 0.9119,
+    "equivalent": 2
+   }
   },
   "join_top_n": {
-   "wrong": 192,
-   "caught": 192,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 192,
+    "caught": 192,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 245,
+    "caught": 243,
+    "share": 0.9918,
+    "share_without_selection": 0.9918,
+    "equivalent": 3
+   }
   },
   "join_top_ties": {
-   "wrong": 114,
-   "caught": 114,
-   "share": 1.0,
-   "share_without_selection": 0.9737,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 0.8788,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 174,
+    "caught": 173,
+    "share": 0.9943,
+    "share_without_selection": 0.977,
+    "equivalent": 0
+   }
   },
   "join_two_filters": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 0.9944,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 0.9889,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 207,
+    "caught": 207,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 5
+   }
   },
   "join_where_having": {
-   "wrong": 192,
-   "caught": 192,
-   "share": 1.0,
-   "share_without_selection": 0.8854,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 204,
+    "caught": 204,
+    "share": 1.0,
+    "share_without_selection": 0.8627,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 250,
+    "caught": 246,
+    "share": 0.984,
+    "share_without_selection": 0.948,
+    "equivalent": 3
+   }
   },
   "leaf_distinct_parents": {
-   "wrong": 132,
-   "caught": 132,
-   "share": 1.0,
-   "share_without_selection": 0.9924,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 0.9924,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 130,
+    "caught": 130,
+    "share": 1.0,
+    "share_without_selection": 0.9923,
+    "equivalent": 14
+   }
   },
   "leaf_extreme": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 0.9833,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 0.9833,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 243,
+    "caught": 243,
+    "share": 1.0,
+    "share_without_selection": 0.9959,
+    "equivalent": 4
+   }
   },
   "leaf_extreme_per_main": {
-   "wrong": 168,
-   "caught": 168,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 168,
+    "caught": 168,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 326,
+    "caught": 326,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 2
+   }
   },
   "leaf_max_count": {
-   "wrong": 48,
-   "caught": 48,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 48,
+    "caught": 48,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 68,
+    "caught": 66,
+    "share": 0.9706,
+    "share_without_selection": 0.8676,
+    "equivalent": 16
+   }
   },
   "left_join_condition": {
-   "wrong": 84,
-   "caught": 84,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 6
+   "used_by_generator": {
+    "wrong": 84,
+    "caught": 84,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 101,
+    "caught": 101,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 21
+   }
   },
   "left_join_count": {
-   "wrong": 84,
-   "caught": 84,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 6
+   "used_by_generator": {
+    "wrong": 84,
+    "caught": 84,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 100,
+    "caught": 99,
+    "share": 0.99,
+    "share_without_selection": 0.99,
+    "equivalent": 20
+   }
   },
   "left_join_total": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 168,
+    "caught": 168,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 233,
+    "caught": 230,
+    "share": 0.9871,
+    "share_without_selection": 0.9871,
+    "equivalent": 2
+   }
   },
   "min_and_max": {
-   "wrong": 108,
-   "caught": 108,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 108,
+    "caught": 108,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 127,
+    "caught": 127,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 17
+   }
   },
   "nth": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 0.9936,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 0.9936,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 131,
+    "caught": 131,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 4
+   }
   },
   "null_default": {
-   "wrong": 54,
-   "caught": 54,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 6
+   "used_by_generator": {
+    "wrong": 54,
+    "caught": 54,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 6
+   },
+   "held_out": {
+    "wrong": 61,
+    "caught": 61,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 2
+   }
   },
   "one_kind_not_other": {
-   "wrong": 96,
-   "caught": 96,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 6
+   "used_by_generator": {
+    "wrong": 96,
+    "caught": 96,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 6
+   },
+   "held_out": {
+    "wrong": 102,
+    "caught": 102,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 1
+   }
   },
   "or_semi_join": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 0.9944,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 0.9944,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 182,
+    "caught": 182,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 2
+   }
   },
   "pairs": {
-   "wrong": 228,
-   "caught": 228,
-   "share": 1.0,
-   "share_without_selection": 0.9693,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 228,
+    "caught": 228,
+    "share": 1.0,
+    "share_without_selection": 0.9693,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 202,
+    "caught": 202,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 2
+   }
   },
   "rank": {
-   "wrong": 120,
-   "caught": 120,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 120,
+    "caught": 120,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 207,
+    "caught": 207,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 27
+   }
   },
   "same_group": {
-   "wrong": 120,
-   "caught": 120,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 120,
+    "caught": 120,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 129,
+    "caught": 129,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 7
+   }
   },
   "second_value": {
-   "wrong": 168,
-   "caught": 168,
-   "share": 1.0,
-   "share_without_selection": 0.994,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 168,
+    "caught": 168,
+    "share": 1.0,
+    "share_without_selection": 0.994,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 179,
+    "caught": 179,
+    "share": 1.0,
+    "share_without_selection": 0.9888,
+    "equivalent": 7
+   }
   },
   "some_but_not": {
-   "wrong": 168,
-   "caught": 168,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 168,
+    "caught": 168,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 203,
+    "caught": 203,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 3
+   }
   },
   "sort": {
-   "wrong": 132,
-   "caught": 132,
-   "share": 1.0,
-   "share_without_selection": 0.947,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 0.947,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 165,
+    "caught": 165,
+    "share": 1.0,
+    "share_without_selection": 0.9394,
+    "equivalent": 3
+   }
   },
   "three_anti": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 0.8778,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 0.8889,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 190,
+    "caught": 190,
+    "share": 1.0,
+    "share_without_selection": 0.9474,
+    "equivalent": 8
+   }
   },
   "three_count_distinct": {
-   "wrong": 168,
-   "caught": 168,
-   "share": 1.0,
-   "share_without_selection": 0.8988,
-   "equivalent": 48
+   "used_by_generator": {
+    "wrong": 168,
+    "caught": 168,
+    "share": 1.0,
+    "share_without_selection": 0.8452,
+    "equivalent": 48
+   },
+   "held_out": {
+    "wrong": 181,
+    "caught": 181,
+    "share": 1.0,
+    "share_without_selection": 0.9392,
+    "equivalent": 11
+   }
   },
   "three_distinct": {
-   "wrong": 192,
-   "caught": 192,
-   "share": 1.0,
-   "share_without_selection": 0.9792,
-   "equivalent": 24
+   "used_by_generator": {
+    "wrong": 192,
+    "caught": 192,
+    "share": 1.0,
+    "share_without_selection": 0.9635,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 169,
+    "caught": 169,
+    "share": 1.0,
+    "share_without_selection": 0.9822,
+    "equivalent": 5
+   }
   },
   "three_every": {
-   "wrong": 228,
-   "caught": 228,
-   "share": 1.0,
-   "share_without_selection": 0.9342,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 228,
+    "caught": 228,
+    "share": 1.0,
+    "share_without_selection": 0.9474,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 219,
+    "caught": 219,
+    "share": 1.0,
+    "share_without_selection": 0.9954,
+    "equivalent": 3
+   }
   },
   "three_filter": {
-   "wrong": 204,
-   "caught": 204,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 204,
+    "caught": 204,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 235,
+    "caught": 235,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 5
+   }
   },
   "three_group": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 160,
+    "caught": 160,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 194,
+    "caught": 194,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 5
+   }
   },
   "three_group_two_filters": {
-   "wrong": 108,
-   "caught": 108,
-   "share": 1.0,
-   "share_without_selection": 0.963,
-   "equivalent": 18
+   "used_by_generator": {
+    "wrong": 108,
+    "caught": 108,
+    "share": 1.0,
+    "share_without_selection": 0.963,
+    "equivalent": 18
+   },
+   "held_out": {
+    "wrong": 137,
+    "caught": 137,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 1
+   }
   },
   "three_having": {
-   "wrong": 216,
-   "caught": 216,
-   "share": 1.0,
-   "share_without_selection": 0.8843,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 228,
+    "caught": 228,
+    "share": 1.0,
+    "share_without_selection": 0.8377,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 230,
+    "caught": 230,
+    "share": 1.0,
+    "share_without_selection": 0.9826,
+    "equivalent": 3
+   }
   },
   "three_having_distinct": {
-   "wrong": 174,
-   "caught": 174,
-   "share": 1.0,
-   "share_without_selection": 0.977,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 174,
+    "caught": 174,
+    "share": 1.0,
+    "share_without_selection": 0.977,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 159,
+    "caught": 159,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 3
+   }
   },
   "three_join": {
-   "wrong": 168,
-   "caught": 168,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 168,
+    "caught": 168,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 244,
+    "caught": 244,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 8
+   }
   },
   "three_left_condition": {
-   "wrong": 108,
-   "caught": 108,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 6
+   "used_by_generator": {
+    "wrong": 114,
+    "caught": 114,
+    "share": 1.0,
+    "share_without_selection": 0.9912,
+    "equivalent": 6
+   },
+   "held_out": {
+    "wrong": 120,
+    "caught": 120,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 0
+   }
   },
   "three_left_count": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 0.9944,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 0.9944,
+    "equivalent": 24
+   },
+   "held_out": {
+    "wrong": 168,
+    "caught": 168,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 40
+   }
   },
   "three_top": {
-   "wrong": 216,
-   "caught": 216,
-   "share": 1.0,
-   "share_without_selection": 0.9167,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 228,
+    "caught": 228,
+    "share": 1.0,
+    "share_without_selection": 0.886,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 206,
+    "caught": 196,
+    "share": 0.9515,
+    "share_without_selection": 0.8738,
+    "equivalent": 6
+   }
   },
   "three_two_counts": {
-   "wrong": 180,
-   "caught": 180,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 267,
+    "caught": 262,
+    "share": 0.9813,
+    "share_without_selection": 0.9813,
+    "equivalent": 9
+   }
   },
   "three_two_keys": {
-   "wrong": 168,
-   "caught": 168,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 36
+   "used_by_generator": {
+    "wrong": 180,
+    "caught": 180,
+    "share": 1.0,
+    "share_without_selection": 0.9944,
+    "equivalent": 36
+   },
+   "held_out": {
+    "wrong": 247,
+    "caught": 246,
+    "share": 0.996,
+    "share_without_selection": 0.996,
+    "equivalent": 5
+   }
   },
   "top_n": {
-   "wrong": 132,
-   "caught": 132,
-   "share": 1.0,
-   "share_without_selection": 1.0,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 132,
+    "caught": 132,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 126,
+    "caught": 126,
+    "share": 1.0,
+    "share_without_selection": 1.0,
+    "equivalent": 4
+   }
   },
   "top_n_filter": {
-   "wrong": 156,
-   "caught": 156,
-   "share": 1.0,
-   "share_without_selection": 0.9936,
-   "equivalent": 12
+   "used_by_generator": {
+    "wrong": 156,
+    "caught": 156,
+    "share": 1.0,
+    "share_without_selection": 0.9936,
+    "equivalent": 12
+   },
+   "held_out": {
+    "wrong": 144,
+    "caught": 144,
+    "share": 1.0,
+    "share_without_selection": 0.9931,
+    "equivalent": 2
+   }
   }
  },
- "missed": [
+ "missed_counts": [
+  {
+   "set": "dev_new",
+   "kind": "wrong column",
+   "passes_hidden": "0",
+   "times": 2
+  },
+  {
+   "set": "dev_new",
+   "kind": "wrong unit",
+   "passes_hidden": "0",
+   "times": 3
+  },
+  {
+   "set": "dev_seen",
+   "kind": "wrong column",
+   "passes_hidden": "0",
+   "times": 2
+  },
+  {
+   "set": "dev_seen",
+   "kind": "wrong column",
+   "passes_hidden": "1",
+   "times": 5
+  },
+  {
+   "set": "dev_seen",
+   "kind": "wrong unit",
+   "passes_hidden": "0",
+   "times": 3
+  },
+  {
+   "set": "dev_seen",
+   "kind": "wrong unit",
+   "passes_hidden": "1",
+   "times": 1
+  },
+  {
+   "set": "final_new",
+   "kind": "two mistakes",
+   "passes_hidden": "0",
+   "times": 4
+  },
+  {
+   "set": "final_new",
+   "kind": "wrong column",
+   "passes_hidden": "0",
+   "times": 19
+  },
+  {
+   "set": "final_new",
+   "kind": "wrong column",
+   "passes_hidden": "1",
+   "times": 22
+  },
+  {
+   "set": "final_new",
+   "kind": "wrong unit",
+   "passes_hidden": "0",
+   "times": 13
+  },
+  {
+   "set": "final_new",
+   "kind": "wrong unit",
+   "passes_hidden": "1",
+   "times": 4
+  },
+  {
+   "set": "final_seen",
+   "kind": "two mistakes",
+   "passes_hidden": "0",
+   "times": 1
+  },
+  {
+   "set": "final_seen",
+   "kind": "two mistakes",
+   "passes_hidden": "1",
+   "times": 1
+  },
+  {
+   "set": "final_seen",
+   "kind": "wrong column",
+   "passes_hidden": "0",
+   "times": 10
+  },
+  {
+   "set": "final_seen",
+   "kind": "wrong column",
+   "passes_hidden": "1",
+   "times": 2
+  },
+  {
+   "set": "final_seen",
+   "kind": "wrong unit",
+   "passes_hidden": "0",
+   "times": 4
+  },
+  {
+   "set": "final_seen",
+   "kind": "wrong unit",
+   "passes_hidden": "1",
+   "times": 4
+  },
+  {
+   "set": "warmup",
+   "kind": "two mistakes",
+   "passes_hidden": "None",
+   "times": 2
+  },
+  {
+   "set": "warmup",
+   "kind": "wrong column",
+   "passes_hidden": "None",
+   "times": 16
+  },
+  {
+   "set": "warmup",
+   "kind": "wrong unit",
+   "passes_hidden": "None",
+   "times": 11
+  }
+ ],
+ "missed_practice": [
+  {
+   "set": "warmup",
+   "structure": "join_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "doctors.full_name -> doctors.specialty",
+   "correct": "SELECT doctors.id FROM doctors JOIN visits ON visits.doctor_id = doctors.id WHERE visits.reason = 'referral' GROUP BY doctors.id ORDER BY SUM(visits.minutes) DESC, doctors.full_name LIMIT 1",
+   "wrong": "SELECT doctors.id FROM doctors JOIN visits ON visits.doctor_id = doctors.id WHERE visits.reason = 'referral' GROUP BY doctors.id ORDER BY SUM ( visits.minutes ) DESC , doctors.specialty LIMIT 1"
+  },
   {
    "set": "warmup",
    "structure": "group_having",
    "kind": "two mistakes",
-   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
    "verdict": "missed",
    "passes_hidden": null,
+   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
    "correct": "SELECT shirt_color FROM teams GROUP BY shirt_color HAVING COUNT(*) = 2",
    "wrong": "SELECT shirt_color FROM teams GROUP BY shirt_color HAVING COUNT ( * ) = 2 LIMIT 2"
   },
   {
    "set": "warmup",
-   "structure": "extreme_in_group",
-   "kind": "two mistakes",
-   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
+   "structure": "group_sort",
+   "kind": "wrong unit",
    "verdict": "missed",
    "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT hectares)",
+   "correct": "SELECT soil, COUNT(*) FROM fields WHERE hectares < 14 GROUP BY soil ORDER BY COUNT(*) DESC, soil",
+   "wrong": "SELECT soil , COUNT ( DISTINCT hectares ) FROM fields WHERE hectares < 14 GROUP BY soil ORDER BY COUNT ( * ) DESC , soil"
+  },
+  {
+   "set": "warmup",
+   "structure": "group_sort",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT owner_id)",
+   "correct": "SELECT soil, COUNT(*) FROM fields WHERE hectares < 14 GROUP BY soil ORDER BY COUNT(*) DESC, soil",
+   "wrong": "SELECT soil , COUNT ( DISTINCT owner_id ) FROM fields WHERE hectares < 14 GROUP BY soil ORDER BY COUNT ( * ) DESC , soil"
+  },
+  {
+   "set": "warmup",
+   "structure": "group_sort",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT hectares)",
+   "correct": "SELECT soil, COUNT(*) FROM fields WHERE hectares < 14 GROUP BY soil ORDER BY COUNT(*) DESC, soil",
+   "wrong": "SELECT soil , COUNT ( * ) FROM fields WHERE hectares < 14 GROUP BY soil ORDER BY COUNT ( DISTINCT hectares ) DESC , soil"
+  },
+  {
+   "set": "warmup",
+   "structure": "group_sort",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT owner_id)",
+   "correct": "SELECT soil, COUNT(*) FROM fields WHERE hectares < 14 GROUP BY soil ORDER BY COUNT(*) DESC, soil",
+   "wrong": "SELECT soil , COUNT ( * ) FROM fields WHERE hectares < 14 GROUP BY soil ORDER BY COUNT ( DISTINCT owner_id ) DESC , soil"
+  },
+  {
+   "set": "warmup",
+   "structure": "group_top",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT last_title)",
+   "correct": "SELECT shirt_color FROM teams WHERE squad_size < 26 GROUP BY shirt_color ORDER BY COUNT(*) DESC, shirt_color LIMIT 1",
+   "wrong": "SELECT shirt_color FROM teams WHERE squad_size < 26 GROUP BY shirt_color ORDER BY COUNT ( DISTINCT last_title ) DESC , shirt_color LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "group_top",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT league)",
+   "correct": "SELECT shirt_color FROM teams WHERE squad_size < 26 GROUP BY shirt_color ORDER BY COUNT(*) DESC, shirt_color LIMIT 1",
+   "wrong": "SELECT shirt_color FROM teams WHERE squad_size < 26 GROUP BY shirt_color ORDER BY COUNT ( DISTINCT league ) DESC , shirt_color LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "group_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "shirt_color -> team_name",
+   "correct": "SELECT shirt_color FROM teams WHERE squad_size < 26 GROUP BY shirt_color ORDER BY COUNT(*) DESC, shirt_color LIMIT 1",
+   "wrong": "SELECT shirt_color FROM teams WHERE squad_size < 26 GROUP BY shirt_color ORDER BY COUNT ( * ) DESC , team_name LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "group_sort",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "city -> name",
+   "correct": "SELECT city, COUNT(*) FROM hotels WHERE rooms > 46 GROUP BY city ORDER BY COUNT(*) DESC, city",
+   "wrong": "SELECT city , COUNT ( * ) FROM hotels WHERE rooms > 46 GROUP BY city ORDER BY COUNT ( * ) DESC , name"
+  },
+  {
+   "set": "warmup",
+   "structure": "group_having",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT weekly_hours)",
+   "correct": "SELECT specialty FROM doctors GROUP BY specialty HAVING COUNT(*) >= 2",
+   "wrong": "SELECT specialty FROM doctors GROUP BY specialty HAVING COUNT ( DISTINCT weekly_hours ) >= 2"
+  },
+  {
+   "set": "warmup",
+   "structure": "extreme_in_group",
+   "kind": "two mistakes",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
    "correct": "SELECT team_name FROM teams WHERE shirt_color = 'blue' AND squad_size = (SELECT MIN(squad_size) FROM teams WHERE shirt_color = 'blue')",
    "wrong": "SELECT team_name FROM teams WHERE shirt_color = 'blue' AND squad_size = ( SELECT MIN ( squad_size ) FROM teams WHERE shirt_color = 'blue' ) LIMIT 2"
   },
   {
+   "set": "warmup",
+   "structure": "group_having",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT pages)",
+   "correct": "SELECT genre FROM books GROUP BY genre HAVING COUNT(*) > 2",
+   "wrong": "SELECT genre FROM books GROUP BY genre HAVING COUNT ( DISTINCT pages ) > 2"
+  },
+  {
+   "set": "warmup",
+   "structure": "group_sort",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT pages)",
+   "correct": "SELECT genre, COUNT(*) FROM books WHERE pages > 216 GROUP BY genre ORDER BY COUNT(*) DESC, genre",
+   "wrong": "SELECT genre , COUNT ( * ) FROM books WHERE pages > 216 GROUP BY genre ORDER BY COUNT ( DISTINCT pages ) DESC , genre"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_count_distinct",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "paintings.painting_id -> paintings.height_cm",
+   "correct": "SELECT COUNT(DISTINCT paintings.painting_id) FROM paintings JOIN loans ON loans.painting_id = paintings.painting_id WHERE paintings.style = 'pop art' AND loans.destination = 'Athens'",
+   "wrong": "SELECT COUNT ( DISTINCT paintings.height_cm ) FROM paintings JOIN loans ON loans.painting_id = paintings.painting_id WHERE paintings.style = 'pop art' AND loans.destination = 'Athens'"
+  },
+  {
+   "set": "warmup",
+   "structure": "count_null",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT height_cm)",
+   "correct": "SELECT COUNT(*) FROM paintings WHERE style = 'realism' AND restored_in IS NULL",
+   "wrong": "SELECT COUNT ( DISTINCT height_cm ) FROM paintings WHERE style = 'realism' AND restored_in IS NULL"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "teams.team_id -> teams.last_title",
+   "correct": "SELECT teams.team_id FROM teams JOIN injuries ON injuries.team = teams.team_id WHERE injuries.body_part = 'knee' GROUP BY teams.team_id ORDER BY SUM(injuries.days_out) ASC, teams.team_name LIMIT 1",
+   "wrong": "SELECT teams.team_id FROM teams JOIN injuries ON injuries.team = teams.team_id WHERE injuries.body_part = 'knee' GROUP BY teams.last_title ORDER BY SUM ( injuries.days_out ) ASC , teams.team_name LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "teams.team_name -> teams.shirt_color",
+   "correct": "SELECT teams.team_id FROM teams JOIN injuries ON injuries.team = teams.team_id WHERE injuries.body_part = 'knee' GROUP BY teams.team_id ORDER BY SUM(injuries.days_out) ASC, teams.team_name LIMIT 1",
+   "wrong": "SELECT teams.team_id FROM teams JOIN injuries ON injuries.team = teams.team_id WHERE injuries.body_part = 'knee' GROUP BY teams.team_id ORDER BY SUM ( injuries.days_out ) ASC , teams.shirt_color LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "hotels.name -> hotels.city",
+   "correct": "SELECT hotels.hotel_id FROM hotels JOIN bookings ON bookings.hotel_id = hotels.hotel_id WHERE bookings.channel = 'app' GROUP BY hotels.hotel_id ORDER BY SUM(bookings.nights) DESC, hotels.name LIMIT 1",
+   "wrong": "SELECT hotels.hotel_id FROM hotels JOIN bookings ON bookings.hotel_id = hotels.hotel_id WHERE bookings.channel = 'app' GROUP BY hotels.hotel_id ORDER BY SUM ( bookings.nights ) DESC , hotels.city LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_count_distinct",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "fields.field_id -> fields.hectares",
+   "correct": "SELECT COUNT(DISTINCT fields.field_id) FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE fields.soil = 'silt' AND harvests.crop = 'oats'",
+   "wrong": "SELECT COUNT ( DISTINCT fields.hectares ) FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE fields.soil = 'silt' AND harvests.crop = 'oats'"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "hotels.hotel_id -> hotels.rooms",
+   "correct": "SELECT hotels.hotel_id FROM hotels JOIN bookings ON bookings.hotel_id = hotels.hotel_id WHERE bookings.channel = 'phone' GROUP BY hotels.hotel_id ORDER BY SUM(bookings.nights) ASC, hotels.name LIMIT 1",
+   "wrong": "SELECT hotels.hotel_id FROM hotels JOIN bookings ON bookings.hotel_id = hotels.hotel_id WHERE bookings.channel = 'phone' GROUP BY hotels.rooms ORDER BY SUM ( bookings.nights ) ASC , hotels.name LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "hotels.hotel_id -> hotels.chain_id",
+   "correct": "SELECT hotels.hotel_id FROM hotels JOIN bookings ON bookings.hotel_id = hotels.hotel_id WHERE bookings.channel = 'phone' GROUP BY hotels.hotel_id ORDER BY SUM(bookings.nights) ASC, hotels.name LIMIT 1",
+   "wrong": "SELECT hotels.hotel_id FROM hotels JOIN bookings ON bookings.hotel_id = hotels.hotel_id WHERE bookings.channel = 'phone' GROUP BY hotels.chain_id ORDER BY SUM ( bookings.nights ) ASC , hotels.name LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_count_distinct",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "teams.team_id -> teams.squad_size",
+   "correct": "SELECT COUNT(DISTINCT teams.team_id) FROM teams JOIN injuries ON injuries.team = teams.team_id WHERE teams.shirt_color = 'black' AND injuries.body_part = 'head'",
+   "wrong": "SELECT COUNT ( DISTINCT teams.squad_size ) FROM teams JOIN injuries ON injuries.team = teams.team_id WHERE teams.shirt_color = 'black' AND injuries.body_part = 'head'"
+  },
+  {
+   "set": "warmup",
+   "structure": "group_sort",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "COUNT(*) -> COUNT(DISTINCT weekly_hours)",
+   "correct": "SELECT specialty, COUNT(*) FROM doctors WHERE weekly_hours >= 31 GROUP BY specialty ORDER BY COUNT(*) DESC, specialty",
+   "wrong": "SELECT specialty , COUNT ( * ) FROM doctors WHERE weekly_hours >= 31 GROUP BY specialty ORDER BY COUNT ( DISTINCT weekly_hours ) DESC , specialty"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "loans.weeks -> loans.start_year",
+   "correct": "SELECT paintings.title FROM paintings JOIN loans ON loans.painting_id = paintings.painting_id WHERE loans.destination = 'Athens' GROUP BY paintings.painting_id ORDER BY SUM(loans.weeks) DESC, paintings.title LIMIT 1",
+   "wrong": "SELECT paintings.title FROM paintings JOIN loans ON loans.painting_id = paintings.painting_id WHERE loans.destination = 'Athens' GROUP BY paintings.painting_id ORDER BY SUM ( loans.start_year ) DESC , paintings.title LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "fields.field_id -> fields.hectares",
+   "correct": "SELECT fields.label FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE harvests.crop = 'potatoes' GROUP BY fields.field_id ORDER BY SUM(harvests.tonnes) ASC, fields.label LIMIT 1",
+   "wrong": "SELECT fields.label FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE harvests.crop = 'potatoes' GROUP BY fields.hectares ORDER BY SUM ( harvests.tonnes ) ASC , fields.label LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "fields.field_id -> fields.last_fallow",
+   "correct": "SELECT fields.label FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE harvests.crop = 'potatoes' GROUP BY fields.field_id ORDER BY SUM(harvests.tonnes) ASC, fields.label LIMIT 1",
+   "wrong": "SELECT fields.label FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE harvests.crop = 'potatoes' GROUP BY fields.last_fallow ORDER BY SUM ( harvests.tonnes ) ASC , fields.label LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "join_top",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "fields.label -> fields.soil",
+   "correct": "SELECT fields.label FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE harvests.crop = 'potatoes' GROUP BY fields.field_id ORDER BY SUM(harvests.tonnes) ASC, fields.label LIMIT 1",
+   "wrong": "SELECT fields.label FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE harvests.crop = 'potatoes' GROUP BY fields.field_id ORDER BY SUM ( harvests.tonnes ) ASC , fields.soil LIMIT 1"
+  },
+  {
+   "set": "warmup",
+   "structure": "count_distinct",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": null,
+   "detail": "hectares -> last_fallow",
+   "correct": "SELECT COUNT(DISTINCT soil) FROM fields WHERE hectares > 13",
+   "wrong": "SELECT COUNT ( DISTINCT soil ) FROM fields WHERE last_fallow > 13"
+  },
+  {
+   "set": "dev_new",
+   "structure": "left_join_count",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": 0,
+   "detail": "paintings.painting_id -> paintings.restored_in",
+   "correct": "SELECT paintings.title, COUNT(loans.loan_id) FROM paintings LEFT JOIN loans ON loans.painting_id = paintings.painting_id WHERE paintings.height_cm > 67 GROUP BY paintings.painting_id",
+   "wrong": "SELECT paintings.title , COUNT ( loans.loan_id ) FROM paintings LEFT JOIN loans ON loans.painting_id = paintings.painting_id WHERE paintings.height_cm > 67 GROUP BY paintings.restored_in"
+  },
+  {
    "set": "dev_new",
    "structure": "join_top_ties",
-   "kind": "two mistakes",
-   "detail": "aggregate: SUM at 18 | wrong join: injuries.team -> injuries.injury_no",
+   "kind": "wrong column",
    "verdict": "missed",
    "passes_hidden": 0,
-   "correct": "SELECT teams.team_name FROM teams JOIN injuries ON injuries.team = teams.team_id WHERE injuries.season = 2019 GROUP BY teams.team_id HAVING SUM(injuries.days_out) = (SELECT MAX(s) FROM (SELECT SUM(injuries.days_out) AS s FROM injuries WHERE injuries.season = 2019 GROUP BY injuries.team))",
-   "wrong": "SELECT teams.team_name FROM teams JOIN injuries ON injuries.team = teams.team_id WHERE injuries.season = 2019 GROUP BY teams.team_id HAVING MAX ( injuries.days_out ) = ( SELECT MAX ( s ) FROM ( SELECT SUM ( injuries.days_out ) AS s FROM injuries WHERE injuries.season = 2019 GROUP BY injuries.injury_no ) )"
+   "detail": "fields.field_id -> fields.hectares",
+   "correct": "SELECT fields.label FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE harvests.harvest_year = 2018 GROUP BY fields.field_id HAVING SUM(harvests.tonnes) = (SELECT MAX(s) FROM (SELECT SUM(harvests.tonnes) AS s FROM harvests WHERE harvests.harvest_year = 2018 GROUP BY harvests.field_id))",
+   "wrong": "SELECT fields.label FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE harvests.harvest_year = 2018 GROUP BY fields.hectares HAVING SUM ( harvests.tonnes ) = ( SELECT MAX ( s ) FROM ( SELECT SUM ( harvests.tonnes ) AS s FROM harvests WHERE harvests.harvest_year = 2018 GROUP BY harvests.field_id ) )"
   },
   {
-   "set": "final_new",
-   "structure": "bigger_group",
-   "kind": "two mistakes",
-   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
+   "set": "dev_new",
+   "structure": "leaf_max_count",
+   "kind": "wrong unit",
    "verdict": "missed",
    "passes_hidden": 0,
-   "correct": "SELECT specialty FROM doctors GROUP BY specialty HAVING COUNT(*) < (SELECT COUNT(*) FROM doctors WHERE specialty = 'dermatology')",
-   "wrong": "SELECT specialty FROM doctors GROUP BY specialty HAVING COUNT ( * ) < ( SELECT COUNT ( * ) FROM doctors WHERE specialty = 'dermatology' ) LIMIT 2"
+   "detail": "COUNT(*) -> COUNT(DISTINCT minutes)",
+   "correct": "SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM visits WHERE reason = 'checkup' GROUP BY doctor_id)",
+   "wrong": "SELECT MAX ( n ) FROM ( SELECT COUNT ( DISTINCT minutes ) AS n FROM visits WHERE reason = 'checkup' GROUP BY doctor_id )"
   },
   {
-   "set": "final_new",
-   "structure": "join_group_two_filters",
-   "kind": "two mistakes",
-   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
+   "set": "dev_new",
+   "structure": "leaf_max_count",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": 0,
+   "detail": "COUNT(*) -> COUNT(DISTINCT tonnes)",
+   "correct": "SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM harvests WHERE crop = 'oats' GROUP BY field_id)",
+   "wrong": "SELECT MAX ( n ) FROM ( SELECT COUNT ( DISTINCT tonnes ) AS n FROM harvests WHERE crop = 'oats' GROUP BY field_id )"
+  },
+  {
+   "set": "dev_new",
+   "structure": "group_where_having",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": 0,
+   "detail": "COUNT(*) -> COUNT(DISTINCT pages)",
+   "correct": "SELECT genre FROM books WHERE pages > 211 GROUP BY genre HAVING COUNT(*) >= 3",
+   "wrong": "SELECT genre FROM books WHERE pages > 211 GROUP BY genre HAVING COUNT ( DISTINCT pages ) >= 3"
+  },
+  {
+   "set": "dev_seen",
+   "structure": "join_count_distinct",
+   "kind": "wrong column",
    "verdict": "missed",
    "passes_hidden": 1,
-   "correct": "SELECT fields.label, COUNT(*) FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE fields.soil = 'loam' AND harvests.harvest_year = 2022 GROUP BY fields.field_id",
-   "wrong": "SELECT fields.label , COUNT ( * ) FROM fields JOIN harvests ON harvests.field_id = fields.field_id WHERE fields.soil = 'loam' AND harvests.harvest_year = 2022 GROUP BY fields.field_id LIMIT 2"
+   "detail": "routes.route_id -> routes.stops",
+   "correct": "SELECT COUNT(DISTINCT routes.route_id) FROM routes JOIN incidents ON incidents.route_id = routes.route_id WHERE routes.vehicle = 'trolley' AND incidents.cause = 'crowding'",
+   "wrong": "SELECT COUNT ( DISTINCT routes.stops ) FROM routes JOIN incidents ON incidents.route_id = routes.route_id WHERE routes.vehicle = 'trolley' AND incidents.cause = 'crowding'"
   },
   {
-   "set": "final_new",
-   "structure": "both_kinds",
-   "kind": "two mistakes",
-   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
+   "set": "dev_seen",
+   "structure": "join_count_distinct",
+   "kind": "wrong column",
    "verdict": "missed",
    "passes_hidden": 1,
-   "correct": "SELECT hotels.name FROM hotels WHERE hotels.hotel_id IN (SELECT bookings.hotel_id FROM bookings WHERE bookings.channel = 'agency') AND hotels.hotel_id IN (SELECT bookings.hotel_id FROM bookings WHERE bookings.channel = 'app')",
-   "wrong": "SELECT hotels.name FROM hotels WHERE hotels.hotel_id IN ( SELECT bookings.hotel_id FROM bookings WHERE bookings.channel = 'agency' ) AND hotels.hotel_id IN ( SELECT bookings.hotel_id FROM bookings WHERE bookings.channel = 'app' ) LIMIT 2"
+   "detail": "routes.route_id -> routes.operator_id",
+   "correct": "SELECT COUNT(DISTINCT routes.route_id) FROM routes JOIN incidents ON incidents.route_id = routes.route_id WHERE routes.vehicle = 'trolley' AND incidents.cause = 'crowding'",
+   "wrong": "SELECT COUNT ( DISTINCT routes.operator_id ) FROM routes JOIN incidents ON incidents.route_id = routes.route_id WHERE routes.vehicle = 'trolley' AND incidents.cause = 'crowding'"
   },
   {
-   "set": "final_new",
-   "structure": "group_known",
-   "kind": "two mistakes",
-   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
+   "set": "dev_seen",
+   "structure": "join_top",
+   "kind": "wrong column",
    "verdict": "missed",
    "passes_hidden": 1,
-   "correct": "SELECT style, COUNT(*), COUNT(restored_in) FROM paintings WHERE height_cm < 61 GROUP BY style",
-   "wrong": "SELECT style , COUNT ( * ) , COUNT ( restored_in ) FROM paintings WHERE height_cm < 61 GROUP BY style LIMIT 2"
+   "detail": "recipes.id -> recipes.cook_minutes",
+   "correct": "SELECT recipes.id FROM recipes JOIN reviews ON reviews.recipe_id = recipes.id WHERE reviews.source = 'magazine' GROUP BY recipes.id ORDER BY SUM(reviews.points) ASC, recipes.title LIMIT 1",
+   "wrong": "SELECT recipes.id FROM recipes JOIN reviews ON reviews.recipe_id = recipes.id WHERE reviews.source = 'magazine' GROUP BY recipes.cook_minutes ORDER BY SUM ( reviews.points ) ASC , recipes.title LIMIT 1"
   },
   {
-   "set": "final_new",
-   "structure": "bigger_group",
-   "kind": "two mistakes",
-   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
+   "set": "dev_seen",
+   "structure": "in_big_group",
+   "kind": "wrong unit",
    "verdict": "missed",
    "passes_hidden": 0,
-   "correct": "SELECT soil FROM fields GROUP BY soil HAVING COUNT(*) < (SELECT COUNT(*) FROM fields WHERE soil = 'sand')",
-   "wrong": "SELECT soil FROM fields GROUP BY soil HAVING COUNT ( * ) < ( SELECT COUNT ( * ) FROM fields WHERE soil = 'sand' ) LIMIT 2"
+   "detail": "COUNT(*) -> COUNT(DISTINCT stops)",
+   "correct": "SELECT route_id FROM routes WHERE vehicle IN (SELECT vehicle FROM routes GROUP BY vehicle HAVING COUNT(*) > 3)",
+   "wrong": "SELECT route_id FROM routes WHERE vehicle IN ( SELECT vehicle FROM routes GROUP BY vehicle HAVING COUNT ( DISTINCT stops ) > 3 )"
   },
   {
-   "set": "final_seen",
-   "structure": "three_distinct",
-   "kind": "two mistakes",
-   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
+   "set": "dev_seen",
+   "structure": "group_count",
+   "kind": "wrong unit",
    "verdict": "missed",
    "passes_hidden": 0,
-   "correct": "SELECT DISTINCT ports.port_id FROM ports JOIN ships ON ships.home_port = ports.port_id JOIN voyages ON voyages.ship_id = ships.ship_id WHERE ships.ship_type = 'ferry' AND voyages.cargo = 'timber'",
-   "wrong": "SELECT DISTINCT ports.port_id FROM ports JOIN ships ON ships.home_port = ports.port_id JOIN voyages ON voyages.ship_id = ships.ship_id WHERE ships.ship_type = 'ferry' AND voyages.cargo = 'timber' LIMIT 2"
+   "detail": "COUNT(*) -> COUNT(DISTINCT cook_minutes)",
+   "correct": "SELECT cuisine, COUNT(*) FROM recipes WHERE cook_minutes < 27 GROUP BY cuisine",
+   "wrong": "SELECT cuisine , COUNT ( DISTINCT cook_minutes ) FROM recipes WHERE cook_minutes < 27 GROUP BY cuisine"
   },
   {
-   "set": "final_seen",
-   "structure": "both_conditions",
-   "kind": "two mistakes",
-   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
+   "set": "dev_seen",
+   "structure": "join_top",
+   "kind": "wrong column",
    "verdict": "missed",
    "passes_hidden": 1,
-   "correct": "SELECT mountain_range FROM peaks WHERE prominence_m < 612 INTERSECT SELECT mountain_range FROM peaks WHERE prominence_m > 617",
-   "wrong": "SELECT mountain_range FROM peaks WHERE prominence_m < 612 INTERSECT SELECT mountain_range FROM peaks WHERE prominence_m > 617 LIMIT 2"
+   "detail": "routes.route_name -> routes.vehicle",
+   "correct": "SELECT routes.route_name FROM routes JOIN incidents ON incidents.route_id = routes.route_id WHERE incidents.cause = 'signal' GROUP BY routes.route_id ORDER BY SUM(incidents.delay_minutes) DESC, routes.route_name LIMIT 1",
+   "wrong": "SELECT routes.route_name FROM routes JOIN incidents ON incidents.route_id = routes.route_id WHERE incidents.cause = 'signal' GROUP BY routes.route_id ORDER BY SUM ( incidents.delay_minutes ) DESC , routes.vehicle LIMIT 1"
   },
   {
-   "set": "final_seen",
-   "structure": "group_having",
-   "kind": "two mistakes",
-   "detail": "first row only: LIMIT 1 | off-by-one: LIMIT 1+1",
+   "set": "dev_seen",
+   "structure": "left_join_total",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": 1,
+   "detail": "routes.route_id -> routes.stops",
+   "correct": "SELECT routes.route_id, COALESCE(SUM(incidents.delay_minutes), 0) FROM routes LEFT JOIN incidents ON incidents.route_id = routes.route_id WHERE routes.vehicle = 'minibus' GROUP BY routes.route_id",
+   "wrong": "SELECT routes.route_id , COALESCE ( SUM ( incidents.delay_minutes ) , 0 ) FROM routes LEFT JOIN incidents ON incidents.route_id = routes.route_id WHERE routes.vehicle = 'minibus' GROUP BY routes.stops"
+  },
+  {
+   "set": "dev_seen",
+   "structure": "left_join_total",
+   "kind": "wrong column",
    "verdict": "missed",
    "passes_hidden": 0,
-   "correct": "SELECT membership FROM members GROUP BY membership HAVING COUNT(*) >= 4",
-   "wrong": "SELECT membership FROM members GROUP BY membership HAVING COUNT ( * ) >= 4 LIMIT 2"
+   "detail": "routes.route_id -> routes.last_changed",
+   "correct": "SELECT routes.route_id, COALESCE(SUM(incidents.delay_minutes), 0) FROM routes LEFT JOIN incidents ON incidents.route_id = routes.route_id WHERE routes.vehicle = 'minibus' GROUP BY routes.route_id",
+   "wrong": "SELECT routes.route_id , COALESCE ( SUM ( incidents.delay_minutes ) , 0 ) FROM routes LEFT JOIN incidents ON incidents.route_id = routes.route_id WHERE routes.vehicle = 'minibus' GROUP BY routes.last_changed"
+  },
+  {
+   "set": "dev_seen",
+   "structure": "join_compare_years",
+   "kind": "wrong column",
+   "verdict": "missed",
+   "passes_hidden": 0,
+   "detail": "reviews.points -> reviews.week",
+   "correct": "SELECT recipes.id FROM recipes JOIN reviews ON reviews.recipe_id = recipes.id GROUP BY recipes.id HAVING SUM(CASE WHEN reviews.week = 3 THEN reviews.points ELSE 0 END) > SUM(CASE WHEN reviews.week = 6 THEN reviews.points ELSE 0 END)",
+   "wrong": "SELECT recipes.id FROM recipes JOIN reviews ON reviews.recipe_id = recipes.id GROUP BY recipes.id HAVING SUM ( CASE WHEN reviews.week = 3 THEN reviews.points ELSE 0 END ) > SUM ( CASE WHEN reviews.week = 6 THEN reviews.week ELSE 0 END )"
+  },
+  {
+   "set": "dev_seen",
+   "structure": "in_big_group",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": 0,
+   "detail": "COUNT(*) -> COUNT(DISTINCT cook_minutes)",
+   "correct": "SELECT id FROM recipes WHERE cuisine IN (SELECT cuisine FROM recipes GROUP BY cuisine HAVING COUNT(*) >= 2)",
+   "wrong": "SELECT id FROM recipes WHERE cuisine IN ( SELECT cuisine FROM recipes GROUP BY cuisine HAVING COUNT ( DISTINCT cook_minutes ) >= 2 )"
+  },
+  {
+   "set": "dev_seen",
+   "structure": "count_null",
+   "kind": "wrong unit",
+   "verdict": "missed",
+   "passes_hidden": 1,
+   "detail": "COUNT(*) -> COUNT(DISTINCT cook_minutes)",
+   "correct": "SELECT COUNT(*) FROM recipes WHERE cuisine = 'Greek' AND calories IS NULL",
+   "wrong": "SELECT COUNT ( DISTINCT cook_minutes ) FROM recipes WHERE cuisine = 'Greek' AND calories IS NULL"
   }
  ],
  "equivalent": [
   {
    "structure": "aggregate",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 6
   },
   {
    "structure": "aggregate",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 6
+  },
+  {
+   "structure": "aggregate",
+   "kind": "two mistakes",
+   "times": 5
   },
   {
    "structure": "anti_count",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "anti_count",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
+  },
+  {
+   "structure": "anti_count",
+   "kind": "two mistakes",
+   "times": 6
+  },
+  {
+   "structure": "anti_count",
+   "kind": "wrong unit",
+   "times": 24
+  },
+  {
+   "structure": "anti_group",
+   "kind": "two mistakes",
+   "times": 4
   },
   {
    "structure": "anti_group",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "anti_join",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "anti_join",
+   "kind": "two mistakes",
+   "times": 9
   },
   {
    "structure": "anti_join_condition",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "anti_join_condition",
+   "kind": "two mistakes",
+   "times": 5
   },
   {
    "structure": "anti_join_two",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "anti_join_two",
+   "kind": "two mistakes",
+   "times": 1
   },
   {
    "structure": "bigger_group",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "bigger_group",
+   "kind": "two mistakes",
+   "times": 9
+  },
+  {
+   "structure": "bigger_group",
+   "kind": "wrong unit",
+   "times": 48
+  },
+  {
+   "structure": "both_conditions",
+   "kind": "two mistakes",
+   "times": 6
   },
   {
    "structure": "both_kinds",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "both_kinds",
+   "kind": "two mistakes",
+   "times": 3
   },
   {
    "structure": "case_label",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "case_label",
+   "kind": "two mistakes",
+   "times": 22
   },
   {
    "structure": "compare_to_named",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "compare_to_named",
+   "kind": "two mistakes",
+   "times": 8
   },
   {
    "structure": "count",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "count",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
+  },
+  {
+   "structure": "count",
+   "kind": "two mistakes",
+   "times": 21
+  },
+  {
+   "structure": "count",
+   "kind": "wrong unit",
+   "times": 24
   },
   {
    "structure": "count_distinct",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "count_distinct",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
+  },
+  {
+   "structure": "count_distinct",
+   "kind": "two mistakes",
+   "times": 13
   },
   {
    "structure": "count_groups",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "count_groups",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
+  },
+  {
+   "structure": "count_groups",
+   "kind": "two mistakes",
+   "times": 21
+  },
+  {
+   "structure": "count_groups",
+   "kind": "wrong column",
+   "times": 12
+  },
+  {
+   "structure": "count_groups",
+   "kind": "wrong unit",
+   "times": 24
   },
   {
    "structure": "count_null",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "count_null",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
+  },
+  {
+   "structure": "count_null",
+   "kind": "two mistakes",
+   "times": 11
+  },
+  {
+   "structure": "count_null",
+   "kind": "wrong unit",
+   "times": 24
   },
   {
    "structure": "difference",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "difference",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
+  },
+  {
+   "structure": "difference",
+   "kind": "two mistakes",
+   "times": 7
+  },
+  {
+   "structure": "distinct",
+   "kind": "two mistakes",
+   "times": 14
   },
   {
    "structure": "extreme_in_group",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "extreme_in_group",
+   "kind": "two mistakes",
+   "times": 3
   },
   {
    "structure": "extreme_per_group",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "extreme_per_group",
+   "kind": "two mistakes",
+   "times": 8
   },
   {
    "structure": "filter",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "filter",
+   "kind": "two mistakes",
+   "times": 11
   },
   {
    "structure": "filter_and",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "filter_and",
+   "kind": "two mistakes",
+   "times": 9
   },
   {
    "structure": "filter_between",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "filter_between",
+   "kind": "two mistakes",
+   "times": 9
   },
   {
    "structure": "filter_in",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "filter_in",
+   "kind": "two mistakes",
+   "times": 3
   },
   {
    "structure": "filter_nested",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "filter_nested",
+   "kind": "two mistakes",
+   "times": 9
   },
   {
    "structure": "filter_not",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "filter_not",
+   "kind": "two mistakes",
+   "times": 4
   },
   {
    "structure": "filter_null",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "filter_null",
+   "kind": "two mistakes",
+   "times": 7
   },
   {
    "structure": "filter_or",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 6
+  },
+  {
+   "structure": "filter_or",
+   "kind": "two mistakes",
+   "times": 3
   },
   {
    "structure": "filter_prefix",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "filter_prefix",
+   "kind": "two mistakes",
+   "times": 9
   },
   {
    "structure": "group_conditional",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "group_conditional",
+   "kind": "two mistakes",
+   "times": 15
   },
   {
    "structure": "group_count",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "group_count",
+   "kind": "two mistakes",
+   "times": 12
+  },
+  {
+   "structure": "group_count",
+   "kind": "wrong unit",
+   "times": 24
   },
   {
    "structure": "group_every",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "group_every",
+   "kind": "two mistakes",
+   "times": 11
   },
   {
    "structure": "group_having",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "group_having",
+   "kind": "two mistakes",
+   "times": 10
+  },
+  {
+   "structure": "group_having",
+   "kind": "wrong unit",
+   "times": 24
   },
   {
    "structure": "group_known",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "group_known",
+   "kind": "two mistakes",
+   "times": 11
+  },
+  {
+   "structure": "group_known",
+   "kind": "wrong unit",
+   "times": 24
   },
   {
    "structure": "group_sort",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "group_sort",
+   "kind": "two mistakes",
+   "times": 10
+  },
+  {
+   "structure": "group_sort",
+   "kind": "wrong unit",
+   "times": 48
   },
   {
    "structure": "group_spread",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "group_spread",
+   "kind": "two mistakes",
+   "times": 11
   },
   {
    "structure": "group_top",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "group_top",
+   "kind": "two mistakes",
+   "times": 5
+  },
+  {
+   "structure": "group_top",
+   "kind": "wrong unit",
+   "times": 25
   },
   {
    "structure": "group_total",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "group_total",
+   "kind": "two mistakes",
+   "times": 5
   },
   {
    "structure": "group_where_having",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 6
+  },
+  {
+   "structure": "group_where_having",
+   "kind": "two mistakes",
+   "times": 4
+  },
+  {
+   "structure": "group_where_having",
+   "kind": "wrong unit",
+   "times": 12
   },
   {
    "structure": "in_big_group",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "in_big_group",
+   "kind": "two mistakes",
+   "times": 11
+  },
+  {
+   "structure": "in_big_group",
+   "kind": "wrong unit",
+   "times": 24
   },
   {
    "structure": "join",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 6
   },
   {
    "structure": "join",
+   "kind": "two mistakes",
+   "times": 2
+  },
+  {
+   "structure": "join",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 6
   },
   {
    "structure": "join_aggregate",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_aggregate",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
   },
   {
    "structure": "join_aggregate",
+   "kind": "two mistakes",
+   "times": 9
+  },
+  {
+   "structure": "join_aggregate",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_compare_years",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_compare_years",
+   "kind": "two mistakes",
+   "times": 3
+  },
+  {
+   "structure": "join_compare_years",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_count",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_count",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
   },
   {
    "structure": "join_count",
+   "kind": "two mistakes",
+   "times": 13
+  },
+  {
+   "structure": "join_count",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
+   "times": 12
+  },
+  {
+   "structure": "join_count",
+   "kind": "wrong unit",
    "times": 12
   },
   {
    "structure": "join_count_distinct",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_count_distinct",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
   },
   {
    "structure": "join_count_distinct",
+   "kind": "two mistakes",
+   "times": 10
+  },
+  {
+   "structure": "join_count_distinct",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_distinct",
+   "kind": "two mistakes",
+   "times": 6
+  },
+  {
+   "structure": "join_distinct",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_every",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_every",
+   "kind": "two mistakes",
+   "times": 8
+  },
+  {
+   "structure": "join_every",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_group",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_group",
+   "kind": "two mistakes",
+   "times": 6
+  },
+  {
+   "structure": "join_group",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_group_two_filters",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_group_two_filters",
+   "kind": "two mistakes",
+   "times": 2
+  },
+  {
+   "structure": "join_group_two_filters",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_group_two_keys",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_group_two_keys",
+   "kind": "two mistakes",
+   "times": 9
+  },
+  {
+   "structure": "join_group_two_keys",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
+   "times": 12
+  },
+  {
+   "structure": "join_group_two_keys",
+   "kind": "wrong unit",
    "times": 12
   },
   {
    "structure": "join_having",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_having",
+   "kind": "two mistakes",
+   "times": 9
+  },
+  {
+   "structure": "join_having",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_having_distinct",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_having_distinct",
+   "kind": "two mistakes",
+   "times": 10
+  },
+  {
+   "structure": "join_having_distinct",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_same_kind",
+   "kind": "two mistakes",
+   "times": 5
+  },
+  {
+   "structure": "join_same_kind",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_sort",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_sort",
+   "kind": "two mistakes",
+   "times": 4
+  },
+  {
+   "structure": "join_sort",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_top",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_top",
+   "kind": "two mistakes",
+   "times": 2
+  },
+  {
+   "structure": "join_top",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_top_n",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_top_n",
+   "kind": "two mistakes",
+   "times": 3
+  },
+  {
+   "structure": "join_top_n",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_top_ties",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 6
   },
   {
    "structure": "join_top_ties",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 6
   },
   {
    "structure": "join_two_filters",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_two_filters",
+   "kind": "two mistakes",
+   "times": 5
+  },
+  {
+   "structure": "join_two_filters",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "join_where_having",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "join_where_having",
+   "kind": "two mistakes",
+   "times": 3
+  },
+  {
+   "structure": "join_where_having",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "leaf_distinct_parents",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "leaf_distinct_parents",
+   "kind": "two mistakes",
+   "times": 14
   },
   {
    "structure": "leaf_extreme",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "leaf_extreme",
+   "kind": "two mistakes",
+   "times": 4
+  },
+  {
+   "structure": "leaf_extreme",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "leaf_extreme_per_main",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "leaf_extreme_per_main",
+   "kind": "two mistakes",
+   "times": 2
+  },
+  {
+   "structure": "leaf_extreme_per_main",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "leaf_max_count",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 6
   },
   {
    "structure": "leaf_max_count",
    "kind": "first row only",
-   "detail": "LIMIT v",
+   "times": 6
+  },
+  {
+   "structure": "leaf_max_count",
+   "kind": "two mistakes",
+   "times": 10
+  },
+  {
+   "structure": "leaf_max_count",
+   "kind": "wrong unit",
    "times": 6
   },
   {
    "structure": "left_join_condition",
    "kind": "DISTINCT",
-   "detail": "added",
-   "times": 6
+   "times": 12
+  },
+  {
+   "structure": "left_join_condition",
+   "kind": "two mistakes",
+   "times": 3
+  },
+  {
+   "structure": "left_join_condition",
+   "kind": "wrong column",
+   "times": 18
   },
   {
    "structure": "left_join_count",
    "kind": "DISTINCT",
-   "detail": "added",
-   "times": 6
+   "times": 12
+  },
+  {
+   "structure": "left_join_count",
+   "kind": "two mistakes",
+   "times": 2
+  },
+  {
+   "structure": "left_join_count",
+   "kind": "wrong column",
+   "times": 18
   },
   {
    "structure": "left_join_total",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "left_join_total",
+   "kind": "two mistakes",
+   "times": 2
   },
   {
    "structure": "min_and_max",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "min_and_max",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
+  },
+  {
+   "structure": "min_and_max",
+   "kind": "two mistakes",
+   "times": 17
   },
   {
    "structure": "nth",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "nth",
+   "kind": "two mistakes",
+   "times": 4
   },
   {
    "structure": "null_default",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 6
+  },
+  {
+   "structure": "null_default",
+   "kind": "two mistakes",
+   "times": 2
   },
   {
    "structure": "one_kind_not_other",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 6
+  },
+  {
+   "structure": "one_kind_not_other",
+   "kind": "two mistakes",
+   "times": 1
   },
   {
    "structure": "or_semi_join",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "or_semi_join",
+   "kind": "two mistakes",
+   "times": 2
   },
   {
    "structure": "pairs",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "pairs",
+   "kind": "two mistakes",
+   "times": 2
+  },
+  {
+   "structure": "pairs",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "rank",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "rank",
+   "kind": "two mistakes",
+   "times": 3
+  },
+  {
+   "structure": "rank",
+   "kind": "wrong unit",
+   "times": 24
   },
   {
    "structure": "same_group",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "same_group",
+   "kind": "two mistakes",
+   "times": 7
   },
   {
    "structure": "second_value",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "second_value",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
+  },
+  {
+   "structure": "second_value",
+   "kind": "two mistakes",
+   "times": 7
   },
   {
    "structure": "some_but_not",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "some_but_not",
+   "kind": "two mistakes",
+   "times": 3
   },
   {
    "structure": "sort",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "sort",
+   "kind": "two mistakes",
+   "times": 3
   },
   {
    "structure": "three_anti",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "three_anti",
+   "kind": "two mistakes",
+   "times": 8
+  },
+  {
+   "structure": "three_anti",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "three_count_distinct",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "three_count_distinct",
    "kind": "first row only",
-   "detail": "LIMIT v",
    "times": 12
   },
   {
    "structure": "three_count_distinct",
+   "kind": "two mistakes",
+   "times": 11
+  },
+  {
+   "structure": "three_count_distinct",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 24
   },
   {
    "structure": "three_distinct",
+   "kind": "two mistakes",
+   "times": 5
+  },
+  {
+   "structure": "three_distinct",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 24
   },
   {
    "structure": "three_every",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "three_every",
+   "kind": "two mistakes",
+   "times": 3
   },
   {
    "structure": "three_filter",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "three_filter",
+   "kind": "two mistakes",
+   "times": 5
+  },
+  {
+   "structure": "three_filter",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 24
   },
   {
    "structure": "three_group",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "three_group",
+   "kind": "two mistakes",
+   "times": 5
+  },
+  {
+   "structure": "three_group",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 24
   },
   {
    "structure": "three_group_two_filters",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 6
   },
   {
    "structure": "three_group_two_filters",
+   "kind": "two mistakes",
+   "times": 1
+  },
+  {
+   "structure": "three_group_two_filters",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 12
   },
   {
    "structure": "three_having",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "three_having",
+   "kind": "two mistakes",
+   "times": 3
+  },
+  {
+   "structure": "three_having",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 24
   },
   {
    "structure": "three_having_distinct",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "three_having_distinct",
+   "kind": "two mistakes",
+   "times": 3
+  },
+  {
+   "structure": "three_having_distinct",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 24
   },
   {
    "structure": "three_join",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "three_join",
+   "kind": "two mistakes",
+   "times": 8
+  },
+  {
+   "structure": "three_join",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 24
   },
   {
    "structure": "three_left_condition",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 6
   },
   {
    "structure": "three_left_count",
    "kind": "DISTINCT",
-   "detail": "added",
-   "times": 12
+   "times": 24
+  },
+  {
+   "structure": "three_left_count",
+   "kind": "two mistakes",
+   "times": 4
+  },
+  {
+   "structure": "three_left_count",
+   "kind": "wrong column",
+   "times": 36
   },
   {
    "structure": "three_top",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "three_top",
+   "kind": "two mistakes",
+   "times": 6
+  },
+  {
+   "structure": "three_top",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 24
   },
   {
    "structure": "three_two_counts",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "three_two_counts",
+   "kind": "two mistakes",
+   "times": 9
+  },
+  {
+   "structure": "three_two_counts",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 24
   },
   {
    "structure": "three_two_keys",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
   },
   {
    "structure": "three_two_keys",
+   "kind": "two mistakes",
+   "times": 5
+  },
+  {
+   "structure": "three_two_keys",
    "kind": "wrong join",
-   "detail": "JOIN -> LEFT JOIN",
    "times": 24
   },
   {
    "structure": "top_n",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "top_n",
+   "kind": "two mistakes",
+   "times": 4
   },
   {
    "structure": "top_n_filter",
    "kind": "DISTINCT",
-   "detail": "added",
    "times": 12
+  },
+  {
+   "structure": "top_n_filter",
+   "kind": "two mistakes",
+   "times": 2
   }
  ]
 }

@@ -3,19 +3,21 @@
 A task has a question, the table definitions, one correct query and four visible databases. Hidden databases exist only
 for evaluation sets. See SQL_TASKS.md.
 """
+import atexit
 from collections import Counter
 from functools import lru_cache
 import hashlib
 import json
 from multiprocessing import Pool
 from pathlib import Path
+import platform
 import random
 import re
 import sqlite3
 import sys
 
 from sql_mutations import mutations
-from sql_structures import SCHEMA_SPLITS, SCHEMAS, STRUCTURES, family, skeleton, tables_used
+from sql_structures import NOVELTY, SCHEMA_SPLITS, SCHEMAS, STRUCTURES, family, skeleton, tables_used
 
 PLAN = Path(__file__).with_name("sql_tasks.json")
 DATABASES = 4          # Visible databases per task, and hidden ones per evaluation task.
@@ -27,7 +29,9 @@ WARMUP, ONLINE = 6, 24  # Tasks for each training structure and seed.
 SETS = dict(warmup=("train", "train", WARMUP), online=("train", "train", ONLINE),
             dev_new=("dev", "train", 6), dev_seen=("train", "dev", 2),
             final_new=("final", "train", 12), final_seen=("train", "final", 4))
-TRAINING = ("warmup", "online")
+TRAINING, FINAL = ("warmup", "online"), ("final_new", "final_seen")
+PRACTICE = TRAINING + ("dev_new", "dev_seen")
+SEEDS = (0,)           # Training seeds with a saved hash. Add the seeds of an experiment and run --write before its first model run.
 
 COMPARE = {"<": "less than", ">": "more than", "<=": "at most", ">=": "at least"}
 SYSTEM = "You translate questions into SQLite queries."
@@ -99,7 +103,7 @@ def parameters(schema_name, rng):
         _, _, low, high = schema["L"]["qty"]
         bound("Q", low + 1, high - 1, list(COMPARE))
         bound("FQ", low + 1, low + 2, [">", ">="])
-        bound("S", low + high, 2 * (low + high), [">", ">="])
+        bound("S", low + high, 2 * high - 2, [">", ">="])   # Two or three rows can reach it.
         words(["K", "K2"], pool["kinds"])
         _, _, low, high = schema["L"]["year"]
         for key, value in zip(("Y", "Y2"), rng.sample(range(low, high + 1), 2)):
@@ -237,13 +241,16 @@ def wrong_queries(sql, schema_name):
 @lru_cache(maxsize=None)
 def general_databases(schema_name):
     """Open databases that belong to no task. They tell a weak question from a mutation that changes nothing."""
-    return [connect(table_sql(schema_name), database(schema_name, {}, random.Random(f"sql:general:{schema_name}:{i}"))) for i in range(100)]
+    connections = [connect(table_sql(schema_name), database(schema_name, {}, random.Random(f"sql:general:{schema_name}:{i}")))
+                   for i in range(100)]
+    atexit.register(lambda: [c.close() for c in connections])
+    return connections
 
 
 def may_be_equivalent(kind, detail):
-    """The only mutations that can leave the meaning unchanged: DISTINCT on rows that are unique anyway, a LEFT JOIN whose
-    extra rows a later condition removes or that has none, and LIMIT 1 on a result that always has one row."""
-    return (kind, detail) == ("DISTINCT", "added") or kind == "first row only" or (kind == "wrong join" and detail.endswith("-> LEFT JOIN"))
+    """The only mutations that can leave the meaning unchanged: DISTINCT on rows or counted ids that are unique anyway, a LEFT
+    JOIN whose extra rows a later condition removes or that has none, and LIMIT 1 on a result that always has one row."""
+    return (kind == "DISTINCT" and detail in ("added", "added inside COUNT")) or kind == "first row only" or (kind == "wrong join" and detail.endswith("-> LEFT JOIN"))
 
 
 def choose_databases(schema_name, schema_sql, sql, values, rng):
@@ -279,6 +286,15 @@ def choose_databases(schema_name, schema_sql, sql, values, rng):
     return [p[0] for p in chosen], [p[0] for p in pool[:DATABASES]]
 
 
+def hidden_databases(schema_name, schema_sql, sql, values, key):
+    """Retries for this question, so the choice of hidden databases never decides which questions exist."""
+    for attempt in range(100):
+        found = choose_databases(schema_name, schema_sql, sql, values, random.Random(f"{key}:{attempt}"))
+        if found:
+            return found[0]
+    raise RuntimeError(f"No usable hidden databases for {sql}")
+
+
 # ---- Tasks ----
 
 def make_task(structure, schema_name, key, *, hidden=False, avoid=(), selected=True):
@@ -297,12 +313,11 @@ def make_task(structure, schema_name, key, *, hidden=False, avoid=(), selected=T
         used = {k: v for k, v in values.items() if re.search(rf":{k}\b", sql)}
         gold = render(sql, schema, values)
         visible = choose_databases(schema_name, schema_sql, gold, used, rng)
-        unseen = choose_databases(schema_name, schema_sql, gold, used, random.Random(f"sql:hidden:{key}:{name}")) if visible and hidden else None
-        if visible and (unseen or not hidden):
+        if visible:
             task = dict(id=name, structure=structure, schema_name=schema_name, schema=schema_sql, question=text, sql=gold,
                         ordered=" ORDER BY " in gold and not re.search(r"LIMIT 1\b", gold), databases=visible[0 if selected else 1])
             if hidden:
-                task["hidden"] = unseen[0]
+                task["hidden"] = hidden_databases(schema_name, schema_sql, gold, used, f"sql:hidden:{key}:{name}")
             return task
     raise RuntimeError(f"No usable {structure} task on {schema_name}")
 
@@ -311,8 +326,8 @@ def schemas_for(structure, split):
     return [s for s in SCHEMA_SPLITS[split] if tables_used(structure) <= set(SCHEMAS[s])]
 
 
-def load(name, seed=None, selected=True):
-    """A named task set. Training sets need a seed and never contain hidden databases."""
+def build(name, seed=None, *, selected=True):
+    """Generate a set without any check. Tasks from here are unknown to messages() and score(). Use load_practice or load_final."""
     structures, schemas, count = SETS[name]
     if (name in TRAINING) != (seed is not None):
         raise ValueError("Training sets need a seed, evaluation sets must not have one")
@@ -331,18 +346,66 @@ def load(name, seed=None, selected=True):
     return tasks
 
 
+def set_key(name, seed):
+    return name if seed is None else f"{name}:{seed}"
+
+
 def set_hash(tasks):
     return digest(json.dumps(tasks, sort_keys=True))
 
 
+# ---- Access. A guard against accidents, not a secret: the generator is public. ----
+
+_loaded = set()        # Digests of every task that a load function returned in this process, with all its content.
+
+
+def _load(name, seed):
+    expected = json.loads(PLAN.read_text(encoding="utf-8"))["sets"].get(set_key(name, seed))
+    if not expected:
+        raise ValueError(f"No saved hash for {set_key(name, seed)}. Add the seed to SEEDS and run --write")
+    tasks = build(name, seed)
+    if set_hash(tasks) != expected["sha256"]:
+        raise RuntimeError(f"Task set {set_key(name, seed)} differs from its saved hash")
+    _loaded.update(set_hash(t) for t in tasks)
+    return tasks
+
+
+def load_practice(name, seed=None):
+    """warmup or online with a seed, dev_new or dev_seen without. Never returns final tasks. The saved hash must match."""
+    if name not in PRACTICE:
+        raise ValueError(f"load_practice only knows {', '.join(PRACTICE)}")
+    return _load(name, seed)
+
+
+def load_final(name, *, final_evaluation=False):
+    """final_new or final_seen, only for the final evaluation of finished models. The saved hash must match."""
+    if name not in FINAL:
+        raise ValueError(f"load_final only knows {', '.join(FINAL)}")
+    if final_evaluation is not True:
+        raise ValueError("Final tasks need final_evaluation=True")
+    return _load(name, None)
+
+
+def check_known(tasks):
+    """Raise unless every task is exactly as a load function returned it. An altered or relabelled task is unknown."""
+    for task in {id(t): t for t in tasks}.values():
+        if set_hash(task) not in _loaded:
+            raise ValueError(f"Unknown or altered task {task.get('id')}. Use load_practice or load_final")
+
+
+def allow_for_tests_only(tasks):
+    """Lets unit tests score tasks that belong to no set. Never call this from an experiment."""
+    _loaded.update(set_hash(t) for t in tasks)
+
+
 def messages(task):
+    check_known([task])
     return [dict(role="system", content=SYSTEM),
             dict(role="user", content=USER.format(schema=task["schema"], question=task["question"]))]
 
 
-def describe(name):
-    seed = 0 if name in TRAINING else None
-    tasks = load(name, seed)
+def describe(name, seed):
+    tasks = build(name, seed)
     return dict(tasks=len(tasks), structures=len({t["structure"] for t in tasks}), schemas=len({t["schema_name"] for t in tasks}),
                 seed=seed, sha256=set_hash(tasks))
 
@@ -350,18 +413,22 @@ def describe(name):
 def plan(hash_sets=True):
     """Everything that must not change after the first model run. Building every set takes a few minutes in two processes."""
     result = dict(structures={k: {n: digest(skeleton(plain(n))) for n in v} for k, v in structure_splits().items()},
-                  schemas={k: {s: digest(table_sql(s)) for s in v} for k, v in SCHEMA_SPLITS.items()})
+                  schemas={k: {s: digest(table_sql(s)) for s in v} for k, v in SCHEMA_SPLITS.items()}, novelty=NOVELTY)
     if hash_sets:
+        sets = [(name, seed) for name in SETS for seed in (SEEDS if name in TRAINING else (None,))]
         with Pool(2) as pool:
-            result["sets"] = dict(zip(SETS, pool.map(describe, SETS, chunksize=1)))
+            result["sets"] = dict(zip((set_key(*s) for s in sets), pool.starmap(describe, sets, chunksize=1)))
     return result
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--write"]:
-        PLAN.write_text(json.dumps(plan(), indent=1) + "\n", encoding="utf-8", newline="\n")
+        made_with = dict(python=platform.python_version(), sqlite=sqlite3.sqlite_version)
+        PLAN.write_text(json.dumps(dict(made_with=made_with, **plan()), indent=1) + "\n", encoding="utf-8", newline="\n")
     elif sys.argv[1:] == ["--check"]:
-        if plan() != json.loads(PLAN.read_text(encoding="utf-8")):
+        saved = json.loads(PLAN.read_text(encoding="utf-8"))
+        saved.pop("made_with")                     # A record only. Other versions may give the same tasks.
+        if plan() != saved:
             sys.exit("The tasks differ from sql_tasks.json")
         print("All task sets match sql_tasks.json")
     else:

@@ -2,6 +2,7 @@
 
 Answers run in a separate process with a hard limit on time and memory, so a bad query cannot stop or slow a training run.
 """
+import hashlib
 import json
 from pathlib import Path
 import queue
@@ -13,34 +14,57 @@ import threading
 QUERY_SECONDS = 0.5    # For one query on one database. SQLite checks it between instructions.
 ANSWER_SECONDS = 5     # For one answer on all databases. After that the process is killed.
 MEMORY_MB = 512        # Whole process. Python and SQLite alone need about 20 MB.
-MAX_CHARS = 4000       # Longest SQL accepted.
+MAX_BYTES = 4000       # Longest SQL accepted, in UTF-8.
 TRAINING = ("warmup", "online")
+VERIFIER = Path(__file__).with_name("sql_verifier.py")
+# Update only after checking that a verifier change does not alter scores.
+VERIFIER_SHA256 = "eba60f6ddb67e8b13e29bffc6833d9251ec90d7f9a9a59d0ce0a04273f5f0ce0"
 FENCE = re.compile(r"```[ \t]*(?:sqlite|sql)?[ \t]*\r?\n(.*?)```", re.S | re.I)
+_valid_tasks = set()   # Digests of tasks whose correct query ran on every database.
 
 
 def extract_sql(answer):
-    """The content of the only code block, or the whole answer if it has none."""
-    blocks = FENCE.findall(answer)
-    return (blocks[0] if len(blocks) == 1 else answer).strip()
+    """The content of the code block if the answer has exactly one and it is unlabelled or labelled as SQL. Otherwise the
+    whole answer, which then has to be SQL itself."""
+    block = FENCE.search(answer) if answer.count("```") == 2 else None
+    return (block[1] if block else answer).strip()
 
 
 def score(tasks, answers, *, hidden=False):
     """One dict per answer. `score` is 1 only if the result is right on every visible database, otherwise 0. `status` says why.
 
     With hidden=True the hidden databases must match too. That is only for evaluation, and training tasks are refused.
-    A failing correct query or a broken worker raises an error instead of giving a score.
+    Tasks must be unchanged since load_practice() or load_final(). Only an answer can score 0. A broken task, a changed verifier or a scoring process that does not start raises an error.
     """
     if len(tasks) != len(answers):
         raise ValueError("Need one answer for each task")
+    from sql_tasks import check_known              # Here, because the worker process does not need it.
+    check_known(tasks)
     if hidden and any(t.get("set") in TRAINING or not t.get("hidden") for t in tasks):
         raise ValueError("Hidden databases are only for evaluation tasks")
+    if any(not t["databases"] for t in tasks):
+        raise ValueError("A task needs at least one database")
+    if verifier_hash() != VERIFIER_SHA256:
+        raise RuntimeError("sql_verifier.py changed. Check the scores, then update VERIFIER_SHA256")
     worker, results = None, []
     try:
         for task, answer in zip(tasks, answers):
-            job = dict(schema=task["schema"], gold=task["sql"], answer=extract_sql(answer), ordered=task["ordered"],
+            job = dict(schema=task["schema"], gold=task["sql"], ordered=task["ordered"],
                        databases=task["databases"] + (task["hidden"] if hidden else []))
+            digest = hashlib.sha256(json.dumps(job).encode()).digest()
+            if digest not in _valid_tasks:
+                # The correct query must match itself on every database before any answer is judged.
+                worker = worker or Worker()
+                status = worker.ask(dict(job, answer=job["gold"]))
+                if status != "none":
+                    raise RuntimeError(f"Task {task.get('id')} is broken: {status or 'its correct query was killed'}")
+                _valid_tasks.add(digest)
+            sql = extract_sql(answer)
+            if len(sql.encode("utf-8", "surrogatepass")) > MAX_BYTES:
+                results.append(dict(score=0, status="too_long"))
+                continue
             worker = worker or Worker()
-            status = worker.ask(job)
+            status = worker.ask(dict(job, answer=sql))
             if status is None:                     # Killed, so the next answer gets a new process.
                 worker.close()
                 worker, status = None, "killed"
@@ -53,6 +77,10 @@ def score(tasks, answers, *, hidden=False):
     return results
 
 
+def verifier_hash():
+    return hashlib.sha256(VERIFIER.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 class Worker:
     def __init__(self):
         # The base interpreter, because the launcher of a Windows virtual environment starts a second process.
@@ -63,7 +91,7 @@ class Worker:
         self.lines = queue.Queue()
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
-        if self._next(60) != "ready":
+        if self._within(60) != "ready":
             self.close()
             raise RuntimeError("The scoring process did not start")
 
@@ -72,21 +100,29 @@ class Worker:
             self.lines.put(line)
         self.lines.put(None)
 
-    def _next(self, seconds):
+    def _within(self, seconds, text=""):
+        """Send text and return the next reply, or None if the process died or took too long. The kill also ends a blocked write."""
+        late = threading.Event()
+
+        def stop():
+            late.set()
+            self.process.kill()
+
+        timer = threading.Timer(seconds, stop)
+        timer.start()
         try:
-            line = self.lines.get(timeout=seconds)
-        except queue.Empty:
-            return None
-        return None if line is None else json.loads(line)
+            self.process.stdin.write(text)
+            self.process.stdin.flush()
+            line = self.lines.get()
+        except OSError:
+            line = None
+        timer.cancel()
+        timer.join()
+        return None if line is None or late.is_set() else json.loads(line)
 
     def ask(self, job):
         """Status text, or None if the process died or took too long."""
-        try:
-            self.process.stdin.write(json.dumps(job) + "\n")
-            self.process.stdin.flush()
-        except OSError:
-            return None
-        return self._next(ANSWER_SECONDS)
+        return self._within(ANSWER_SECONDS, json.dumps(job) + "\n")
 
     def close(self):
         self.process.kill()
@@ -138,7 +174,7 @@ def limit_memory(megabytes):
 def check(job):
     """Compare one answer with the correct query on each database. Stops at the first difference."""
     from sql_verifier import DatabaseSpec, VerifierConfig, verify_sql
-    config = VerifierConfig(timeout_seconds=QUERY_SECONDS, max_rows=2000, max_bytes=2 ** 20, max_sql_length=MAX_CHARS)
+    config = VerifierConfig(timeout_seconds=QUERY_SECONDS, max_rows=2000, max_bytes=2 ** 20, max_sql_length=MAX_BYTES)
     for i, seed in enumerate(job["databases"]):
         result = verify_sql(job["gold"], job["answer"], visible_dbs=[DatabaseSpec(str(i), job["schema"], seed)],
                             order_sensitive=job["ordered"], config=config)
@@ -152,7 +188,7 @@ def check(job):
 def work():
     limit_memory(MEMORY_MB)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    # A verifier change that breaks check() must stop the run, not score every answer 0.
+    # A verifier that does not work here must stop the run, not score every answer 0.
     test = dict(schema="CREATE TABLE t (x INTEGER);", gold="SELECT x FROM t", ordered=False, databases=["INSERT INTO t VALUES (1), (2);"])
     if [check(dict(test, answer=a)) for a in ("SELECT x FROM t ORDER BY x DESC", "SELECT 1")] != ["none", "value_mismatch"]:
         raise RuntimeError("The verifier does not work as expected")
@@ -160,7 +196,7 @@ def work():
     for line in sys.stdin:
         try:
             status = check(json.loads(line))
-        except Exception as error:                 # For example MemoryError. The answer caused it, so it scores 0.
+        except Exception as error:                 # score() decides whether the task or the answer is to blame.
             status = f"crash: {type(error).__name__}"
         print(json.dumps(status), flush=True)
 
