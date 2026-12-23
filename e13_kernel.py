@@ -26,6 +26,8 @@ def bootstrap(tmp, began):
         if (tmp/name).is_file() and hashlib.sha256((tmp/name).read_bytes()).hexdigest() != digest:
             raise ValueError("Source hash changed")
     for key, digest in claim["payloads"].items():
+        if key == "final" and claim["parent"] and not (tmp/"final.json").exists():
+            continue  # The verified parent carries the frozen prompt file.
         if hashlib.sha256((tmp/(key+".json")).read_bytes()).hexdigest() != digest:
             raise ValueError("Task hash changed")
 

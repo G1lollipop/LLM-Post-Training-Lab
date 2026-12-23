@@ -1,7 +1,7 @@
 """Private Kaggle runner tests with synthetic files, a fake API and no network."""
 import ast
 import base64
-from datetime import timedelta
+from datetime import timedelta, datetime, timezone
 import hashlib
 import io
 import json
@@ -29,6 +29,7 @@ class Runner(unittest.TestCase):
         self.home = self.tmp/"owner"
         self.home.mkdir()
         self.api = Mock()
+        self.api.quota_view.return_value.quota_refresh_time = datetime.now(timezone.utc)+timedelta(days=3)
         self.api.quota_view.return_value.gpu_quota.total_time_allowed = timedelta(hours=30)
         self.api.quota_view.return_value.gpu_quota.time_used = timedelta()
         self.api.kernels_push.return_value.error = None
@@ -43,7 +44,10 @@ class Runner(unittest.TestCase):
         self.api.kernels_status.side_effect = status
         self.enterContext(patch.object(e13, "practice", side_effect=lambda plan, seed: str(seed).encode()))
         self.enterContext(patch.object(e13, "verify_tasks"))
-        self.enterContext(patch.object(worker, "fingerprint", return_value={"driver":"same"}))
+        self.runtime = dict(driver="same", cuda="test", gpu=worker.PLATFORM["gpu_name"],
+                            gpu_memory=worker.PLATFORM["gpu_memory_bytes"], platform=worker.PLATFORM,
+                            model=e13.PROBE["models"]["2b"])
+        self.enterContext(patch.object(worker, "fingerprint", return_value=self.runtime))
 
     def launch(self, **options):
         owner.launch(self.api, self.home, "name", {"method":"old"}, **options)
@@ -123,6 +127,111 @@ class Runner(unittest.TestCase):
         self.assertFalse(worker.slow("fast", 1., 1.))
         self.assertEqual(owner.choose(None, None), {"method":"old"})
 
+    def test_delayed_quota_and_refresh(self):
+        view = self.api.quota_view.return_value
+        view.gpu_quota.time_used = timedelta(hours=28)
+        with patch.object(owner, "build"):
+            first = self.launch()
+            self.statuses[first["id"]] = "ERROR"
+            owner.settle(self.api, self.home, lost=True)
+            self.assertEqual(owner.history(self.home)["quota"]["available"], 0)
+            self.assertRaisesRegex(ValueError, "Quota", self.launch)
+            self.api.kernels_push.assert_called_once()
+            view.gpu_quota.time_used = timedelta(hours=29)
+            self.assertRaisesRegex(ValueError, "Quota", self.launch)
+            view.quota_refresh_time += timedelta(days=7)
+            self.assertRaisesRegex(ValueError, "reset", self.launch)
+        previous = dict(refresh=10, seen=3, left=12, available=9)
+        self.assertEqual(owner.available(previous, dict(refresh=10, seen=5, left=11)), 9)
+        self.assertEqual(owner.available(previous, dict(refresh=10, seen=6, left=8)), 8)
+        self.assertEqual(owner.available(previous, dict(refresh=20, seen=12, left=30)), 30)
+
+    def test_missing_restart_and_edited_receipt(self):
+        with patch.object(owner, "build"):
+            first = self.launch(rehearsal=True)
+            self.statuses[first["id"]] = "COMPLETE"
+            source = self.tmp/"rehearsal"
+            source.mkdir()
+            self.api.kernels_output.side_effect = lambda name, dest, **kw: shutil.copytree(source, dest)
+            state = dict(number=1, claim=e13.task_hash(first), done={}, failed=[], status="complete", files={}, hours=.1)
+            freeze(source/"session.json", state)
+            slot = self.home/"session-0001"
+            self.assertRaisesRegex(ValueError, "Missing run", owner.settle, self.api, self.home)
+            self.assertFalse((slot/"receipt.json").exists())
+            self.assertFalse((slot/"output").exists())
+            root = source/"runs"
+            folder = root/"restart"
+            folder.mkdir(parents=True)
+            freeze(root/"fingerprint.json", dict(sources=first["sources"], update=first["update"], runtime=self.runtime))
+            freeze(root/"inputs.json", first["payloads"])
+            freeze(root/"e13_update.json", first["update"])
+            seed = e13.PROBE["seed"]
+            (root/"tasks.json").write_text(str(seed))
+            freeze(root/"ticket.json", dict(seed=seed, payload=checksum(root/"tasks.json")))
+            settings = dict(seed=seed, phase="warmup", recipe=dict(worker.PLAN["warmup"], updates=2, dtype="float32"))
+            freeze(folder/"settings.json", settings)
+            freeze(folder/"environment.json", {"driver":"same"})
+            (folder/"state-001.pt").write_bytes(b"checkpoint")
+            freeze(folder/"state-001.sha256", checksum(folder/"state-001.pt"))
+            state.update(status="paused", files=worker.files(root))
+            (source/"session.json").write_text(json.dumps(state))
+            owner.settle(self.api, self.home)
+            path = slot/"receipt.json"
+            receipt = read(path)
+            for change in (dict(status="complete"), dict(used=0)):
+                path.write_text(json.dumps({**receipt, **change}))
+                self.assertRaisesRegex(ValueError, "Receipt", owner.history, self.home)
+            path.write_text(json.dumps(receipt))
+            second = self.launch(rehearsal=True)
+            self.statuses[second["id"]] = "COMPLETE"
+            shutil.copytree(folder, root/"control")
+            for name in ("restart", "control"):
+                sub = root/name
+                (sub/"state-002.pt").write_bytes(b"checkpoint2")
+                freeze(sub/"state-002.sha256", checksum(sub/"state-002.pt"))
+                freeze(sub/"metrics.json", dict(steps=[{"step":1},{"step":2}]))
+                adapter = sub/"adapter"
+                adapter.mkdir()
+                (adapter/"adapter_model.safetensors").write_bytes(b"weights")
+                freeze(adapter/"progress.json", dict(settings=settings, updates=2,
+                       adapter_sha256=checksum(adapter/"adapter_model.safetensors")))
+            state.update(number=2, status="complete", claim=e13.task_hash(second), files=worker.files(root))
+            (source/"session.json").write_text(json.dumps(state))
+            self.assertRaises(FileNotFoundError, owner.settle, self.api, self.home)
+            self.assertFalse((self.home/"session-0002/receipt.json").exists())
+            freeze(root/"restart.json", dict(gpus=[0, 1], max_absolute_difference=0.))
+            state.update(files=worker.files(root))
+            (source/"session.json").write_text(json.dumps(state))
+            owner.settle(self.api, self.home)
+            self.assertEqual(owner.history(self.home)["status"], "complete")
+
+    def test_fast_requires_retained_proof(self):
+        forged = dict(method="fast", criteria=owner.PIN["criteria"], events="z"*64)
+        self.assertRaises(FileNotFoundError, owner.launch, self.api, self.home, "name", forged, rehearsal=True)
+        self.api.kernels_push.assert_not_called()
+        script = self.tmp/"script.py"
+        script.write_text("BUNDLE = 'not the approved script'")
+        self.assertEqual(owner.choose(self.tmp, script), {"method":"old"})
+
+    def test_paused_final_reuses_parent(self):
+        import e13_final
+        done = {"pair-61":"a", "pair-62":"b", "pair-64":"d"}
+        record = dict(done=done, status="paused", used=2, failures={}, number=0, quota=None, parent=None)
+        with patch.object(owner, "history", return_value=record), patch.object(e13_final, "REGISTRY", self.tmp/"registry"), \
+                patch.object(e13_final, "final_tasks", return_value=[]) as tasks, patch.object(owner, "build") as build:
+            first = self.launch(final=True, reduced=True)
+            self.assertEqual(first["roster"], [61, 62])
+            self.assertEqual(list(build.call_args.args[2]), ["final"])
+            self.statuses[first["id"]] = "COMPLETE"
+            final = self.home/"session-0001/output/runs/final"
+            final.mkdir(parents=True)
+            shutil.copyfile(self.home/"inputs/final.json", final/"tasks.json")
+            record.update(number=1, id=first["id"], parent=dict(number=1, id=first["id"]))
+            second = self.launch(final=True, reduced=True)
+            self.assertEqual(build.call_args.args[2], {})
+            self.assertEqual(second["payloads"], first["payloads"])
+            tasks.assert_called_once()
+
     def test_memory_and_layout(self):
         with patch.object(worker.subprocess, "run", return_value=Mock(returncode=76)) as run:
             self.assertEqual(worker.run_lane(self.tmp, "m", 1, "pair-62", ["warmup", "grpo"],
@@ -181,6 +290,7 @@ class Runner(unittest.TestCase):
             result = e13_final.finish(root, dict(seals, final="key"), roster=roster)
             self.assertTrue(result["departure_from_plan"])
             self.assertRaisesRegex(ValueError, "Already scored", e13_final.finish, root, dict(seals, final="key"), roster=roster)
+            self.assertRaises(ValueError, e13_final.finish, root, dict(seals, final="other"), roster=roster)
             tasks.assert_called_once()
 
     def test_private_archive(self):

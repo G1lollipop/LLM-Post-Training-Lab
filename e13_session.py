@@ -230,6 +230,7 @@ def session(claim, directory, model, began, previous=None):
         check(claim["roster"] == stats.scoring_seeds(int(j[5:]) for j in claim["done"] if j.startswith("pair-")),
               "Wrong roster")
         freeze(root/"roster.json", claim["roster"])
+        prepare(root, "final", claim, claim["done"])  # Retain prompts even if setup used the whole session.
     state = dict(number=claim["number"], claim=task_hash(claim), done=dict(claim["done"]), failed=[], lanes=[])
     if claim["rehearsal"]:
         status = rehearsal(root, model, claim, began)

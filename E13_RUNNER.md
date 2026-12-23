@@ -16,15 +16,19 @@ The tests use synthetic SQL tasks, random tiny models, temporary folders and a f
 Back up both private directories after every download. Keep the original code and plan.
 
 - `~/.llm-post-training-lab/e13-kaggle/PLAN_HASH` holds the choice, rehearsal, claims, verified downloads, frozen scoring roster and receipts. Keep space for a complete copy of every session, including checkpoints. Keep the numbered private kernels available as inputs until the experiment is over.
-- `~/.llm-post-training-lab/e13/PLAN_HASH/FINAL_SEAL` holds local scoring batches and the single scoring receipt. The lock protects one computer. Restore both directories before continuing on another computer or after deleting files. If either backup is missing, stop for review. A fresh registry could permit a second scoring.
+- `~/.llm-post-training-lab/e13/PLAN_HASH` binds the roster and the first scoring seal under one lock. Its `FINAL_SEAL` subdirectory holds local scoring batches and the single scoring receipt. The lock protects one computer. Restore both directories before continuing on another computer or after deleting files. If either backup is missing, stop for review. A fresh registry could permit a second scoring.
 
 ## Choose once
 
-After the second check, use its private download folder and the original `kaggle_e13/criteria.py` from commit `856622b`. The owner command checks the source hash, repeats both rules on the events and checks the two verdict files. Only two complete passes select fast. Missing evidence keeps old. To opt for old without supplying evidence, omit both options. The first invocation fixes `e13_update.json` for the rehearsal and every run.
+After the second check has finished, pull its script and output into fresh private directories. Use the downloaded Python filename for SCRIPT. The approved check is pinned in `e13_kaggle.PIN` at commit `f2ec3e305aa8b8f4e62485040d75f570843a08c0`.
 
 ```text
-python e13_kaggle.py choose --check CHECK_FOLDER --criteria PATH_TO_CRITERIA_PY
+kaggle kernels pull hongboyu2026/llm-lab-e13-fast-check -p SCRIPT_FOLDER
+kaggle kernels output hongboyu2026/llm-lab-e13-fast-check -p CHECK_FOLDER
+python e13_kaggle.py choose --check CHECK_FOLDER --script SCRIPT
 ```
+
+The owner verifies the normalized script hash and the embedded criteria, model, packages, settings and update code. The runner repeats both rules on the events and compares the two saved verdicts. Only two complete passes select fast. Missing or conflicting evidence keeps old. To opt for old without supplying evidence, omit both options. The first invocation fixes `e13_update.json`. For fast, keep the private `evidence` directory with the script, raw events, verdicts and `evidence.json`. The runner rechecks them before the rehearsal and each training or inference launch. Any later change stops the run.
 
 ## After approval only
 
@@ -56,8 +60,8 @@ The owner checks the live quota, previous status and next kernel name. The exclu
 
 - `paused` keeps saved work and consumes no failed attempt. At 11 hours or the earlier quota deadline the worker stops between updates or answer batches. It has another half hour to close.
 - `failed` or `memory` counts against each affected job. Keep the settings unchanged. The runner stops after two failures of a job. An unfinished partner resumes alongside the same pair of seeds.
-- `slow` or `no_rate` requires review. The speed check uses middle hours for completed stages plus partial work from saved step and batch counts, averaged across simultaneous lanes. It runs after the first tuning rate and after training downloads. The owner charges the larger of script time and the observed drop in weekly quota up to the session cap. Do not share the quota with other work.
-- If a download fails or is damaged, repeat the download. It must verify before another submission. If Kaggle confirms a failed or cancelled session with no usable output, use `python e13_kaggle.py lost` (add `--restart` for the rehearsal). This charges the entire reservation and one failure to each unfinished job in the first pending group. The next session resumes the last verified copy. Never mark a running or uncertain submission lost. If no terminal status is available, keep the claim locked for review.
+- `slow` or `no_rate` requires review. The speed check uses middle hours for completed stages plus partial work from saved step and batch counts, averaged across simultaneous lanes. It runs after the first tuning rate and after training downloads. The owner charges at least script time and accounts for any larger quota drop after subtracting charges already counted. The weekly balance carries from rehearsal into training. A delayed reading cannot free locally charged hours. The balance resets only when the previous refresh time has passed and Kaggle reports a new period. Ambiguous readings stop submission. Do not share the quota with other work. A planned pause without measurable progress stops for review. A lost or failed first attempt can retry under the time and failure caps. The speed check includes that time once progress is measurable.
+- If a download fails or is damaged, repeat the download. Each download must verify before settlement. The runner rebuilds every receipt from the original claim, quota observation and checked files on each history read. This can take time for large runs. If Kaggle confirms a failed or cancelled session with no usable output, use `python e13_kaggle.py lost` (add `--restart` for the rehearsal). This charges the entire reservation and one failure to each unfinished job in the first pending group. The next session resumes the last verified copy. Never mark a running or uncertain submission lost. If no terminal status is available, keep the claim locked for review.
 - `ready` means that all ten pairs finished. Training keeps the plan's final reserve free. A shortage of weekly quota is a pause.
 
 ### Final answers and one local scoring
@@ -68,6 +72,6 @@ python e13_kaggle.py download
 python e13_kaggle.py score
 ```
 
-The owner freezes the ordered seeds in `run/roster.json` before opening any final task. The final payload contains only IDs and templated questions with table definitions. Only after all answers of all included models are verified can local scoring start. A pause during generation requires another final session and download. A local interruption resumes the saved scoring batches. Once the complete receipt exists, read it directly. The command refuses another scoring.
+The owner freezes the ordered seeds in `run/roster.json` before opening any final task. The final payload contains only IDs and templated questions with table definitions. Only after all answers of all included models are verified can local scoring start. A pause during generation requires another final session and download. The second script attaches the verified parent and sends no prompts. If the original prompt transfer was lost without a verified copy, stop for review. A local interruption resumes the saved scoring batches. Once the complete receipt exists, read it directly. The command refuses another scoring.
 
 **Departure from the plan.** Only if Herbert explicitly decides to end early without seeing either arm's results, add `--approve-reduced` to the final command. It freezes the longest completed prefix starting at seed 61, with at least two pairs. A gap excludes all later pairs. No more training or additions are possible. The report lists the seeds and flags the departure.

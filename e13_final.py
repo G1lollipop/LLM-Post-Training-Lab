@@ -101,6 +101,14 @@ def score_batches(directory, tasks, answers):
     return scores
 
 
+def pin_roster(roster):
+    directory = REGISTRY / e13.file_hash(e13.PLAN)
+    directory.mkdir(parents=True, exist_ok=True)
+    with FileLock(directory/"scoring.lock", timeout=0):
+        check(not (directory/"binding.json").exists(), "Scoring already started")
+        freeze(directory/"roster.json", roster)
+
+
 def finish(root, queue, *, roster=None):
     folder, sources = root / "final", e13.manifest()
     plan = stats.PLAN
@@ -126,16 +134,21 @@ def finish(root, queue, *, roster=None):
         e13.verify_seal(root / name, digest)
     choice = read(root / stats.PLAN["tuning"]["selection_file"])
     check(task_hash(choice) == ticket["selection"] and choice == e13.selection(stats, root), "Selection changed")
-    answers = e13.collect(folder, plan, ticket)
-    directory = REGISTRY / sources["e13_plan.json"] / key
-    directory.mkdir(parents=True, exist_ok=True)
-    receipt = directory / "e13_result.json"
-    with FileLock(directory / "scoring.lock", timeout=0):
+    registry = REGISTRY / sources["e13_plan.json"]
+    registry.mkdir(parents=True, exist_ok=True)
+    with FileLock(registry / "scoring.lock", timeout=0):
+        seeds = roster if roster is not None else plan["seeds"]["main"]
+        freeze(registry/"roster.json", seeds)
+        freeze(registry/"binding.json", dict(seal=key, seeds=seeds))
+        directory = registry/key
+        directory.mkdir(exist_ok=True)
+        receipt = directory / "e13_result.json"
         if receipt.exists():
             check(roster is None, "Already scored. Read the saved result.")
             saved = read(receipt)
             check(saved["seal"] == key and task_hash(saved["result"]) == saved["sha256"], "Result changed")
             return saved["result"]["report"]
+        answers = e13.collect(folder, plan, ticket)
         tasks = final_tasks()
         check(prompts(tasks) == (folder / "tasks.json").read_bytes(), "Final prompts changed")
         scores = score_batches(directory, tasks, answers)
