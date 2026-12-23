@@ -3240,9 +3240,10 @@
   }
  ],
  "unresolved": [],
+ "domain": "Databases as the generator makes them: whole numbers or NULL in INTEGER columns, text or NULL in TEXT columns, all constraints of the CREATE TABLE statements hold, and every foreign key has its row",
  "rules": {
   "0": "Both are the same query",
-  "1": "For integers, > 3 is >= 4 and < 3 is <= 2",
+  "1": "For whole numbers, > 3 is >= 4 and < 3 is <= 2",
   "2": "LEFT JOIN is JOIN if every row has a match, or if WHERE, a later JOIN or HAVING rejects the rows without one",
   "3": "COUNT of a column that is never NULL counts the rows",
   "4": "COUNT(DISTINCT id or name) counts the rows if every row has a different one",

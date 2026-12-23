@@ -93,7 +93,7 @@ Median of 7 runs, including the start of the process. Correct answers are the sl
 
 Each changed query falls into one of three classes:
 
-- **Equivalent:** proven to give the correct result on every valid database. Not counted.
+- **Equivalent:** proven to give the correct result for every database in the domain below. Not counted.
 - **Wrong:** at least one database shows a different result.
 - **Unresolved:** no proof, and no difference on any database tried. These would widen a share to a range. There are none at the moment.
 
@@ -109,7 +109,9 @@ Each changed query falls into one of three classes:
 
 So a wrong query can earn a reward in training. Counting different values is the weakest spot. "Wrong unit" only replaces `COUNT(*)`, and only with columns of one table. `sql_audit.json` has the numbers for each set, kind and structure. For final tasks it holds only counts, no queries.
 
-**Proofs of equivalence.** `sql_equivalence.py` rewrites both queries with seven rules that never change the result. If they become the same query, they are equivalent. The proofs assume what the table definitions promise: integers, unique ids and names, no NULL except where allowed, and a row for every foreign key. The audit stops if any database contradicts a proof. Among the mistakes that the generator uses, 1,680 changes are equivalent:
+**Proofs of equivalence.** All proofs hold for one domain: databases as the generator makes them, with whole numbers or NULL in INTEGER columns, text or NULL in TEXT columns, all constraints of the table definitions met, and a row for every foreign key. SQLite does not enforce this. An INTEGER column accepts 46.5, and then `> 46` and `>= 47` differ. The audit therefore checks every database it uses, and stops if one is outside the domain or contradicts a proof.
+
+`sql_equivalence.py` rewrites both queries with seven rules that keep the result in this domain. If they become the same query, they are equivalent for every database in the domain. The rules only accept the query forms of our templates and their mutations. A change in any other form gets no proof, so without a visible difference it is unresolved. Among the mistakes that the generator uses, 1,680 changes are equivalent:
 
 - `DISTINCT` added where rows or counted ids are already different (996).
 - `JOIN` changed to `LEFT JOIN` where every row has a match or a later condition removes the others (528).

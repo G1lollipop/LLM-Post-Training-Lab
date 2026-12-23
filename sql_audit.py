@@ -1,12 +1,14 @@
 """Measure which wrong queries the databases catch, with the real scoring function. Needs a few minutes on one CPU core.
 
 Each changed query is one of three:
-  equivalent   proven by sql_equivalence.py to give the correct result on every valid database
+  equivalent   proven by sql_equivalence.py to give the correct result for every database in its DOMAIN
   wrong        some database shows a different result. It is caught, or missed by the visible databases
   unresolved   no proof, and no difference on any database tried. It may be wrong, so it only widens the reported range
 
     python sql_audit.py warmup dev_new dev_seen final_new final_seen     # Writes one part per set to results/sql_audit
     python sql_audit.py --merge                                          # Joins the parts into sql_audit.json
+
+The audit stops if a database that it uses is outside the domain, or contradicts a proof.
 """
 from collections import Counter, defaultdict
 import json
@@ -15,7 +17,7 @@ import random
 import re
 import sys
 
-from sql_equivalence import RULES, proof
+from sql_equivalence import DOMAIN, RULES, proof
 from sql_mutations import constant, empty
 from sql_score import score
 from sql_structures import SCHEMAS, TOKEN
@@ -95,8 +97,19 @@ def wrong_answers(task):
     return found + constants + [("empty result", "", empty(len(golds[0][0])))] + double + held_out(task)
 
 
+def check_domain(connection):
+    """Raise if a database is outside sql_equivalence.DOMAIN. SQLite itself enforces only NOT NULL and UNIQUE here."""
+    for table, in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+        for _, column, kind, *_ in connection.execute(f"PRAGMA table_info({table})").fetchall():
+            if connection.execute(f"SELECT 1 FROM {table} WHERE typeof({column}) NOT IN ('{kind.lower()}', 'null') LIMIT 1").fetchone():
+                raise ValueError(f"{table}.{column} holds a value that is not {kind}")
+    if connection.execute("PRAGMA foreign_key_check").fetchone():
+        raise ValueError("A foreign key has no row")
+    return connection
+
+
 def extra_databases():
-    return {name: [connect(table_sql(name), database(name, {}, random.Random(f"sql:extra:{name}:{i}")))
+    return {name: [check_domain(connect(table_sql(name), database(name, {}, random.Random(f"sql:extra:{name}:{i}"))))
                    for i in [*range(EXTRA), *KNOWN.get(name, [])]] for name in SCHEMAS}
 
 
@@ -118,11 +131,13 @@ def classify(task, sql, passes, connections):
 
 def audit(name, connections):
     """Counts per structure and per kind, and every wrong query that passed the visible databases."""
-    seed = 0 if name in TRAINING else None
+    training_seed = 0 if name in TRAINING else None
     rows = []                                      # (task, same task without selection, kind, detail, wrong query)
-    tasks = load_final(name, final_evaluation=True) if name in FINAL else load_practice(name, seed)
-    for task, other in zip(tasks, build(name, seed, selected=False)):
+    tasks = load_final(name, final_evaluation=True) if name in FINAL else load_practice(name, training_seed)
+    for task, other in zip(tasks, build(name, training_seed, selected=False)):
         rows += [(task, other, *answer) for answer in wrong_answers(task)]
+        for seed in task["databases"] + task.get("hidden", []) + other["databases"]:
+            check_domain(connect(task["schema"], seed)).close()
     visible = [r["score"] for r in score([r[0] for r in rows], [r[4] for r in rows])]
     survivors = [r for r, ok in zip(rows, visible) if ok]
     hidden = iter([None] * len(survivors) if name in TRAINING else
@@ -150,7 +165,7 @@ def audit(name, connections):
 
 
 def share(rows):
-    """The true share caught lies between at_least (every unresolved query is wrong) and at_most (every one is equivalent)."""
+    """The true share caught lies between at_least (every unresolved query is wrong) and at_most (every one is equivalent in the domain)."""
     total = sum(rows, Counter())
     wrong, unresolved = total["caught"] + total["missed"], total["unresolved"]
     return dict(wrong=wrong, caught=total["caught"], missed=total["missed"], missed_with_hidden=total["missed_with_hidden"],
@@ -181,7 +196,7 @@ def merge(parts):
         missed_practice=[p for p in missed if p["set"] not in FINAL],
         unresolved=[dict(set=s, structure=t, kind=k, times=n) for (s, t, k), n in sorted(
             Counter((p["set"], p["structure"], p["kind"]) for p in passed if p["verdict"] == "unresolved").items())],
-        rules=RULES,
+        domain=DOMAIN, rules=RULES,
         equivalent=[dict(structure=s, kind=k, rules=r, times=n) for (s, k, r), n in sorted(equivalent.items())])
 
 

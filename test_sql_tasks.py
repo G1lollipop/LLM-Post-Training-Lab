@@ -11,7 +11,7 @@ import sql_audit
 import sql_score
 import sql_tasks
 from sql_mutations import constant, empty, mutations
-from sql_equivalence import RULES, canonical, proof
+from sql_equivalence import DOMAIN, RULES, canonical, proof
 from sql_score import extract_sql, score
 from sql_structures import NOVELTY, NOVELTY_CLASSES, SCHEMA_SPLITS, SCHEMAS, STRUCTURES, skeleton
 from sql_tasks import SETS, connect, make_task, plain, render, run, schemas_for, structure_splits
@@ -419,9 +419,53 @@ class MutationTests(unittest.TestCase):
                 ([3], "SELECT COUNT(*) FROM hotels", "SELECT COUNT(rooms) FROM hotels"),
                 ([6], "SELECT COUNT(*) FROM hotels", "SELECT COUNT(*) FROM hotels LIMIT 1"),
                 (None, "SELECT city, COUNT(*) FROM hotels GROUP BY city", "SELECT city, COUNT(*) FROM hotels GROUP BY city LIMIT 1"),
-                ([7], "SELECT COUNT(*) FROM (SELECT city FROM hotels GROUP BY city)", "SELECT COUNT(*) FROM (SELECT name FROM hotels GROUP BY city)"),
+                ([7], "SELECT COUNT(*) FROM (SELECT city FROM hotels GROUP BY city HAVING COUNT(*) >= 2)",
+                 "SELECT COUNT(*) FROM (SELECT name FROM hotels GROUP BY city HAVING COUNT(*) >= 2)"),
                 ([0], "SELECT COUNT(*) FROM hotels", "SELECT COUNT ( * ) FROM hotels")):
             self.assertEqual(proof(a, b, schema), rules, b)
+
+    def test_rule_1_holds_only_in_the_domain(self):
+        """SQLite accepts 46.5 in an INTEGER column. A reviewer's database shows that the pair differs there."""
+        task = make_task("group_sort", "hotels", "train:0:0")
+        changed = task["sql"].replace("rooms > 46", "rooms >= 47")
+        self.assertEqual(task["id"][:10], "9f58c8423c")
+        self.assertEqual(proof(task["sql"], changed, SCHEMAS["hotels"]), [1])
+        rows = "INSERT INTO chains VALUES (1, 'Italy', 'X'); INSERT INTO hotels VALUES (1, {}, 'Lyon', NULL, {}, 'A');"
+        outside = connect(task["schema"], rows.format(1, 46.5))
+        self.assertEqual((run(outside, task["sql"]), run(outside, changed)), ([("Lyon", 1)], []))
+        no_parent, inside = connect(task["schema"], rows.format(2, 47)), connect(task["schema"], rows.format(1, 47))
+        for connection, message in ((outside, "hotels.rooms"), (no_parent, "foreign key")):
+            with self.assertRaisesRegex(ValueError, message):
+                sql_audit.check_domain(connection)
+        self.assertEqual(run(sql_audit.check_domain(inside), task["sql"]), run(inside, changed))
+        for connection in (outside, no_parent, inside):
+            connection.close()
+
+    def test_rules_refuse_other_query_forms(self):
+        """Pairs that differ on a database in the domain. A reviewer found the first of each rule."""
+        join = "SELECT hotels.name FROM hotels {}JOIN bookings ON bookings.hotel_id = hotels.hotel_id "
+        grouped = "SELECT COUNT(*) FROM (SELECT {} FROM hotels GROUP BY {}) {}"
+        connection = connect(sql_tasks.table_sql("hotels"), """
+            INSERT INTO chains VALUES (1, 'Italy', 'X'), (2, 'Spain', 'Y');
+            INSERT INTO hotels VALUES (1, 1, 'Lyon', NULL, 46, 'A'), (2, 1, 'Oslo', NULL, 48, 'B'), (3, 1, 'Oslo', NULL, 48, 'C');
+            INSERT INTO bookings VALUES (1, 2, 'app', 2, 2023), (2, 2, 'app', 2, 2023);""")
+        sql_audit.check_domain(connection)
+        for a, b in (
+                *((join.format("") + rest, join.format("LEFT ") + rest) for rest in (
+                    "WHERE bookings.year = 2023 IS NULL", "WHERE bookings.year = 2023 IS NOT 1", "WHERE NOT bookings.year = 2023 IS NOT NULL")),
+                ("SELECT city FROM hotels UNION SELECT COUNT(*) FROM bookings", "SELECT city FROM hotels UNION SELECT COUNT(*) FROM bookings LIMIT 1"),
+                ("SELECT COUNT(*) OVER () FROM hotels", "SELECT COUNT(*) OVER () FROM hotels LIMIT 1"),
+                ("SELECT MAX(rooms, 1) FROM hotels", "SELECT MAX(rooms, 1) FROM hotels LIMIT 1"),
+                (grouped.format("city", "1", ""), grouped.format("name", "1", "")),
+                (grouped.format("city", "city", "WHERE city = 'Oslo'"), grouped.format("name", "city", "WHERE city = 'Oslo'")),
+                ("SELECT name FROM hotels WHERE rooms > 15 * 3", "SELECT name FROM hotels WHERE rooms >= 16 * 3"),
+                ("SELECT name FROM hotels WHERE rooms / 10.0 > 4", "SELECT name FROM hotels WHERE rooms / 10.0 >= 5"),
+                ("SELECT COUNT(*) FROM hotels, bookings", "SELECT COUNT(*) FROM hotels, chains, bookings")):
+            first, second = run(connection, a), run(connection, b)
+            self.assertIsNone(proof(a, b, SCHEMAS["hotels"]), b)
+            self.assertIsNotNone(first, a)
+            self.assertFalse(sql_tasks.same(first, second, False), b)          # Also if the second query fails.
+        connection.close()
 
     def test_rewriting_keeps_every_result(self):
         """The rewritten form of each correct query and of its proven variants, on databases down to a few rows."""
@@ -442,6 +486,7 @@ class MutationTests(unittest.TestCase):
         self.assertEqual(set(report["structures"]), set(STRUCTURES))
         self.assertTrue(all(s["used_by_generator"]["at_least"] == 1 for s in report["structures"].values()))
         self.assertEqual(report["rules"], {str(k): v for k, v in RULES.items()})
+        self.assertEqual(report["domain"], DOMAIN)
         self.assertTrue(all(row["rules"] for row in report["equivalent"]))
         unit = report["held_out"]["wrong unit"]
         self.assertEqual((unit["caught"], unit["wrong"], unit["missed"], unit["missed_with_hidden"]), (942, 986, 44, 9))
