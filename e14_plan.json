@@ -23,7 +23,7 @@
   "smallest_useful": 0.05,
   "minimum_replicates": 2
  },
- "limits": {"active_hours": 5.9, "stop_seconds": 45, "gpu_used_mib": 1500, "cpu_cores": 2, "attempts": 3, "gpu": "5060 Laptop"},
+ "limits": {"active_hours": 5.9, "stop_seconds": 45, "gpu_used_mib": 3000, "cpu_cores": 2, "attempts": 3, "gpu": "5060 Laptop"},
  "time_seconds": {
   "measured": {
    "e12_update_local": 7.75,

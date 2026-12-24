@@ -109,15 +109,16 @@ Remove-Item "$lab/results/e14-variety/night-1/STOP"                            #
 ```
 
 - **Stopping:** the worker finishes its current step and exits. After 45 seconds it is killed. If the window is closed or the runner dies, the worker notices and stops by itself.
+- **Before starting,** close games and wallpaper programs. The desktop alone used 2.0 GB on 24 December. At the limit, about 5 GB stay free, and the same update reserved 3.6 GiB on an A10.
 - **Resuming** repeats at most one update or answer batch. The 6 hours count over all sessions.
 - **Load:** below-normal priority and two logical CPU cores, also for the scoring process.
-- **Refuses to start** if 1,500 MiB or more of GPU memory is in use, on another GPU, with uncommitted or unpushed files, or with changed code, tasks or model.
+- **Refuses to start** if 3,000 MiB or more of GPU memory is in use, on another GPU, with uncommitted or unpushed files, or with changed code, tasks or model.
 - **Writes only** below `results/e14-variety`. A folder that is not from exactly this job is refused.
 - **Task file:** `results/e14-variety/tasks.json`. If it is missing, the runner builds it first without the GPU, in about ten minutes. Its hash is in the plan.
 
 ## Not verified
 
-- Nothing of E14 has run on the GPU: no speed, memory or real stop of a GPU process. The tests use a tiny CPU model and stand-in processes. The same update needed 3.6 GiB on an A10.
+- Nothing of E14 has run on the GPU: no speed, memory or real stop of a GPU process. The tests use a tiny CPU model and stand-in processes.
 - The GPU check happens before each run, not during one. A game started in the middle slows the run or makes it crash.
 - The spreads in the simulation.
 
