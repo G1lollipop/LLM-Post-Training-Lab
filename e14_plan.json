@@ -1,0 +1,39 @@
+{
+ "experiment": "E14",
+ "question": "For query structures never trained on, do more different structures help more than more examples of the same structures?",
+ "model": {"path": ".models/Qwen3.5-0.8B", "record": "sql_probe.json", "dtype": "bfloat16"},
+ "design": {
+  "folds": 4,
+  "replicates": 4,
+  "small": 10,
+  "large": 40,
+  "examples_per_run": 320,
+  "arms": {
+   "base": {"structures": 10, "examples": 8, "passes": 4},
+   "examples": {"structures": 10, "examples": 32, "passes": 1},
+   "structures": {"structures": 40, "examples": 8, "passes": 1}
+  },
+  "seed": "14000 + 100 * replicate + fold"
+ },
+ "training": {"batch": 16, "updates": 20, "lr": 0.0001, "micro": 16},
+ "evaluation": {"tasks_per_structure": 8, "batch": 32, "cap": 160},
+ "decision": {
+  "primary": "structures minus examples",
+  "secondary": [["examples", "base"], ["structures", "base"]],
+  "smallest_useful": 0.05,
+  "minimum_replicates": 2
+ },
+ "limits": {"active_hours": 5.9, "stop_seconds": 45, "gpu_used_mib": 1500, "cpu_cores": 2, "attempts": 3, "gpu": "5060 Laptop"},
+ "time_seconds": {
+  "measured": {
+   "e12_update_local": 7.75,
+   "e12_process_start_local": 45,
+   "e12_answer_batch_local": 18,
+   "sql_update_a10": 2.1,
+   "sql_64_answers_a10": 10
+  },
+  "expected": {"start": 45, "update": 7.75, "answer_batch": 18, "save": 1},
+  "slow": {"start": 60, "update": 10, "answer_batch": 30, "save": 2}
+ },
+ "tasks_sha256": "257f8fa17f03702899b7c1f073206aaacfa305f4aeff77bb59c71bb4af145357"
+}

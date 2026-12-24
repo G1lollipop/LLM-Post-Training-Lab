@@ -1,0 +1,322 @@
+{
+  "spreads": {
+    "narrow": [
+      0.1,
+      0.03,
+      0.15
+    ],
+    "middle": [
+      0.2,
+      0.05,
+      0.25
+    ],
+    "wide": [
+      0.3,
+      0.08,
+      0.35
+    ]
+  },
+  "hours": {
+    "expected": 3.8933333333333335,
+    "slow": 5.6
+  },
+  "power": [
+    {
+      "effect": 0,
+      "spread": "narrow",
+      "replicates": 2,
+      "half_width": 0.050241292215179686,
+      "covered": 0.985,
+      "structures help more": 0.0075,
+      "examples help more": 0.0075,
+      "practically equal": 0.3785,
+      "inconclusive": 0.6065
+    },
+    {
+      "effect": 0.05,
+      "spread": "narrow",
+      "replicates": 2,
+      "half_width": 0.05065796161292252,
+      "covered": 0.9885,
+      "structures help more": 0.5075,
+      "examples help more": 0.0,
+      "practically equal": 0.023,
+      "inconclusive": 0.4695
+    },
+    {
+      "effect": 0.1,
+      "spread": "narrow",
+      "replicates": 2,
+      "half_width": 0.052066530847163936,
+      "covered": 0.986,
+      "structures help more": 0.988,
+      "examples help more": 0.0,
+      "practically equal": 0.0,
+      "inconclusive": 0.012
+    },
+    {
+      "effect": 0,
+      "spread": "middle",
+      "replicates": 2,
+      "half_width": 0.07123998018251888,
+      "covered": 0.98,
+      "structures help more": 0.0105,
+      "examples help more": 0.0095,
+      "practically equal": 0.0345,
+      "inconclusive": 0.9455
+    },
+    {
+      "effect": 0.05,
+      "spread": "middle",
+      "replicates": 2,
+      "half_width": 0.0712883290354506,
+      "covered": 0.982,
+      "structures help more": 0.2405,
+      "examples help more": 0.0,
+      "practically equal": 0.0095,
+      "inconclusive": 0.75
+    },
+    {
+      "effect": 0.1,
+      "spread": "middle",
+      "replicates": 2,
+      "half_width": 0.0716033331182498,
+      "covered": 0.98,
+      "structures help more": 0.8315,
+      "examples help more": 0.0,
+      "practically equal": 0.0,
+      "inconclusive": 0.1685
+    },
+    {
+      "effect": 0,
+      "spread": "wide",
+      "replicates": 2,
+      "half_width": 0.09472076887658437,
+      "covered": 0.979,
+      "structures help more": 0.011,
+      "examples help more": 0.01,
+      "practically equal": 0.0,
+      "inconclusive": 0.979
+    },
+    {
+      "effect": 0.05,
+      "spread": "wide",
+      "replicates": 2,
+      "half_width": 0.09447479787159832,
+      "covered": 0.976,
+      "structures help more": 0.1325,
+      "examples help more": 0.0005,
+      "practically equal": 0.0005,
+      "inconclusive": 0.8665
+    },
+    {
+      "effect": 0.1,
+      "spread": "wide",
+      "replicates": 2,
+      "half_width": 0.09496494195447441,
+      "covered": 0.9765,
+      "structures help more": 0.546,
+      "examples help more": 0.0,
+      "practically equal": 0.0,
+      "inconclusive": 0.454
+    },
+    {
+      "effect": 0,
+      "spread": "narrow",
+      "replicates": 4,
+      "half_width": 0.035704293169751454,
+      "covered": 0.987,
+      "structures help more": 0.006,
+      "examples help more": 0.007,
+      "practically equal": 0.8235,
+      "inconclusive": 0.1635
+    },
+    {
+      "effect": 0.05,
+      "spread": "narrow",
+      "replicates": 4,
+      "half_width": 0.03612666340519091,
+      "covered": 0.9835,
+      "structures help more": 0.8235,
+      "examples help more": 0.0,
+      "practically equal": 0.0215,
+      "inconclusive": 0.155
+    },
+    {
+      "effect": 0.1,
+      "spread": "narrow",
+      "replicates": 4,
+      "half_width": 0.037473085551727965,
+      "covered": 0.978,
+      "structures help more": 1.0,
+      "examples help more": 0.0,
+      "practically equal": 0.0,
+      "inconclusive": 0.0
+    },
+    {
+      "effect": 0,
+      "spread": "middle",
+      "replicates": 4,
+      "half_width": 0.05351822335917825,
+      "covered": 0.9785,
+      "structures help more": 0.0105,
+      "examples help more": 0.011,
+      "practically equal": 0.188,
+      "inconclusive": 0.7905
+    },
+    {
+      "effect": 0.05,
+      "spread": "middle",
+      "replicates": 4,
+      "half_width": 0.0537201712165855,
+      "covered": 0.9775,
+      "structures help more": 0.4305,
+      "examples help more": 0.0,
+      "practically equal": 0.0235,
+      "inconclusive": 0.546
+    },
+    {
+      "effect": 0.1,
+      "spread": "middle",
+      "replicates": 4,
+      "half_width": 0.054077501617991734,
+      "covered": 0.9815,
+      "structures help more": 0.9785,
+      "examples help more": 0.0,
+      "practically equal": 0.0,
+      "inconclusive": 0.0215
+    },
+    {
+      "effect": 0,
+      "spread": "wide",
+      "replicates": 4,
+      "half_width": 0.07246903898007555,
+      "covered": 0.975,
+      "structures help more": 0.014,
+      "examples help more": 0.011,
+      "practically equal": 0.0025,
+      "inconclusive": 0.9725
+    },
+    {
+      "effect": 0.05,
+      "spread": "wide",
+      "replicates": 4,
+      "half_width": 0.07270102680536544,
+      "covered": 0.9735,
+      "structures help more": 0.2455,
+      "examples help more": 0.0,
+      "practically equal": 0.0015,
+      "inconclusive": 0.753
+    },
+    {
+      "effect": 0.1,
+      "spread": "wide",
+      "replicates": 4,
+      "half_width": 0.07257727082740288,
+      "covered": 0.976,
+      "structures help more": 0.805,
+      "examples help more": 0.0,
+      "practically equal": 0.0,
+      "inconclusive": 0.195
+    },
+    {
+      "effect": 0,
+      "spread": "narrow",
+      "replicates": 8,
+      "half_width": 0.027568323777705753,
+      "covered": 0.981,
+      "structures help more": 0.01,
+      "examples help more": 0.009,
+      "practically equal": 0.9665,
+      "inconclusive": 0.0145
+    },
+    {
+      "effect": 0.05,
+      "spread": "narrow",
+      "replicates": 8,
+      "half_width": 0.028037030111494908,
+      "covered": 0.978,
+      "structures help more": 0.974,
+      "examples help more": 0.0,
+      "practically equal": 0.016,
+      "inconclusive": 0.01
+    },
+    {
+      "effect": 0.1,
+      "spread": "narrow",
+      "replicates": 8,
+      "half_width": 0.02929915659792408,
+      "covered": 0.98,
+      "structures help more": 1.0,
+      "examples help more": 0.0,
+      "practically equal": 0.0,
+      "inconclusive": 0.0
+    },
+    {
+      "effect": 0,
+      "spread": "middle",
+      "replicates": 8,
+      "half_width": 0.043995488517527076,
+      "covered": 0.9735,
+      "structures help more": 0.0155,
+      "examples help more": 0.011,
+      "practically equal": 0.485,
+      "inconclusive": 0.4885
+    },
+    {
+      "effect": 0.05,
+      "spread": "middle",
+      "replicates": 8,
+      "half_width": 0.044126757630957046,
+      "covered": 0.9755,
+      "structures help more": 0.6105,
+      "examples help more": 0.0,
+      "practically equal": 0.026,
+      "inconclusive": 0.3635
+    },
+    {
+      "effect": 0.1,
+      "spread": "middle",
+      "replicates": 8,
+      "half_width": 0.04472888083172186,
+      "covered": 0.975,
+      "structures help more": 0.9965,
+      "examples help more": 0.0,
+      "practically equal": 0.0,
+      "inconclusive": 0.0035
+    },
+    {
+      "effect": 0,
+      "spread": "wide",
+      "replicates": 8,
+      "half_width": 0.061054288331590684,
+      "covered": 0.968,
+      "structures help more": 0.0175,
+      "examples help more": 0.0145,
+      "practically equal": 0.0455,
+      "inconclusive": 0.9225
+    },
+    {
+      "effect": 0.05,
+      "spread": "wide",
+      "replicates": 8,
+      "half_width": 0.06114792178409012,
+      "covered": 0.9675,
+      "structures help more": 0.341,
+      "examples help more": 0.0,
+      "practically equal": 0.01,
+      "inconclusive": 0.649
+    },
+    {
+      "effect": 0.1,
+      "spread": "wide",
+      "replicates": 8,
+      "half_width": 0.0612008831089197,
+      "covered": 0.9655,
+      "structures help more": 0.917,
+      "examples help more": 0.0,
+      "practically equal": 0.0005,
+      "inconclusive": 0.0825
+    }
+  ]
+}
