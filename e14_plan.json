@@ -35,5 +35,7 @@
   "expected": {"start": 45, "update": 7.75, "answer_batch": 18, "save": 1},
   "slow": {"start": 60, "update": 10, "answer_batch": 30, "save": 2}
  },
- "tasks_sha256": "257f8fa17f03702899b7c1f073206aaacfa305f4aeff77bb59c71bb4af145357"
+ "tasks_file": "tasks-2.json",
+ "schema_share_limit": 0.02,
+ "tasks_sha256": "575012317c69fe79d9107c042d6a4a84129e33bca61dd882c150492519567356"
 }

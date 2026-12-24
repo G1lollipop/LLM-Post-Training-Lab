@@ -24,11 +24,12 @@
 - **Same structures in all arms, on average:** in each fold, the 40 structures split into four sets of 10. Each of the four replicates gives another set to `base` and `examples`. A lucky choice of 10 structures therefore cannot decide the result.
 - **Balance:** folds and sets are dealt by skeleton family and hash. Family counts differ by at most one between folds, and between the sets of a fold.
 - **Pairing:** the three arms of a fold and replicate share the starting LoRA and the 80 examples of `base`.
+- **Same schemas in all arms:** 8 tasks do not divide evenly over 6, 5 or 3 schemas, so each structure starts at another schema, and training and scoring start independently. In the finished file, `examples` and `structures` differ by at most 0.4 points in the share of any schema, and `base` by at most 1.9 (`python e14_design.py --shares <file>`). The runner refuses a task file in which two arms differ by more than 2 points, overall or for queries with one, two or three tables.
 - **Training:** the warm-up update of the SQL trainer, unchanged. LoRA rank 8, bfloat16, 16 examples per update, learning rate 1e-4.
 - **Data:** new questions on the six training schemas, from the existing generator. Saved task hashes stay as they are.
 - **Scoring:** 8 new tasks per structure, one greedy answer of at most 160 tokens. Correct means right on all 8 databases. A capped answer scores 0. Every structure has equal weight.
 
-**Limit of the generator:** four structures have only 18 or 30 different questions. The `examples` arm repeats those, so a run has 304 to 320 different examples, 317 on average.
+**Limit of the generator:** four structures have only 18 or 30 different questions. The `examples` arm repeats random ones of those, so a run has 304 to 320 different examples, 317 on average.
 
 ## Decision rule, fixed now
 
@@ -45,14 +46,14 @@ The change is averaged over tasks and replicates for each structure, then over t
 
 **What it does not cover:**
 
-- Any two folds share about two thirds of their possible training structures. The four `structures` runs of a fold use the same 40. Errors shared for that reason are not in the interval, so it can be too narrow.
+- Any two folds share about two thirds of their possible training structures. The four `structures` runs of a fold use the same 40. Errors shared for that reason are not in the interval, so it can be too narrow. **An independent reviewer simulated this:** with an assumed shared error of 5 points per fold, a false verdict comes up in about 12% of trials instead of 2%, and the interval covers the truth in about 88%.
 - Other models, learning rates, training lengths or templates.
 
 The two comparisons with `base` are reported with intervals, without a verdict.
 
 **Seeds:** 14000 + 100 x replicate + fold.
 
-**Exclusions:** none. No run is dropped or repeated with other settings. If a run crashes three times, everything stops for a decision.
+**Exclusions:** none. No run is dropped or repeated with other settings. If a run crashes three times, everything stops for a decision. A failure of the training itself (a nonfinite value or a zero gradient) is not retried, because it would repeat with the same seed. It is written to `failed.json` and stops everything at once.
 
 **No early look:** the report refuses to work until all four replicates are complete. There is one exception, fixed now: if the 6 hours run out, it uses the complete replicates in order, at least two. Time cannot favour an arm, because a replicate counts only with all 12 runs.
 
@@ -114,7 +115,8 @@ Remove-Item "$lab/results/e14-variety/night-1/STOP"                            #
 - **Load:** below-normal priority and two logical CPU cores, also for the scoring process.
 - **Refuses to start** if 3,000 MiB or more of GPU memory is in use, on another GPU, with uncommitted or unpushed files, or with changed code, tasks or model.
 - **Writes only** below `results/e14-variety`. A folder that is not from exactly this job is refused.
-- **Task file:** `results/e14-variety/tasks.json`. If it is missing, the runner builds it first without the GPU, in about ten minutes. Its hash is in the plan.
+- **Task file:** `results/e14-variety/tasks-2.json`, built separately before the run, without the GPU and in about ten minutes on one core: `python e14_design.py --build <file>`. The runner never builds it. It checks the hash from the plan and stops if the file is missing. The older `tasks.json` had uneven schemas and is not used.
+- **Sleep:** the runner blocks idle sleep only. Keep the lid open and the charger connected. Time asleep counts toward the 6 hours.
 
 ## Not verified
 

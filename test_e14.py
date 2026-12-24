@@ -1,4 +1,5 @@
 """CPU tests for E14. They use a tiny random model, download nothing and never load a final set."""
+import ast
 from collections import Counter
 from contextlib import ExitStack, redirect_stdout
 import io
@@ -10,7 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import torch
@@ -29,10 +30,11 @@ from test_e12 import tiny_model
 
 def fake_data():
     """The shape of the task file without the slow generator."""
-    task = lambda name, key, label: dict(id=f"{key}:{name}", structure=name, set=label, databases=[])
+    task = lambda name, key, label, *order: dict(id=f"{key}:{name}", structure=name, set=label, databases=[],
+                                                 schema_name=design.schema_order(*order)[0])
     counts = {(r, n): design.needed(r, n) for r in range(4) for n in design.allowed()}
-    return dict(train={f"{r}:{n}": [task(n, f"{r}:{i}", "e14_train") for i in range(c)] for (r, n), c in counts.items()},
-                eval={n: [task(n, f"eval:{i}", "e14_eval") for i in range(8)] for n in design.allowed()})
+    return dict(train={f"{r}:{n}": [task(n, f"{r}:{i}", "e14_train", "train", r, n, i) for i in range(c)] for (r, n), c in counts.items()},
+                eval={n: [task(n, f"eval:{i}", "e14_eval", "eval", 0, n, i) for i in range(8)] for n in design.allowed()})
 
 
 class DesignTests(unittest.TestCase):
@@ -89,6 +91,9 @@ class DesignTests(unittest.TestCase):
         data = dict(self.data, train=dict(self.data["train"], **{key: self.data["train"][key][:18]}))
         tasks = [t for t in design.training_tasks(run, data) if t["structure"] == name]
         self.assertEqual((len(tasks), len({t["id"] for t in tasks})), (32, 18))
+        repeated = {i for i, c in Counter(t["id"] for t in tasks).items() if c > 1}
+        self.assertEqual(len(repeated), 14)
+        self.assertNotEqual(repeated, {t["id"] for t in data["train"][key][:14]})   # Not simply the first ones again.
 
     def test_one_built_structure(self):
         with patch.object(design, "needed", lambda r, n: 8 if r == 0 else 0):
@@ -99,10 +104,37 @@ class DesignTests(unittest.TestCase):
         self.assertLessEqual({t["schema_name"] for t in tasks}, set(sql_tasks.SCHEMA_SPLITS["train"]))
         with patch.object(sql_score, "_from_file", set()), patch.object(sql_data, "_messages", {}):
             self.assertRaises(ValueError, sql_score.score, tasks[8:9], [tasks[8]["sql"]])
-            design.register(tasks)
+            design._register(tasks)
             self.assertEqual([r["score"] for r in sql_score.score(tasks[8:10], [tasks[8]["sql"], "SELECT 1"], hidden=True)], [1, 0])
             self.assertEqual(sql_data.messages(tasks[0]), [dict(role="system", content=sql_tasks.SYSTEM), dict(
                 role="user", content=sql_tasks.USER.format(schema=tasks[0]["schema"], question=tasks[0]["question"]))])
+
+    def test_schemas_are_equally_common_in_all_arms(self):
+        design.check_schemas(self.data)
+        for tables, shares in design.schema_shares(self.data).items():
+            for schema in sql_tasks.SCHEMA_SPLITS["train"]:
+                values = [shares[a][schema] for a in design.ARMS]
+                self.assertLessEqual(max(values) - min(values), 0.02, (tables, schema))
+        # The first version started every structure at the same schema. That must be refused.
+        with patch.object(design, "schema_order", lambda kind, r, name, i: [(s := sql_tasks.schemas_for(name, "train"))[i % len(s)]]):
+            self.assertRaisesRegex(ValueError, "The arms differ in their share", design.check_schemas, fake_data())
+
+    def test_training_and_evaluation_start_independently(self):
+        for count in (6, 5, 3):
+            names = [n for n in design.allowed() if len(sql_tasks.schemas_for(n, "train")) == count]
+            starts = [[design.schema_start(kind, n) % count for n in names] for kind in ("train", "eval")]
+            for s in starts:                               # Dealt evenly.
+                sizes = [s.count(i) for i in range(count)]
+                self.assertLessEqual(max(sizes) - min(sizes), 1)
+            equal = np.mean([a == b for a, b in zip(*starts)])
+            self.assertLess(abs(equal - 1 / count), 0.25)  # As often equal as by chance.
+
+    def test_only_e14_tasks_can_be_registered(self):
+        good, final = self.data["eval"][design.allowed()[0]][0], sql_tasks.structure_splits()["final"][0]
+        with patch.object(sql_score, "_from_file", set()):
+            for change in (dict(structure=final), dict(schema_name="gym"), dict(set="final_new")):
+                self.assertRaisesRegex(ValueError, "Only E14 tasks", design._register, [good, dict(good, **change)])
+            self.assertFalse(sql_score._from_file)
 
     def test_task_file_must_match_the_plan(self):
         with TemporaryDirectory() as d:
@@ -135,8 +167,7 @@ class StatsTests(unittest.TestCase):
         s = sum((np.mean(self.fold == f)) ** 2 * change[:, self.fold == f].mean(1).var(ddof=1) / 4 for f in range(4))
         df = (q + s) ** 2 / (q * q / 57 + s * s / 12)
         found = stats.analyze(change, self.fold)
-        self.assertAlmostEqual((found["high"] - found["low"]) / 2, stats.quantiles(0.975) and
-                               float(np.interp(df, *stats.quantiles(0.975))) * (q + s) ** 0.5, 9)
+        self.assertAlmostEqual((found["high"] - found["low"]) / 2, float(np.interp(df, *stats.quantiles(0.975))) * (q + s) ** 0.5, 9)
 
     def test_incomplete_tables_are_refused(self):
         table = np.zeros((4, 58))
@@ -237,15 +268,17 @@ class TinyRunTests(unittest.TestCase):
             (folder / "answers-001.json").write_text(json.dumps(dict(records=[
                 dict(id=t["id"], structure=t["structure"], score=int(rng.random() < chance))
                 for t in design.evaluation_tasks(run, self.data)])))
-            (folder / "done.json").write_text(json.dumps(dict(run=run, job_sha256=job, answers={
+            (folder / "done.json").write_text(json.dumps(dict(run=run, job_sha256=job, updates=2, answers={
                 "answers-001.json": checksum(folder / "answers-001.json")})))
+        self.stack.enter_context(patch.object(design, "load", lambda path: self.data))
         chance = dict(base=0.2, examples=0.3, structures=0.7)
         for run in design.runs()[:23]:
             write(run, chance[run["arm"]])
+        write(design.runs()[24], 1)                    # An unfinished third replicate does not count.
         status("time limit")
         self.assertRaisesRegex(ValueError, "Only 1 complete", stats.report, root)
         write(design.runs()[23], chance[design.runs()[23]["arm"]])
-        write(design.runs()[24], 1)                    # An unfinished third replicate does not count.
+        self.assertRaisesRegex(ValueError, "No status.json", self.without_status, root)
         status("stopped")
         self.assertRaisesRegex(ValueError, "Unfinished", stats.report, root)
         status("time limit")
@@ -253,8 +286,40 @@ class TinyRunTests(unittest.TestCase):
         self.assertEqual((found["replicates"], found["primary"]["verdict"]), (2, "structures help more"))
         self.assertAlmostEqual(found["primary"]["delta"], found["means"]["structures"] - found["means"]["examples"])
         self.assertNotIn("verdict", found["secondary"]["examples minus base"])
-        (root / design.run_name(design.runs()[0]) / "answers-001.json").write_text("{}")
+        folder = root / design.run_name(design.runs()[0])
+        answers, done = read(folder / "answers-001.json"), read(folder / "done.json")
+        for change, message in ((dict(score=2), "Bad score"), (dict(id="other"), "Wrong tasks")):
+            records = [dict(answers["records"][0], **change), *answers["records"][1:]]
+            (folder / "answers-001.json").write_text(json.dumps(dict(records=records)))
+            (folder / "done.json").write_text(json.dumps(dict(done, answers={"answers-001.json": checksum(folder / "answers-001.json")})))
+            self.assertRaisesRegex(ValueError, message, stats.report, root)
+        (folder / "done.json").write_text(json.dumps(dict(done, updates=1)))
+        self.assertRaisesRegex(ValueError, "Unfinished training", stats.report, root)
+        (folder / "done.json").write_text(json.dumps(done))
+        (folder / "answers-001.json").write_text("{}")
         self.assertRaisesRegex(ValueError, "Changed answers", stats.report, root)
+
+
+    def without_status(self, root):
+        (root / "status.json").unlink()
+        stats.report(root)
+
+    def test_a_training_failure_is_written_down(self):
+        folder = self.tmp / "failed"
+        folder.mkdir()
+
+        def fail(error):
+            raise error
+        for error in (ValueError("Nonfinite weights"), ValueError("Zero gradient"),
+                      RuntimeError("The total norm of order 2.0 for gradients from `parameters` is non-finite, so it cannot be clipped")):
+            with patch("traceback.print_exc"), self.assertRaises(SystemExit) as caught:
+                e14_worker.guarded(folder, lambda: fail(error))
+            self.assertEqual(caught.exception.code, e14_worker.HOPELESS)
+            self.assertEqual(read(folder / "failed.json")["error"], str(error))
+            (folder / "failed.json").unlink()
+        for error in (torch.cuda.OutOfMemoryError("out of memory"), OSError("disk"), ValueError("Changed")):
+            self.assertRaises(type(error), e14_worker.guarded, folder, lambda: fail(error))
+            self.assertFalse((folder / "failed.json").exists())
 
 
 SLEEPER = "import sys, time; print('up', flush=True); time.sleep(300)"
@@ -300,6 +365,29 @@ class RunnerTests(unittest.TestCase):
         started = []
         self.assertEqual(self.runner(lambda i: started.append(i) or [sys.executable, "-S", "-c", "raise SystemExit(1)"]).run(), "failed")
         self.assertEqual(started, [0, 0, 0])
+
+    def test_a_hopeless_failure_is_not_repeated(self):
+        started, folder = [], self.root / design.run_name(RUNS[0])
+        code = f"import os; os.makedirs({str(folder)!r}); open({str(folder / 'failed.json')!r}, 'w').write('{{\"error\": \"x\"}}'); raise SystemExit(76)"
+        for _ in range(2):                             # Also not after a new start.
+            self.assertEqual(self.runner(lambda i: started.append(i) or [sys.executable, "-S", "-c", code]).run(), "failed")
+        self.assertEqual(started, [0])
+
+    def test_a_worker_that_ends_during_the_stop(self):
+        process = Mock(pid=1, poll=Mock(side_effect=[None, None, None, 0]))
+        runner = self.runner(None)
+        runner.limits = dict(runner.limits, stop_seconds=0)
+        with patch.object(e14_run.psutil, "Process", side_effect=e14_run.psutil.NoSuchProcess(1)):
+            runner.end(process)
+        process.wait.assert_called_once()
+
+    def test_every_imported_file_is_hashed(self):
+        here = Path(e14_run.__file__).parent
+        for name in e14_run.SOURCES:
+            for node in ast.parse((here / f"{name}.py").read_text(encoding="utf-8")).body:
+                names = [node.module] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names] if isinstance(node, ast.Import) else []
+                for module in names:
+                    self.assertTrue(module in e14_run.SOURCES or not (here / f"{module}.py").exists(), f"{name} imports {module}")
 
     def test_time_limit_counts_all_sessions(self):
         (self.root / "status.json").write_text(json.dumps(dict(active_seconds=read(design.PLAN)["limits"]["active_hours"] * 3600 - 1)))

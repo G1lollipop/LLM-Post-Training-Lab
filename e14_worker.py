@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import threading
 import time
+import traceback
 
 import psutil
 import torch
@@ -21,7 +22,7 @@ from night_worker import restore, save_state
 from sql_score import score
 from sql_train import demonstration, load_policy, peak, sample, step_seed
 
-STOPPED = 75
+STOPPED, HOPELESS = 75, 76
 
 
 class Stop:
@@ -91,6 +92,25 @@ def execute(folder, run, data, model_path, job_sha256, pause=lambda: None):
         path.unlink()
 
 
+def hopeless(error):
+    """True for a failure of the training itself. It has fixed seeds, so another attempt would fail in the same way."""
+    text = str(error)
+    return isinstance(error, (ValueError, RuntimeError)) and (
+        text in ("Nonfinite loss", "Nonfinite weights", "Zero gradient") or "is non-finite" in text)
+
+
+def guarded(folder, work):
+    """Run `work`. A hopeless failure is written down, and the exit code tells the runner not to try again."""
+    try:
+        work()
+    except Exception as error:
+        if not hopeless(error):
+            raise
+        traceback.print_exc()
+        _atomic_json(Path(folder) / "failed.json", dict(error=str(error)))
+        raise SystemExit(HOPELESS) from error
+
+
 def answer(model, tok, tasks, cap):
     """One greedy answer per task. Correct means the right result on all 8 databases. A capped answer scores 0."""
     answers, _ = sample(model, tok, tasks, group=1, cap=cap, temperature=None)
@@ -114,5 +134,6 @@ if __name__ == "__main__":
     check(torch.cuda.is_available() and torch.cuda.is_bf16_supported(including_emulation=False)
           and plan["limits"]["gpu"] in torch.cuda.get_device_name(), "E14 runs only on the local RTX 5060 Laptop GPU")
     chosen = design.runs()[args.run]
-    execute(args.root / design.run_name(chosen), chosen, design.load(args.tasks), args.inputs / plan["model"]["path"],
-            checksum(args.root / "job.json"), stop)
+    folder = args.root / design.run_name(chosen)
+    guarded(folder, lambda: execute(folder, chosen, design.load(args.tasks), args.inputs / plan["model"]["path"],
+                                    checksum(args.root / "job.json"), stop))

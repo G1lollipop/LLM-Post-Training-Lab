@@ -4,6 +4,7 @@
 `python e14_stats.py --report results/e14-variety/night-1` gives the verdict, once enough replicates are complete.
 """
 import argparse
+from functools import lru_cache
 import json
 import math
 from pathlib import Path
@@ -12,7 +13,7 @@ import numpy as np
 
 import e14_design as design
 from e10_data import check, checksum, read
-from e13_stats import exact, quantiles
+from e10_stats import t_quantile
 from evaluate_gsm8k import _atomic_json
 
 # Assumed spreads (SD) of the change between two arms, as shares of tasks solved: between structures, between training
@@ -23,6 +24,18 @@ START = (0,) * 22 + (1 / 6,) * 2 + (0.5,) * 9 + (5 / 6,) + (1,) * 24
 
 
 # ---- Decision rule ----
+
+def exact(x):
+    """Rounded before every comparison, so that the order of a sum cannot change a verdict. As in E13."""
+    return np.round(x, 12)
+
+
+@lru_cache(maxsize=None)
+def quantiles(p):
+    """Student t quantiles for interpolation. As in E13, but without reading its plan."""
+    grid = np.concatenate([np.arange(1, 10, 0.1), np.arange(10, 400, 2.0)])
+    return grid, np.array([t_quantile(p, round(float(df), 1)) for df in grid])
+
 
 def estimate(change, fold):
     """change: trials x replicates x structures. fold: the fold of each structure. Mean, and 95% and 90% half-widths.
@@ -112,10 +125,10 @@ def complete_replicates(root):
     return count
 
 
-def table(root, replicates):
-    """Mean score for arm x replicate x structure, every answer file checked against its hash."""
+def table(root, replicates, data):
+    """Mean score for arm x replicate x structure. Every answer file, task and score is checked."""
     names = design.allowed()
-    want = read(design.PLAN)["evaluation"]["tasks_per_structure"]
+    updates = read(design.PLAN)["training"]["updates"]
     result = {arm: np.full((replicates, len(names)), np.nan) for arm in design.ARMS}
     for run in design.runs():
         if run["replicate"] >= replicates:
@@ -123,15 +136,17 @@ def table(root, replicates):
         folder = root / design.run_name(run)
         done = read(folder / "done.json")
         check(done["run"] == run and done["job_sha256"] == checksum(root / "job.json"), f"{folder.name} belongs to another job")
-        scores = {}
+        check(done["updates"] == updates, f"Unfinished training in {folder.name}")
+        scores, found = {}, []
         for file, sha in done["answers"].items():
             check(checksum(folder / file) == sha, f"Changed answers in {folder.name}")
             for record in read(folder / file)["records"]:
-                scores.setdefault(record["structure"], {})[record["id"]] = record["score"]
-        check(sorted(scores) == design.folds()[run["fold"]] and all(len(v) == want for v in scores.values()),
-              f"Wrong tasks in {folder.name}")
+                check(record["score"] in (0, 1), f"Bad score in {folder.name}")
+                found.append((record["id"], record["structure"]))
+                scores.setdefault(record["structure"], []).append(record["score"])
+        check(found == [(t["id"], t["structure"]) for t in design.evaluation_tasks(run, data)], f"Wrong tasks in {folder.name}")
         for name, values in scores.items():
-            result[run["arm"]][run["replicate"], names.index(name)] = np.mean(list(values.values()))
+            result[run["arm"]][run["replicate"], names.index(name)] = np.mean(values)
     return result
 
 
@@ -142,10 +157,12 @@ def report(root):
     check(job == json.loads(json.dumps(identity())), "Code or plan changed since the runs started")
     count = complete_replicates(root)
     check(count >= plan["decision"]["minimum_replicates"], f"Only {count} complete replicates. Nothing may be scored yet")
+    check((root / "status.json").exists(), "No status.json, so the state of the run is unknown")
     status = read(root / "status.json")
     check(count == plan["design"]["replicates"] or status["state"] == "time limit",
           "Unfinished. A reduced analysis is only allowed when the time limit has been reached")
-    scores, fold = table(root, count), [next(i for i, f in enumerate(design.folds()) if n in f) for n in design.allowed()]
+    data = design.load(root.parent / plan["tasks_file"])
+    scores, fold = table(root, count, data), [next(i for i, f in enumerate(design.folds()) if n in f) for n in design.allowed()]
     compare = lambda a, b: analyze(scores[a] - scores[b], fold)
     primary = compare("structures", "examples")
     secondary = {f"{a} minus {b}": {k: v for k, v in compare(a, b).items() if k != "verdict"} for a, b in plan["decision"]["secondary"]}

@@ -22,8 +22,8 @@ from evaluate_gsm8k import _atomic_json
 
 SOURCES = ("e14_design", "e14_worker", "e14_run", "e14_stats", "sql_train", "sql_data", "sql_score", "sql_verifier", "sql_tasks",
            "sql_structures", "sql_mutations", "sql_method", "e10_data", "e10_train", "e12_data", "e12_env", "e12_rollout",
-           "e12_tasks", "e12_train", "e13_stats", "e10_stats", "night_worker", "train_grpo", "train_gsm8k", "preference_data",
-           "evaluate_gsm8k")
+           "e12_run", "e12_tasks", "e12_train", "e10_stats", "night_worker", "train_grpo", "train_gsm8k", "preference_data",
+           "evaluate_gsm8k", "fetch_gsm8k", "gsm8k_metrics")
 
 
 def be_polite(cores, idle=False):
@@ -124,7 +124,11 @@ class Runner:
         except KeyboardInterrupt:           # A second Ctrl+C does not wait.
             pass
         if process.poll() is None:
-            for child in psutil.Process(process.pid).children(recursive=True) + [process]:
+            try:
+                children = psutil.Process(process.pid).children(recursive=True)
+            except psutil.NoSuchProcess:    # It ended by itself just now.
+                children = []
+            for child in children + [process]:
                 try:
                     child.kill()
                 except psutil.NoSuchProcess:
@@ -158,6 +162,9 @@ class Runner:
             for index, run in enumerate(design.runs()):
                 name, crashes, first = design.run_name(run), 0, True
                 while not (self.root / name / "done.json").exists():
+                    if (self.root / name / "failed.json").exists():
+                        self.log(f"{name} cannot be trained: {read(self.root / name / 'failed.json')['error']}. No further attempt")
+                        return self.record("failed", name)
                     if reason := self.reason():
                         return self.record(reason, name)
                     if not self.gpu_is_free(60 if index or not first else 0):
@@ -167,7 +174,7 @@ class Runner:
                     first, code = False, self.one(index, name)
                     if isinstance(code, str):
                         return self.record(code, name)
-                    if not (self.root / name / "done.json").exists():
+                    if not any((self.root / name / f).exists() for f in ("done.json", "failed.json")):
                         crashes += 1
                         self.log(f"{name} ended with code {code}. See {name}.log")
                         if crashes >= self.limits["attempts"]:
@@ -199,14 +206,13 @@ def main():
     check(not (root / "STOP").exists(), f"Delete {root / 'STOP'} to start again")
     check(plan["limits"]["gpu"] in smi("--query-gpu=name")[0], "E14 runs only on the local RTX 5060 Laptop GPU")
     check(gpu_used() < plan["limits"]["gpu_used_mib"], "Another program holds GPU memory. Close it and start again")
-    root, tasks = claim(root), root.parent / "tasks.json"
+    tasks = root.parent / plan["tasks_file"]
+    check(tasks.exists(), f"Build the task file first: python e14_design.py --build {tasks}")
+    root = claim(root)
     import msvcrt
     with (root / "run.lock").open("a+b") as lock:
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         verify_model(inputs)
-        if not tasks.exists():
-            print("Building the task file first. This needs no GPU and takes about ten minutes", flush=True)
-            design.build(tasks)
         design.load(tasks)
         runner = Runner(root, lambda index: [
             sys.executable, "-u", str(HERE / "e14_worker.py"), "--root", str(root), "--run", str(index), "--inputs", str(inputs),

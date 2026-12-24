@@ -1,13 +1,12 @@
 """E14 design: which structures and examples each run trains on, and the task file. CPU only. See E14_PLAN.md.
 
-`python e14_design.py --build results/e14-variety/tasks.json` writes the task file, slowly and on one core. It can be
+`python e14_design.py --build results/e14-variety/tasks-2.json` writes the task file, slowly and on one core. It can be
 stopped and repeated. Only the 46 training and 12 dev_new structures are used. New questions, saved hashes untouched.
 """
 import argparse
 from collections import Counter
 from functools import lru_cache
 import hashlib
-from itertools import cycle, islice
 import json
 from pathlib import Path
 import random
@@ -82,9 +81,12 @@ def training_tasks(run, data):
     design, arm = read(PLAN)["design"], read(PLAN)["design"]["arms"][run["arm"]]
     names = training_structures(run)
     check(len(names) == arm["structures"] and not set(names) & set(folds()[run["fold"]]), "A held-out structure in training")
-    # A few structures have fewer than 32 different questions. They repeat theirs, so every structure weighs the same.
-    chosen = [t for n in names for t in islice(cycle(data["train"][f"{run['replicate']}:{n}"][:arm["examples"]]), arm["examples"])]
-    order = []
+    chosen, order = [], []
+    for n in names:
+        some = data["train"][f"{run['replicate']}:{n}"][:arm["examples"]]
+        # A few structures have fewer than 32 different questions. They repeat random ones, so every structure weighs the same.
+        again = random.Random(f"e14:repeat:{run['seed']}:{n}").sample(some, arm["examples"] - len(some))
+        chosen += some + again
     for i in range(arm["passes"]):
         part = list(chosen)
         random.Random(f"e14:order:{run['seed']}:{i}").shuffle(part)
@@ -97,6 +99,48 @@ def training_tasks(run, data):
 def evaluation_tasks(run, data):
     """All tasks of the held-out structures. The same for every arm and replicate."""
     return [t for n in folds()[run["fold"]] for t in data["eval"][n]]
+
+
+# ---- Schemas ----
+
+@lru_cache(maxsize=None)
+def schema_start(kind, name):
+    """Where a structure starts in its list of schemas. 8 tasks do not divide evenly over 6, 5 or 3 schemas, so a common
+    start would favour the first ones. Structures with the same schemas start at different ones, dealt in hash order.
+    `kind` is train or eval. Each has its own hash, so the two starts of a structure are independent."""
+    same = [n for n in allowed() if sql_tasks.schemas_for(n, "train") == sql_tasks.schemas_for(name, "train")]
+    return sorted(same, key=lambda n: digest(f"e14:schema:{kind}:{n}")).index(name)
+
+
+def schema_order(kind, replicate, name, index):
+    """The schema of example `index`, and the ones to try after it if it has no new question left. Each replicate goes on
+    where the 8 examples of the previous one ended."""
+    schemas, base = sql_tasks.schemas_for(name, "train"), read(PLAN)["design"]["arms"]["base"]["examples"]
+    first = schema_start(kind, name) + replicate * base + index
+    return [schemas[(first + j) % len(schemas)] for j in range(len(schemas))]
+
+
+def schema_shares(data):
+    """Share of each schema in the examples of each arm over all runs, and in the evaluation: all tasks, then by the number
+    of tables in the query."""
+    sets = {arm: [t for run in runs() if run["arm"] == arm for t in training_tasks(run, data)] for arm in ARMS}
+    sets["eval"] = [t for tasks in data["eval"].values() for t in tasks]
+    result = {}
+    for tables in ("all", 1, 2, 3):
+        result[tables] = {}
+        for name, tasks in sets.items():
+            count = Counter(t["schema_name"] for t in tasks if tables in ("all", len(sql_tasks.tables_used(t["structure"]))))
+            result[tables][name] = {s: count[s] / count.total() for s in sql_tasks.SCHEMA_SPLITS["train"]}
+    return result
+
+
+def check_schemas(data):
+    """The arms may differ only in variety and quantity, not in the schemas they practise."""
+    limit = read(PLAN)["schema_share_limit"]
+    for tables, shares in schema_shares(data).items():
+        for schema in sql_tasks.SCHEMA_SPLITS["train"]:
+            values = [shares[arm][schema] for arm in ARMS]
+            check(max(values) - min(values) <= limit, f"The arms differ in their share of {schema} ({tables} tables)")
 
 
 # ---- Task file ----
@@ -115,14 +159,13 @@ def build_structure(name):
     """All tasks of one structure. Training examples keep no databases, because nothing runs them."""
     plan = read(PLAN)
     check(name in allowed(), f"{name} is not allowed in E14")
-    schemas = sql_tasks.schemas_for(name, "train")
 
-    def some(key, count, label, hidden):
+    def some(kind, replicate, count, label, hidden):
         tasks, seen = [], set()
         for i in range(count):
-            for j in range(len(schemas)):  # If one schema has no new question left, try the next one.
+            for schema in schema_order(kind, replicate, name, i):
                 try:
-                    task = sql_tasks.make_task(name, schemas[(i + j) % len(schemas)], f"e14:{key}:{i}", hidden=hidden, avoid=seen)
+                    task = sql_tasks.make_task(name, schema, f"e14:2:{kind}:{replicate}:{i}", hidden=hidden, avoid=seen)
                     break
                 except RuntimeError:
                     continue
@@ -132,14 +175,14 @@ def build_structure(name):
             seen.add(task["id"])
             tasks.append(dict(task, set=label) if hidden else dict(task, set=label, databases=[]))
         return tasks
-    train = {f"{r}:{name}": some(f"train:{r}", needed(r, name), "e14_train", False) for r in range(plan["design"]["replicates"])}
-    return dict(train=train, eval={name: some("eval", plan["evaluation"]["tasks_per_structure"], "e14_eval", True)})
+    train = {f"{r}:{name}": some("train", r, needed(r, name), "e14_train", False) for r in range(plan["design"]["replicates"])}
+    return dict(train=train, eval={name: some("eval", 0, plan["evaluation"]["tasks_per_structure"], "e14_eval", True)})
 
 
 def build(path):
     """Write the task file, one structure at a time. Returns its hash."""
     path = Path(path)
-    parts = path.with_name("task-parts")
+    parts = path.with_name(path.stem + "-parts")
     parts.mkdir(parents=True, exist_ok=True)
     data = dict(train={}, eval={})
     for name in allowed():
@@ -164,16 +207,20 @@ def load(path):
     """
     expected = read(PLAN)["tasks_sha256"]
     check(expected and checksum(path) == expected, "The task file differs from the hash in e14_plan.json")
-    data, names = read(path), set(allowed())
+    data = read(path)
     tasks = [t for kind in ("train", "eval") for v in data[kind].values() for t in v]
-    check({t["structure"] for t in tasks} == names == set(data["eval"]), "Unexpected structures in the task file")
+    check({t["structure"] for t in tasks} == set(allowed()) == set(data["eval"]), "Unexpected structures in the task file")
     check({t["set"] for v in data["train"].values() for t in v} == {"e14_train"}
           and {t["set"] for v in data["eval"].values() for t in v} == {"e14_eval"}, "Unexpected set in the task file")
-    register(tasks)
+    check_schemas(data)
+    _register(tasks)
     return data
 
 
-def register(tasks):
+def _register(tasks):
+    """Only for load. It repeats the checks that keep final tasks out, so that no other caller can add them."""
+    check({t["structure"] for t in tasks} <= set(allowed()) and {t["schema_name"] for t in tasks} <= set(sql_tasks.SCHEMA_SPLITS["train"])
+          and {t["set"] for t in tasks} <= {"e14_train", "e14_eval"}, "Only E14 tasks can be registered")
     sql_score._from_file.update(sql_score.task_hash(t) for t in tasks)
     sql_data._messages.update({t["id"]: [
         dict(role="system", content=sql_tasks.SYSTEM),
@@ -182,7 +229,15 @@ def register(tasks):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build", type=Path, required=True)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--build", type=Path, help="Write the task file and print its hash")
+    group.add_argument("--shares", type=Path, help="Print the share of each schema in the arms and the evaluation")
+    args = parser.parse_args()
     from e14_run import be_polite
     be_polite(1, idle=True)
-    print(build(parser.parse_args().build))
+    if args.build:
+        print(build(args.build))
+    else:
+        for tables, sets in schema_shares(read(args.shares)).items():
+            for name, shares in sets.items():
+                print(f"{tables} tables, {name}:", ", ".join(f"{s} {100 * v:.1f}%" for s, v in shares.items()))
