@@ -1,0 +1,54 @@
+{
+ "experiment": "Shared-prompt check on Modal T4s",
+ "run_id": "modal-speed-1",
+ "models": {
+  "2b": {
+   "repository": "Qwen/Qwen3.5-2B",
+   "revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+   "files": {
+    "model.safetensors-00001-of-00001.safetensors": "aa33250c4fc64891ddfaba3a314fd9542ea371843c387178b425fbcc5ed680b1",
+    "model.safetensors.index.json": "aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9",
+    "config.json": "ed1c1723241f23f7f4e23430759cbd7dcfb4103cbdfe052bfe7626b57c2615b4",
+    "tokenizer.json": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+    "tokenizer_config.json": "49e2b6e395f959f077f1e992b338919c0d4a9732fc6e613995e06557f843500c",
+    "chat_template.jinja": "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80",
+    "vocab.json": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003",
+    "merges.txt": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d"
+   }
+  }
+ },
+ "limits": {
+  "gpu": "T4x2",
+  "total_usd": 5.0,
+  "attempts_per_job": 2,
+  "startup_seconds": 120,
+  "slack_seconds": 60,
+  "cpu": [
+   2.0,
+   4.0
+  ],
+  "memory_mib": [
+   16384,
+   32768
+  ],
+  "prepare_seconds": 900,
+  "seconds": {
+   "speed": 3600
+  },
+  "least_seconds_left": 3000
+ },
+ "estimate_seconds": {
+  "prepare": 300,
+  "speed": 2400
+ },
+ "prices_usd_per_second": {
+  "source": "https://modal.com/pricing",
+  "read_on": "2026-12-24",
+  "gpu": {
+   "T4x2": 0.0003,
+   "A10": 0.000275
+  },
+  "cpu_core": 1.31e-05,
+  "memory_gib": 2.22e-06
+ }
+}
