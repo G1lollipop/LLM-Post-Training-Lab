@@ -10,6 +10,7 @@ import argparse
 import base64
 from contextlib import contextmanager
 import hashlib
+from importlib import metadata
 import io
 import os
 from pathlib import Path
@@ -30,6 +31,9 @@ PLANS = {"speed": HERE / "check_speed.json", "4b": HERE / "check_4b.json"}
 JOBS = {"speed": ("prepare", "speed"), "4b": ("prepare", "fit", "learnable-4b")}
 # Stress comes before the online updates, so a model that does not fit stops early.
 PHASES = {"fit": ("warmup", "stress", "grpo"), "learnable-4b": ("warmup", "evaluate")}
+# Kept free for what no timeout can stop: image build, traffic, and containers that start and do no work.
+OUTSIDE_USD = 0.50
+PACKAGES = ("torch", "transformers", "peft", "accelerate", "tokenizers", "safetensors", "numpy")
 
 
 @contextmanager
@@ -57,7 +61,7 @@ def approve(part, job, approve_usd):
     """The hard stops of both parts together must fit the total, and the approval must cover the one of this job."""
     check(part in JOBS and job in JOBS[part], f"Choose from {JOBS}")
     total = min(read(path)["limits"]["total_usd"] for path in PLANS.values())
-    check(total_ceiling() <= total, f"The two checks together could cost more than ${total:.2f}")
+    check(total_ceiling() + OUTSIDE_USD <= total, f"The two checks together could cost more than ${total:.2f}")
     hard = ceiling(part, job)
     check(hard < approve_usd <= total,
           f"Not started. {part} {job} can cost up to ${hard:.2f}. Approve more than that, and at most ${total:.2f}")
@@ -79,14 +83,7 @@ def show_cost():
                 print(f"{part} {job}: expected {seconds / 60:.0f} min ${usd:.2f}. Hard stop ${sql_probe.ceiling(job):.2f}, "
                       f"{sql_probe.time_cap(job) / 60:.0f} min over at most {attempts} attempts")
         print(f"{part}: expected ${sum(estimate(part, j)[1] for j in jobs):.2f}, at most ${sum(ceiling(part, j) for j in jobs):.2f}")
-    print(f"Both: at most ${total_ceiling():.2f}")
-
-
-def left_seconds(folder):
-    """What the time cap of this job still allows. A running or lost attempt is charged by open_ledger, not here."""
-    path = folder / "ledger.json"
-    used = sum(e["beat"] - e["start"] for e in read(path)["attempts"]) if path.exists() else 0
-    return sql_probe.time_cap(folder.name) - used
+    print(f"Both: hard stops ${total_ceiling():.2f}, plus ${OUTSIDE_USD:.2f} kept free for what they cannot stop")
 
 
 # ---- speed ----
@@ -101,6 +98,13 @@ def bundle_files(script):
         return {name: z.read(name) for name in z.namelist()}
 
 
+def check_packages(requirements, version=metadata.version):
+    """The packages that decide the numbers must have the versions of the lock file, as e13_kernel.install checks."""
+    pins = dict(line.split("==") for line in Path(requirements).read_text(encoding="utf-8").splitlines() if "==" in line)
+    found = {name: version(name) for name in PACKAGES}
+    check(found == {name: pins[name] for name in PACKAGES}, f"Package versions differ from the lock: {found}")
+
+
 def session(tmp, out, inputs):
     """What shared_check.KERNEL does, in its own process. Only the output folder and the installation differ."""
     began = time.time()
@@ -113,7 +117,8 @@ def session(tmp, out, inputs):
     shared_check.BUDGET = min(shared_check.BUDGET, float(os.environ["CHECK_SECONDS_LEFT"]) - 60)
 
     def install(folder, claim, began):
-        """The image already has the pinned packages of e10_requirements.txt, and the volume has the pinned model."""
+        """The image already has the packages of e10_requirements.txt, and the volume has the pinned model."""
+        check_packages(folder / "e10_requirements.txt")
         os.symlink(inputs / ".models/2b", folder / "model", target_is_directory=True)
         return sys.executable
     sys.modules["e13_kernel"] = SimpleNamespace(install=install)
@@ -138,11 +143,13 @@ def run_speed(root, script, *, approve_usd, inputs, owner=None, commit=lambda: N
             freeze(folder / "job.json", record)
         check(all((Path(inputs) / ".models/2b" / n).is_file() for n in plan["models"]["2b"]["files"]),
               "Not started. Run the prepare job of this part first")
-        left = left_seconds(folder)
-        check(left >= plan["limits"]["least_seconds_left"],
-              f"Not started. Only {left:.0f} s of the time cap are left, too few for the measurement")
+        check(not any('"kind": "warmup"' in p.read_text(encoding="utf-8") for p in folder.glob("attempt-*/events-*.jsonl")),
+              "Not started. An earlier attempt has measured something. A new one needs a new run ID and approval")
         ledger, state = sql_probe.open_ledger(folder, "speed", owner or uuid.uuid4().hex, commit, claim), "failed"
         try:
+            left = ledger.cap - ledger.used()      # open_ledger has charged a lost attempt by now.
+            check(left >= plan["limits"]["least_seconds_left"],
+                  f"Not started. Only {left:.0f} s of the time cap are left, too few for the measurement")
             freeze(folder / "job.json", record)
             out = folder / f"attempt-{len(ledger.entries)}"
             out.mkdir()
@@ -177,20 +184,31 @@ def phase(job, name, folder, inputs):
     import sql_train
     folder = Path(folder)
     with plan_of("4b"):
-        sampled = []
-        update = sql_train.grpo_update
+        reached = ["load"]                             # Of `stress`: load, then sampling, then update.
+        sample, update = sql_train.sample_to_cap, sql_train.grpo_update
 
-        def noted(*args, **kwargs):                    # In `stress`, the update starts only after sampling has fitted.
-            sampled.append(True)
-            return update(*args, **kwargs)
-        sql_train.grpo_update = noted
+        def sampling(*args, **kwargs):
+            reached.append("sampling")
+            return sample(*args, **kwargs)
+
+        def updating(model, opt, params, *args, **kwargs):
+            if name == "stress":
+                reached.append("update")
+                # `stress` makes a new AdamW, which allocates its state only in the first step, after the peak. A step
+                # with zero gradients allocates it before and changes no weight.
+                for p in params:
+                    p.grad = torch.zeros_like(p)
+                opt.step()
+                opt.zero_grad(set_to_none=True)
+            return update(model, opt, params, *args, **kwargs)
+        sql_train.sample_to_cap, sql_train.grpo_update = sampling, updating
         try:
             sql_probe.run_phase(folder, job, name, inputs)
-        except torch.OutOfMemoryError:
-            _atomic_json(folder / "memory_error.json",
-                         dict(phase=name, part=("update" if sampled else "sampling") if name == "stress" else None))
+        except (torch.OutOfMemoryError, MemoryError) as error:
+            part = "host" if isinstance(error, MemoryError) else reached[-1] if name == "stress" else None
+            _atomic_json(folder / "memory_error.json", dict(phase=name, part=part))
         finally:
-            sql_train.grpo_update = update
+            sql_train.sample_to_cap, sql_train.grpo_update = sample, update
 
 
 def mean(values):
@@ -245,13 +263,18 @@ def run_4b(root, job, *, approve_usd, inputs, owner=None, commit=lambda: None, c
                     break
                 if not sql_probe.marker(folder, name).exists():
                     command = [sys.executable, "-u", str(HERE / "modal_checks.py"), "phase", job, name, str(folder), str(inputs)]
-                    if supervise(command, ledger, folder / "job.log"):
+                    code = supervise(command, ledger, folder / "job.log")
+                    # Killed from outside, most likely for using too much host memory. A repeat would only pay again.
+                    # A kill at the time cap does not come here: ledger.beat raises.
+                    if code == -9:
+                        _atomic_json(folder / "memory_error.json", dict(phase=name, part="host"))
+                    elif code:
                         raise RuntimeError((folder / "job.log").read_text(encoding="utf-8", errors="replace")[-3000:])
                     ledger.beat()
             if job == "fit":
                 report = fit_report(folder, plan)
             elif (folder / "memory_error.json").exists():
-                report = dict(fits=False, memory_error=read(folder / "memory_error.json"))
+                report = dict(fits=False, memory_error=read(folder / "memory_error.json"), reference_2b=plan["reference_2b"])
             else:
                 report = dict(read(folder / "evaluate/summary.json"), reference_2b=plan["reference_2b"])
             _atomic_json(folder / "report.json", report)

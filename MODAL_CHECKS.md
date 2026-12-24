@@ -13,11 +13,12 @@ Written on 24 December 2026. **Prepared only. Nothing has run on Modal, and ever
 
 - The pinned packages are already in the image, and the pinned 2B model is on a volume. So `e13_kernel.install` is replaced by a link to that model.
 - The results go to a volume, saved about every 30 seconds.
+- Of the package lock, only the versions of `torch`, `transformers`, `peft`, `accelerate`, `tokenizers`, `safetensors` and `numpy` are checked. `e13_kernel.install` compares the whole list.
 - The time budget is the one of `shared_check.py`, or less if the time cap has less left.
 
 Each T4 takes one arm, as on Kaggle. Both are in one container, because the arms share the sampled answers.
 
-**It cannot be continued halfway.** A finished verdict is saved, and a repeated command only returns it. An attempt that measured nothing, for example because the start failed, can be repeated within the same time cap. It needs at least 3,000 s of that cap, so this works after an early failure only. A run that stopped later keeps its partial events on the volume. A new attempt then needs a new run ID and a new approval.
+**It cannot be continued halfway.** A finished verdict is saved, and a repeated command only returns it. An attempt that measured nothing, for example because the start failed, can be repeated within the same time cap. It needs at least 3,000 s of that cap, so this works after an early failure only. A run that stopped after a warm-up had finished keeps its partial events on the volume, and the code refuses another attempt on the same run ID. A new one needs a new run ID and a new approval. Events of the last 30 seconds before a lost container may not be saved, and then a repeat is allowed.
 
 **Kaggle and Modal are not the same machine.** A pass here is evidence about the T4 and the code. It does not measure Kaggle's speed, and the usable card memory can differ a little, which matters for the limit of 0.5 GiB free.
 
@@ -33,7 +34,9 @@ The phases of the [SQL probe](SQL_PROBE.md) run unchanged, with 4B instead of 2B
 | `learnable-4b` | 16 warm-up updates, then 1 greedy and 8 sampled answers on the 164 development tasks | The gate |
 
 - `learnable-4b` starts only if 4B fits and its projected time is within the cap.
-- **Not fitting is a result.** A memory error is saved with the phase, and the job is finished. A repeat does not pay for it again.
+- **Not fitting is a result.** A memory error is saved with the phase, and the job is finished. A repeat does not pay for it again. The same holds for a phase that is killed from outside, which is saved as a host memory error.
+- **Host memory: at most 24 GiB.** The weight files have 8.7 GiB, so this leaves room for two copies. It is not measured. If Modal stops the whole container instead of the phase, nothing is saved, and a repeat pays again, within the hard stop.
+- The update at the cap starts with the AdamW state already allocated, as every later update does.
 - Finished phases, updates and evaluation batches are skipped when a command is repeated.
 - The probe also ran 3 `positive` updates in `fit`. They are left out here, to save money.
 
@@ -54,6 +57,11 @@ The probe already has a complete 2B result on the same GPU type, with the same p
 
 The 4B reports repeat these numbers under `reference_2b`.
 
+Two limits of this comparison:
+
+- The 2B update was measured before its AdamW state existed, so its peak of 6.57 GiB is a little low: two values for each of the 8.4 million LoRA parameters are missing.
+- The update at the cap uses the longest prompt of the online tasks. A development prompt in `dev_seen` is about 5 tokens longer. It is only used without gradients, which needs far less memory.
+
 ## Cost and time
 
 Prices from [modal.com/pricing](https://modal.com/pricing) on 24 December 2026, per second: T4 $0.000150, A10 $0.000275, CPU core $0.0000131, GiB of memory $0.00000222. No region is selected and nothing is non-preemptible, so no multiplier applies. Volumes are free up to 1 TiB a month.
@@ -62,17 +70,18 @@ Prices from [modal.com/pricing](https://modal.com/pricing) on 24 December 2026, 
 |---|---|---:|---:|---:|---:|
 | A `prepare` | CPU | 5 min | $0.02 | 30 min | **$0.30** |
 | A `speed` | 2 x T4 | 40 min | $0.87 | 60 min | **$1.78** |
-| B `prepare` | CPU | 8 min | $0.02 | 45 min | **$0.32** |
-| B `fit` | A10 | 10 min | $0.19 | 25 min | **$0.87** |
-| B `learnable-4b` | A10 | 12 min | $0.22 | 30 min | **$0.98** |
+| B `prepare` | CPU | 8 min | $0.02 | 45 min | **$0.38** |
+| B `fit` | A10 | 10 min | $0.19 | 25 min | **$0.91** |
+| B `learnable-4b` | A10 | 15 min | $0.29 | 30 min | **$1.03** |
 | **A** | | **45 min** | **$0.89** | | **$2.07** |
-| **B** | | **30 min** | **$0.44** | | **$2.17** |
-| **A and B** | | | **$1.33** | | **$4.24** |
+| **B** | | **33 min** | **$0.50** | | **$2.32** |
+| **A and B** | | | **$1.39** | | **$4.40** |
 
 - **The times are estimates, not measurements.** A uses the estimate of `shared_check.py` for Kaggle. B assumes about twice the 2B times of the probe.
 - A hard stop bills CPU and memory at their upper limits, and adds two start-ups of 120 s and 60 s of slack for every attempt: A 2 attempts, B 3.
-- **In code:** nothing starts unless `--approve-usd` is above the hard stop of that job. All hard stops together must be at most $5. A ledger counts time over all attempts, every function has a timeout, retries are off, and each attempt is claimed once, as in the probe.
-- **Not in the hard stops:** building the image, a container that finds nothing to do, and the few cents of traffic for fetching results. A [workspace budget](https://modal.com/docs/guide/budgets) is an independent stop.
+- **In code:** nothing starts unless `--approve-usd` is above the hard stop of that job. All hard stops together, plus $0.50, must be at most $5. A ledger counts time over all attempts, every function has a timeout, retries are off, and each attempt is claimed once, as in the probe.
+- **Not in the hard stops, at most $0.50 by this estimate:** traffic for fetching results (under 1 GiB, $0.04), building the image ($0.05 allowed), and up to 8 container starts that do no work, at most $0.05 each. Such a start comes from repeating a finished command or from an extra restart by Modal. **So do not repeat commands more than needed.** With the hard stops this is $4.90.
+- The $0.50 is not enforced: no code can count these. A [workspace budget](https://modal.com/docs/guide/budgets) would be an independent stop, but it counts and stops everything in the workspace, including the owner's other apps.
 - A new run ID in a plan file starts new ledgers. That needs a new approval.
 
 ## Commands
@@ -92,10 +101,10 @@ uvx --python 3.12 modal@1.7.1 run --detach modal_checks_app.py::main --part spee
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-checks-runs modal-speed-1/speed results/modal-checks/speed
 
 # B. 4B. Read the fit report before approving learnable-4b.
-uvx --python 3.12 modal@1.7.1 run modal_checks_app.py::main --part 4b --job prepare --approve-usd 0.33
-uvx --python 3.12 modal@1.7.1 run --detach modal_checks_app.py::main --part 4b --job fit --approve-usd 0.88
+uvx --python 3.12 modal@1.7.1 run modal_checks_app.py::main --part 4b --job prepare --approve-usd 0.39
+uvx --python 3.12 modal@1.7.1 run --detach modal_checks_app.py::main --part 4b --job fit --approve-usd 0.92
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-checks-runs modal-4b-1/fit/report.json results/modal-checks/4b-fit.json
-uvx --python 3.12 modal@1.7.1 run --detach modal_checks_app.py::main --part 4b --job learnable-4b --approve-usd 0.99
+uvx --python 3.12 modal@1.7.1 run --detach modal_checks_app.py::main --part 4b --job learnable-4b --approve-usd 1.04
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-checks-runs modal-4b-1 results/modal-checks/4b
 ```
 

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 import modal
 
-from e10_data import HERE, check, read
+from e10_data import HERE, check, checksum, read
 from e10_modal import git_revision, image as e10_image
 from modal_checks import PLANS, approve, plan_of, run_4b, run_speed
 import shared_check
@@ -58,9 +58,11 @@ def prepare(part, approve_usd, tasks=None):
         ledger, state = sql_probe.open_ledger(folder, "prepare", **options), "failed"
         try:
             if tasks is not None:
-                path = Path(INPUTS) / "tasks.json"
-                path.write_bytes(tasks)
-                check_scoring(tasks_from(path, "dev_new", plan["tasks_sha256"])[0])   # Checks the hash first.
+                path, temporary = Path(INPUTS) / "tasks.json", Path(INPUTS) / "tasks.tmp"
+                temporary.write_bytes(tasks)
+                check(checksum(temporary) == plan["tasks_sha256"], "Task file differs from the plan")
+                temporary.replace(path)
+                check_scoring(tasks_from(path, "dev_new", plan["tasks_sha256"])[0])
             for name, model in plan["models"].items():
                 snapshot_download(model["repository"], revision=model["revision"], local_dir=f"/tmp/{name}",
                                   allow_patterns=list(model["files"]))

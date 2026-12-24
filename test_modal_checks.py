@@ -32,7 +32,7 @@ except ModuleNotFoundError as error:
 
 class CostTests(unittest.TestCase):
     def test_all_hard_stops_together_stay_within_five_dollars(self):
-        self.assertLessEqual(modal_checks.total_ceiling(), 5)
+        self.assertLessEqual(modal_checks.total_ceiling() + modal_checks.OUTSIDE_USD, 5)
         for part, jobs in modal_checks.JOBS.items():
             self.assertEqual(read(modal_checks.PLANS[part])["limits"]["total_usd"], 5.0)
             for job in jobs:
@@ -107,19 +107,44 @@ class SpeedTests(Tiny):
         ledger = read(self.root / "runs/speed/ledger.json")
         self.assertEqual([a["state"] for a in ledger["attempts"]], ["done"])
 
-    def test_nothing_starts_without_the_model_or_with_too_little_time_left(self):
-        script = 'BEGAN, BUNDLE, DIGEST = time.time(), "", "' + "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" + '"'
+    def speed_folder(self, **attempt):
+        """A runs folder with the model files of prepare and one earlier attempt."""
+        for name in read(modal_checks.PLANS["speed"])["models"]["2b"]["files"]:
+            (self.root / ".models/2b").mkdir(parents=True, exist_ok=True)
+            (self.root / ".models/2b" / name).touch()
+        folder = self.root / "speed"
+        folder.mkdir()
+        (folder / "ledger.json").write_text(json.dumps(dict(cap=3600, attempts=[attempt])))
+        self.stack.enter_context(patch.object(modal_checks, "bundle_files", lambda s: {}))
+        self.stack.enter_context(patch.object(modal_checks, "supervise", Mock(side_effect=AssertionError("started"))))
+        return folder, lambda: modal_checks.run_speed(self.root, "", approve_usd=3, inputs=self.root, owner="new")
+
+    def test_a_lost_attempt_is_charged_before_the_time_check(self):
+        folder, run = self.speed_folder(owner="a", start=0, beat=500, state="running")
+        with patch("time.time", lambda: 2000.0):       # Recorded 500 s, but it may have run 2000 s.
+            self.assertRaisesRegex(ValueError, "Only 1600 s", run)
+        first, second = read(folder / "ledger.json")["attempts"]
+        self.assertEqual((first["state"], first["beat"]), ("lost", 2000.0))
+        self.assertLess(second["beat"] - second["start"], 5)        # The refused attempt costs next to nothing.
+
+    def test_no_second_attempt_after_anything_was_measured(self):
+        folder, run = self.speed_folder(owner="a", start=0, beat=350, state="failed")
+        (folder / "attempt-1").mkdir()
+        (folder / "attempt-1/events-grpo.jsonl").write_text(json.dumps(dict(kind="warmup", arm="grpo")) + "\n")
+        self.assertRaisesRegex(ValueError, "new run ID", run)
+        self.assertEqual(len(read(folder / "ledger.json")["attempts"]), 1)
+
+    def test_packages_must_match_the_lock(self):
+        requirements = e10_data.HERE / "e10_requirements.txt"
+        pins = dict(line.split("==") for line in requirements.read_text().splitlines() if "==" in line)
+        modal_checks.check_packages(requirements, pins.__getitem__)
+        self.assertRaisesRegex(ValueError, "Package versions", modal_checks.check_packages, requirements,
+                               dict(pins, peft="0").__getitem__)
+
+    def test_nothing_starts_without_the_model(self):
         with patch.object(modal_checks, "bundle_files", lambda s: {}):
-            run = lambda: modal_checks.run_speed(self.root, script, approve_usd=3, inputs=self.root)
-            self.assertRaisesRegex(ValueError, "prepare", run)
-            for name in read(modal_checks.PLANS["speed"])["models"]["2b"]["files"]:
-                (self.root / ".models/2b").mkdir(parents=True, exist_ok=True)
-                (self.root / ".models/2b" / name).touch()
-            (self.root / "speed").mkdir()
-            (self.root / "speed/ledger.json").write_text(json.dumps(dict(cap=3600, attempts=[
-                dict(owner="a", start=0, beat=700, state="failed")])))
-            self.assertRaisesRegex(ValueError, "too few", run)
-        self.assertEqual(len(read(self.root / "speed/ledger.json")["attempts"]), 1)
+            self.assertRaisesRegex(ValueError, "prepare", modal_checks.run_speed, self.root, "", approve_usd=3, inputs=self.root)
+        self.assertFalse((self.root / "speed").exists())
 
 
 class LargeTests(Tiny):
@@ -164,6 +189,36 @@ class LargeTests(Tiny):
         with patch.object(modal_checks, "supervise", Mock(side_effect=AssertionError("paid twice"))):
             self.assertEqual(self.run_job("fit"), fit)
             self.assertEqual(self.run_job("learnable-4b"), learnable)
+
+    def test_the_optimizer_state_exists_before_the_largest_update(self):
+        seen, update = [], sql_train.grpo_update
+
+        def look(model, opt, params, *args, **kwargs):
+            seen.append(len(opt.state) == len(params))
+            return update(model, opt, params, *args, **kwargs)
+        with patch.object(sql_train, "grpo_update", look):
+            self.run_job("fit")
+        self.assertEqual(seen, [True, False])          # `stress`, then the one online update, which starts as before.
+
+    def test_a_memory_error_names_its_phase_also_at_loading(self):
+        with patch.object(sql_train, "load_policy", Mock(side_effect=torch.OutOfMemoryError())):
+            self.assertEqual(self.run_job("fit")["memory_error"], dict(phase="warmup", part=None))
+        load, calls = sql_train.load_policy, []
+
+        def second(*args, **kwargs):                   # The warm-up loads, `stress` does not.
+            calls.append(1)
+            if len(calls) > 1:
+                raise torch.OutOfMemoryError()
+            return load(*args, **kwargs)
+        with patch.object(sql_train, "load_policy", second):
+            self.assertEqual(self.run_job("fit", "other")["memory_error"], dict(phase="stress", part="load"))
+
+    def test_a_child_killed_from_outside_is_finished_and_not_paid_again(self):
+        with patch.object(modal_checks, "supervise", Mock(return_value=-9)) as child:
+            report = self.run_job("fit")
+            self.assertEqual(report["memory_error"], dict(phase="warmup", part="host"))
+            self.assertEqual(self.run_job("fit"), report)
+        child.assert_called_once()
 
     def test_out_of_memory_is_a_result(self):
         with patch.object(sql_train, "grpo_update", Mock(side_effect=torch.OutOfMemoryError())):

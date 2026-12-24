@@ -65,7 +65,7 @@
   ],
   "memory_mib": [
    8192,
-   16384
+   24576
   ],
   "prepare_seconds": 900,
   "seconds": {
@@ -76,7 +76,7 @@
  "estimate_seconds": {
   "prepare": 480,
   "fit": 600,
-  "learnable-4b": 700
+  "learnable-4b": 900
  },
  "prices_usd_per_second": {
   "source": "https://modal.com/pricing",
