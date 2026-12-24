@@ -1,6 +1,14 @@
 # Two small checks on Modal | Speed, and Qwen3.5-4B
 
-Written on 24 December 2026. **Prepared only. Nothing has run on Modal, and every step needs the owner's yes.** Both can run while E13 trains on Kaggle: they use no Kaggle quota, and they add new files only.
+Written on 24 December 2026. **Both parts ran once that day. B is finished. A failed on memory and is prepared for a second run, which has not started and needs the owner's yes.** They use no Kaggle quota and change nothing for E13.
+
+## Result of the first runs, 24 December 2026
+
+Code: merge commit `8309979`. Together they cost **$0.50** (billing report).
+
+- **A, fast update: failed.** With 700 tokens per pass it ran out of memory in float32, at the largest size in both arms and on a real batch in `grpo` (13.64 GiB allocated of 14.58, and 300 MiB more did not fit). So its gradients, steps and seconds were not measured.
+- **A, shared sampler: passed.** 0.61 of the old time, and log-probabilities within 0.000084.
+- **B, 4B: fits the A10 and passes the gate narrowly.** 28.0% mixed tasks, against 25% needed. Peak 15.30 GiB.
 
 | Part | Question | Where |
 |---|---|---|
@@ -9,7 +17,34 @@ Written on 24 December 2026. **Prepared only. Nothing has run on Modal, and ever
 
 ## A. Speed
 
-[`shared_check.py`](shared_check.py) runs unchanged: the same bundle that it builds for Kaggle, with the same steps, seed, limits, float32 and verdict rules. Only the place differs:
+### Second run: 500 tokens per pass instead of 700
+
+`sql_shared.py` now sets `max_tokens=500`. `sql_method.py`, and with it E13, keeps 700.
+
+**Why tokens alone mislead.** The linear attention pads the prompt and every answer to blocks of 64 tokens. Six answers of 76 tokens fill 768 places, eight of 50 only 512. [`pass_memory.py`](pass_memory.py) therefore runs the real 2B code without weights and counts the live tensors. It is 0.15 to 0.23 GiB below all eight passes measured on Kaggle T4s on 23 December.
+
+| Largest pass within 500 tokens, GiB | Prompts from 109 tokens, as in this check | From 100 tokens |
+|---|---:|---:|
+| Shape: prompt + answers x tokens | 130 + 5 x 74 | 104 + 6 x 66 |
+| Calculated: weights, LoRA, gradients, activations, logits | 12.36 | 12.54 |
+| Largest difference to a T4 | 0.23 | 0.23 |
+| AdamW state and one more copy of the LoRA weights | 0.10 | 0.10 |
+| **Peak** | **12.68** | **12.87** |
+| **Free of 14.56** (Kaggle, Modal has 14.58) | **1.88** | **1.69** |
+
+- **The longest sample fits:** 246 prompt tokens and 160 answer tokens are 406. The shortest prompt in the task sets looked at has 108 tokens.
+- **At 520 tokens** about 1.5 GiB would be left, with no room for error.
+- **Nothing large was left over from the step before.** The failed request of 300 MiB is one copy of the logits for 316 answer tokens. A pass of six answers up to 76 tokens with that many needs 13.92 GiB by the same calculation, and 13.93 were asked for. The exact shape was not saved, so this is strong evidence, not proof. The code also frees the cache of the sampler before each update, and the AdamW state is only 0.06 GiB.
+- **Allocator gaps are real, but smaller than the new reserve.** At the failure 0.69 GiB were reserved and unused, and about 0.14 GiB belonged to CUDA itself. They come from passes of different sizes within one update.
+- **Expected seconds per update, training part:** about 17 for `grpo` (10 to 21) and 10 for `positive` (5 to 16), against 14 and 8.5 with 700 tokens and about 80 to 90 with the old update. This is an estimate, from a fit to the 14 float32 times of 23 December and the passes that the same three batches need.
+
+**What changed in the check.** The largest update now contains the pass above and the longest samples, and starts with the AdamW state allocated. If one arm runs out of memory, the other one finishes. The verdict rules and all limits are the same.
+
+**The sampler is measured again.** Its old half draws the answers for the updates anyway. Leaving out the new half would save about 2 minutes, or $0.04, and would need a second kind of verdict.
+
+### How it runs
+
+[`shared_check.py`](shared_check.py) runs as for Kaggle: the same bundle, with the same steps, seed, limits, float32 and verdict rules. Only the place differs:
 
 - The pinned packages are already in the image, and the pinned 2B model is on a volume. So `e13_kernel.install` is replaced by a link to that model.
 - The results go to a volume, saved about every 30 seconds.
@@ -68,19 +103,17 @@ Prices from [modal.com/pricing](https://modal.com/pricing) on 24 December 2026, 
 
 | Job | Resources | Expected time | Expected cost | Time cap, all attempts | **Hard stop** |
 |---|---|---:|---:|---:|---:|
-| A `prepare` | CPU | 5 min | $0.02 | 30 min | **$0.30** |
-| A `speed` | 2 x T4 | 40 min | $0.87 | 60 min | **$1.78** |
-| B `prepare` | CPU | 8 min | $0.02 | 45 min | **$0.38** |
-| B `fit` | A10 | 10 min | $0.19 | 25 min | **$0.91** |
-| B `learnable-4b` | A10 | 15 min | $0.29 | 30 min | **$1.03** |
-| **A** | | **45 min** | **$0.89** | | **$2.07** |
-| **B** | | **33 min** | **$0.50** | | **$2.32** |
-| **A and B** | | | **$1.39** | | **$4.40** |
+| A `speed`, second run | 2 x T4 | 40 min | $0.87 | 60 min | **$1.78** |
+| A `prepare`, only if the model is gone | CPU | 5 min | $0.02 | 30 min | **$0.30** |
+| Already spent on 24 December | | | | | **$0.51** |
+| Kept free for what no hard stop covers | | | | | **$0.50** |
+| **Everything together** | | | | | **$3.08** |
 
-- **The times are estimates, not measurements.** A uses the estimate of `shared_check.py` for Kaggle. B assumes about twice the 2B times of the probe.
-- A hard stop bills CPU and memory at their upper limits, and adds two start-ups of 120 s and 60 s of slack for every attempt: A 2 attempts, B 3.
-- **In code:** nothing starts unless `--approve-usd` is above the hard stop of that job. All hard stops together, plus $0.50, must be at most $5. A ledger counts time over all attempts, every function has a timeout, retries are off, and each attempt is claimed once, as in the probe.
-- **Not in the hard stops, at most $0.50 by this estimate:** traffic for fetching results (under 1 GiB, $0.04), building the image ($0.05 allowed), and up to 8 container starts that do no work, at most $0.05 each. Such a start comes from repeating a finished command or from an extra restart by Modal. **So do not repeat commands more than needed.** With the hard stops this is $4.90.
+- **The time is an estimate.** Setup, warm-up and sampling were measured in the first run (about 8 minutes). The updates use the Kaggle times of 23 December.
+- **B cannot start again.** The code refuses it, so its hard stops no longer count. What it cost is in the money already spent, `spent` in `check_speed.json`.
+- A hard stop bills CPU and memory at their upper limits, and adds two start-ups of 120 s and 60 s of slack for every attempt, at most 2.
+- **In code:** nothing starts unless `--approve-usd` is above the hard stop of that job. The money spent, all hard stops that are left and $0.50 must together be at most $5. A ledger counts time over all attempts, every function has a timeout, retries are off, and each attempt is claimed once, as in the probe.
+- **Not in the hard stops, at most $0.50 by this estimate:** traffic for fetching results (under 1 GiB, $0.04), building the image ($0.05 allowed), and up to 8 container starts that do no work, at most $0.05 each. Such a start comes from repeating a finished command or from an extra restart by Modal. **So do not repeat commands more than needed.** It is in the $3.08.
 - The $0.50 is not enforced: no code can count these. A [workspace budget](https://modal.com/docs/guide/budgets) would be an independent stop, but it counts and stops everything in the workspace, including the owner's other apps.
 - A new run ID in a plan file starts new ledgers. That needs a new approval.
 
@@ -92,20 +125,10 @@ From a clean checkout of the merged commit, one at a time. Run each GPU job only
 # Free. Prints estimates and hard stops, without contacting Modal.
 .\.venv\Scripts\python.exe modal_checks.py
 
-# Free, for B only. Builds the task file on this computer in about two minutes.
-.\.venv\Scripts\python.exe sql_probe.py --build results/sql-probe/tasks.json
-
-# A. Speed
-uvx --python 3.12 modal@1.7.1 run modal_checks_app.py::main --part speed --job prepare --approve-usd 0.31
+# Second run of A. The model is still on the volume, so `prepare` is not needed. If it is gone, `speed` stops within a
+# minute and says so. Then run `--job prepare --approve-usd 0.31` first.
 uvx --python 3.12 modal@1.7.1 run --detach modal_checks_app.py::main --part speed --job speed --approve-usd 1.79
-uvx --python 3.12 modal@1.7.1 volume get llm-lab-checks-runs modal-speed-1/speed results/modal-checks/speed
-
-# B. 4B. Read the fit report before approving learnable-4b.
-uvx --python 3.12 modal@1.7.1 run modal_checks_app.py::main --part 4b --job prepare --approve-usd 0.39
-uvx --python 3.12 modal@1.7.1 run --detach modal_checks_app.py::main --part 4b --job fit --approve-usd 0.92
-uvx --python 3.12 modal@1.7.1 volume get llm-lab-checks-runs modal-4b-1/fit/report.json results/modal-checks/4b-fit.json
-uvx --python 3.12 modal@1.7.1 run --detach modal_checks_app.py::main --part 4b --job learnable-4b --approve-usd 1.04
-uvx --python 3.12 modal@1.7.1 volume get llm-lab-checks-runs modal-4b-1 results/modal-checks/4b
+uvx --python 3.12 modal@1.7.1 volume get llm-lab-checks-runs modal-speed-2/speed results/modal-checks/speed-2
 ```
 
 Building the `speed` job runs the task generator on this computer for about a minute. Only the bundle of `shared_check.py` is sent: 80 practice tasks and the warm-up prompts.
@@ -116,7 +139,7 @@ Building the `speed` job runs the task generator on this computer for about a mi
 
 ## Not verified
 
-- Nothing has run on Modal: not the image, the downloads, two T4s in one container, the model link, or the device name `Tesla T4` that the check requires.
-- Every 4B figure for memory, time and learning.
+- The fast update with 500 tokens on any GPU: its memory is calculated and its seconds are estimated.
+- Whether allocator gaps stay as small over a long run.
 - That the old 2B code and the current code give the same numbers. It follows from reading the changes, not from a new run.
 - CPU tests use a tiny random model. They do not show anything about memory or speed.

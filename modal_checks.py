@@ -1,4 +1,4 @@
-"""Two small checks on Modal. See MODAL_CHECKS.md. Prepared only: every run needs the owner's yes.
+"""Two small checks on Modal. See MODAL_CHECKS.md. 4b is finished, speed is prepared a second time. Every run needs the owner's yes.
 
 speed  shared_check.py as written, on two T4s in one container, one per arm. Only the place changes.
 4b     Does Qwen3.5-4B fit on an A10 in bfloat16, and can it learn the SQL tasks? Uses the probe's phases unchanged.
@@ -53,15 +53,22 @@ def ceiling(part, job):
         return sql_probe.ceiling(job)
 
 
+def spent():
+    """What earlier runs have cost, and the parts that are finished. approve refuses those, so they can cost no more."""
+    return read(PLANS["speed"])["spent"]
+
+
 def total_ceiling():
-    return sum(ceiling(part, job) for part, jobs in JOBS.items() for job in jobs)
+    """The hard stops of everything that can still start."""
+    return sum(ceiling(part, job) for part, jobs in JOBS.items() if part not in spent()["finished_parts"] for job in jobs)
 
 
 def approve(part, job, approve_usd):
-    """The hard stops of both parts together must fit the total, and the approval must cover the one of this job."""
+    """Money spent and all remaining hard stops must fit the total together, and the approval must cover the one of this job."""
     check(part in JOBS and job in JOBS[part], f"Choose from {JOBS}")
+    check(part not in spent()["finished_parts"], f"Not started. Part {part} is finished, and its cost is in the money already spent")
     total = min(read(path)["limits"]["total_usd"] for path in PLANS.values())
-    check(total_ceiling() + OUTSIDE_USD <= total, f"The two checks together could cost more than ${total:.2f}")
+    check(spent()["usd"] + total_ceiling() + OUTSIDE_USD <= total, f"The two checks together could cost more than ${total:.2f}")
     hard = ceiling(part, job)
     check(hard < approve_usd <= total,
           f"Not started. {part} {job} can cost up to ${hard:.2f}. Approve more than that, and at most ${total:.2f}")
@@ -76,6 +83,9 @@ def estimate(part, job):
 
 def show_cost():
     for part, jobs in JOBS.items():
+        if part in spent()["finished_parts"]:
+            print(f"{part}: finished. It cannot start again")
+            continue
         for job in jobs:
             seconds, usd = estimate(part, job)
             with plan_of(part) as plan:
@@ -83,7 +93,8 @@ def show_cost():
                 print(f"{part} {job}: expected {seconds / 60:.0f} min ${usd:.2f}. Hard stop ${sql_probe.ceiling(job):.2f}, "
                       f"{sql_probe.time_cap(job) / 60:.0f} min over at most {attempts} attempts")
         print(f"{part}: expected ${sum(estimate(part, j)[1] for j in jobs):.2f}, at most ${sum(ceiling(part, j) for j in jobs):.2f}")
-    print(f"Both: hard stops ${total_ceiling():.2f}, plus ${OUTSIDE_USD:.2f} kept free for what they cannot stop")
+    print(f"Together: ${spent()['usd']:.2f} spent, hard stops ${total_ceiling():.2f}, and ${OUTSIDE_USD:.2f} kept free for what they "
+          f"cannot stop. At most ${spent()['usd'] + total_ceiling() + OUTSIDE_USD:.2f}")
 
 
 # ---- speed ----

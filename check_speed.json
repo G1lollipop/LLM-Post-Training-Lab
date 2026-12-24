@@ -1,6 +1,13 @@
 {
  "experiment": "Shared-prompt check on Modal T4s",
- "run_id": "modal-speed-1",
+ "run_id": "modal-speed-2",
+ "spent": {
+  "source": "Modal billing report of 24 December 2026, all of llm-lab-checks: 18.0511 - 17.5478, rounded up",
+  "usd": 0.51,
+  "finished_parts": [
+   "4b"
+  ]
+ },
  "models": {
   "2b": {
    "repository": "Qwen/Qwen3.5-2B",

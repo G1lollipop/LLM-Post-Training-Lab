@@ -1,4 +1,6 @@
-"""One private Kaggle measurement of sql_shared.py on two T4s, in float32. Written on 23 December 2026, not started.
+"""One private measurement of sql_shared.py on two T4s, in float32. Written on 23 December 2026 for Kaggle.
+
+It ran once, on Modal on 24 December: the sampler passed, the update ran out of memory at 700 tokens. See MODAL_CHECKS.md.
 
 It is an engineering check and no experiment. It uses practice seed 0, which E13 does not use, and compares no arms.
 **It needs Herbert's yes and GPU quota:** about 0.7 h expected, 0.9 h if slow, 1.0 h at most. E13 uses the same quota.
@@ -7,19 +9,20 @@ It is an engineering check and no experiment. It uses practice seed 0, which E13
     kaggle kernels push -p FOLDER -t 3600 --accelerator NvidiaTeslaT4
     python shared_check.py rehearse FOLDER                 # the same program with a tiny model on the CPU
 
-Each T4 takes one arm. Seconds as measured on 23 December, sampling with the shared prompt is estimated:
+Each T4 takes one arm. Seconds, measured on Modal on 24 December for the first four rows and estimated from the Kaggle runs
+of 23 December for the others:
 
-    setup, packages and model                                   120
-    16 warm-up updates, so that answers are partly right        235
-    5 of the 10 task batches, old and new sampler               310
-    new sampler, longest prompt, every answer at the cap         40
-    one fast update of the largest size                          60  (a guess, never measured)
-    gradients of the old and the fast update, three batches     280
-    8 matched steps: old, old with 8 rows, fast                1410
-    in all, about                                              2460
+    setup and model                                              25  (about 120 on Kaggle, with the packages)
+    16 warm-up updates, so that answers are partly right        215
+    5 of the 10 task batches, old and new sampler               230
+    new sampler, longest prompt, every answer at the cap         35
+    one fast update of the largest size                          65  (never measured)
+    gradients of the old and the fast update, three batches     305
+    8 matched steps: old, old with 8 rows, fast                1545
+    in all, about                                              2420
 
 The steps start only if the time left covers all of them. The workers are stopped RESERVE seconds before the end, so the
-verdict always has its time. result.json says for each part `failed` if a known number breaks a limit, otherwise
+verdict always has its time. An arm that runs out of memory stops, and the other one goes on. result.json says for each part `failed` if a known number breaks a limit, otherwise
 `incomplete` if a number is missing, repeated or nonfinite, otherwise `passed`. If the installation fails, it has the reason.
 No reward, answer or number of right answers is written or printed.
 
@@ -46,6 +49,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import traceback
 import zipfile
 
 # Limits, fixed before the run.
@@ -63,6 +67,7 @@ SEED, LR = 0, 1e-4        # The largest learning rate of E13.
 BATCHES, GRADIENTS, MATCHED, WARMUP = 10, 3, 8, 16
 SIZE, GROUP, CAP, MICRO = 8, 8, 160, 16
 BUDGET, RESERVE = 3500, 120
+MEMORY = 3                # Exit code of a worker that ran out of memory. The other one goes on.
 METHODS = ("old", "old8", "fast")
 OUT = Path("/kaggle/working")
 
@@ -149,7 +154,8 @@ def session(tmp, began):
             workers.append(subprocess.Popen([python, "-u", tmp / "shared_check.py", "work", arm, str(out), str(stop)], cwd=tmp,
                                             env=dict(env, CUDA_VISIBLE_DEVICES="-1" if rehearse else str(gpu))))
         while time.time() < stop and any(w.poll() is None for w in workers):
-            if any(w.poll() for w in workers):         # Without one arm nothing can pass. Save the quota.
+            # Without one arm nothing can pass. Save the quota, except after a memory error: then the other arm still counts.
+            if any(w.poll() not in (None, 0, MEMORY) for w in workers):
                 break
             time.sleep(1)
     except Exception as error:                         # Before any training, so the text cannot tell a result.
@@ -292,14 +298,31 @@ def compare_samples(first, second):
     return dict(difference=difference, compared=compared, tokens=tokens, diverged=diverged)
 
 
+def largest_pass(shortest, longest, group, cap, limit):
+    """(prompt tokens, answers, tokens per answer) of the pass that needs the most memory within `limit` tokens.
+
+    It is not simply a full one. The linear attention pads the prompt and every answer to blocks of 64 tokens, so five answers
+    of 74 tokens need more than eight of 46. The weights are MiB in float32, fitted to pass_memory.py. They only choose the shape.
+    """
+    def padded(n):
+        return math.ceil(n / 64) * 64
+
+    def need(shape):
+        prompt, answers, width = shape                 # The last token of an answer is only a label.
+        return 6.4 * prompt + 1.5 * padded(prompt) + answers * (5.5 * (width - 1) + 2 * padded(width - 1) + 2.8 * width + 9.6)
+    return max(((p, n, min(cap, (limit - p) // n)) for p in range(shortest, min(longest, limit - 1) + 1)
+                for n in range(1, min(group, limit - p) + 1)), key=need)
+
+
 def largest_batch(prompts, groups, group, cap, limit):
-    """The longest prompts, cut so that whole answers at the cap fill a pass of `limit` tokens, each with `group` such answers."""
+    """`groups` groups of `group` answers. Most contain the pass that needs the most memory. The last quarter has the longest
+    prompts with every answer at the cap, the longest samples there are."""
     longest = sorted(prompts, key=len, reverse=True)[:groups]
-    # The longest prompt is not the worst case: 246 tokens leave room for two answers of 160, a pass of 566. With 220 tokens
-    # a third one fits, and the pass has all 700.
-    size = limit - math.ceil((limit - len(longest[0])) / cap) * cap
-    longest = [p[:size] for p in longest]
-    return [(p + (p * cap)[:cap], [0] * len(p) + [1] * cap) for p in longest for _ in range(group)]
+    size, _, width = largest_pass(len(min(prompts, key=len)), len(longest[0]), group, cap, limit)
+    full = max(1, groups // 4)
+    # The end of a prompt has the question, so cut prompts still differ.
+    rows = [(p, cap) for p in longest[:full]] + [(p[-size:], width) for p in longest[full:]]
+    return [(p + (p * n)[:n], [0] * len(p) + [1] * n) for p, n in rows[::-1] for _ in range(group)]
 
 
 def survive(measured, run):
@@ -410,8 +433,12 @@ def work(arm, out, stop):
             for m, _ in json.loads((here / "warmup.json").read_text(encoding="utf-8"))]
         sequences = largest_batch(extra, size, group, cap, limit)
         opt = torch.optim.AdamW(params, lr=LR, weight_decay=0.)
-        note(kind="worst", arm=arm, **survive(measured, lambda: sql_update.online_update(
-            model, opt, params, sequences, torch.ones(len(sequences)), tok.pad_token_id, diagnosed=True, max_tokens=limit)))
+        for p in params:                               # A step without gradient changes no weight. It allocates the state of
+            p.grad = torch.zeros_like(p)               # AdamW, which every update but the first of a run has.
+        opt.step()
+        found = survive(measured, lambda: sql_update.online_update(
+            model, opt, params, sequences, torch.ones(len(sequences)), tok.pad_token_id, diagnosed=True, max_tokens=limit))
+        note(kind="worst", arm=arm, reserved=sql_train.peak()["reserved"], **found)
         opt.zero_grad(set_to_none=True)
         model.set_adapter("default")                   # A memory error can leave the reference active.
 
@@ -473,12 +500,17 @@ def work(arm, out, stop):
         _, seconds, peak = measured("new", lambda: sql_train.sample_to_cap(
             sql_shared.SharedPrompt(model, group), tok, [prompt] * (size * group), cap, e12_train.TEMP))
         note(kind="cap", arm=arm, seconds=seconds, peak=peak)
+        origin = [p.detach().cpu().clone() for p in params]
+        worst()                                        # Needs no answers, so it runs even if the other arm has stopped.
         doing, paths = "waiting", [here / f"samples-{n}.json" for n in range(BATCHES)]
-        while not all(p.exists() for p in paths):      # The session stops both workers if one fails.
+        others = [out / f"events-{a}.jsonl" for a in ARMS if a != arm]
+        while not all(p.exists() for p in paths):      # The session stops both workers if one fails, but not for lack of memory.
+            stopped = any(e["kind"] == "error" for p in others for e in load(p))
+            if stopped and not all(p.exists() for p in paths):
+                note(kind="skipped", part="update", reason="the other arm stopped before its answers were complete")
+                return
             time.sleep(1)
         data = [(s, torch.tensor(r, dtype=torch.float)) for s, r in (json.loads(p.read_text()) for p in paths)]
-        origin = [p.detach().cpu().clone() for p in params]
-        worst()
         slowest = gradients(data)                      # Puts the weights back first.
         needed = MATCHED * (2.1 * slowest["old"] + slowest["fast"]) * 1.1 + 60 * (not rehearse)
         if time.time() + needed > stop:
@@ -486,7 +518,10 @@ def work(arm, out, stop):
         else:
             steps(data)
     except BaseException as error:
-        note(kind="error", arm=arm, doing=doing, type=type(error).__name__)
+        note(kind="error", arm=arm, doing=doing, type=type(error).__name__, **sql_train.peak())
+        if isinstance(error, torch.OutOfMemoryError):
+            traceback.print_exc()
+            raise SystemExit(MEMORY)
         raise
 
 

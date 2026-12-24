@@ -32,8 +32,15 @@ except ModuleNotFoundError as error:
 
 class CostTests(unittest.TestCase):
     def test_all_hard_stops_together_stay_within_five_dollars(self):
-        self.assertLessEqual(modal_checks.total_ceiling() + modal_checks.OUTSIDE_USD, 5)
+        spent = modal_checks.spent()
+        self.assertGreaterEqual(spent["usd"], 18.0511 - 17.5478)       # The first runs, from the billing report.
+        self.assertLessEqual(spent["usd"] + modal_checks.total_ceiling() + modal_checks.OUTSIDE_USD, 5)
+        self.assertNotEqual(read(modal_checks.PLANS["speed"])["run_id"], "modal-speed-1")      # It has its result.
+        for job in modal_checks.JOBS["4b"]:            # Finished. Its hard stops are not in the total, so it must not start.
+            self.assertRaisesRegex(ValueError, "finished", modal_checks.approve, "4b", job, 4.99)
         for part, jobs in modal_checks.JOBS.items():
+            if part == "4b":
+                continue
             self.assertEqual(read(modal_checks.PLANS[part])["limits"]["total_usd"], 5.0)
             for job in jobs:
                 hard = modal_checks.ceiling(part, job)
@@ -46,8 +53,8 @@ class CostTests(unittest.TestCase):
         self.assertRaisesRegex(ValueError, "Not started", modal_checks.run_speed, "x", "", approve_usd=0, inputs="x")
 
     def test_a_larger_plan_is_refused(self):
-        with patch.object(modal_checks, "ceiling", lambda part, job: 1.01):
-            self.assertRaisesRegex(ValueError, "together", modal_checks.approve, "4b", "fit", 2)
+        with patch.object(modal_checks, "ceiling", lambda part, job: 2.0):     # 4.50 with the reserve, 5.01 with the money spent.
+            self.assertRaisesRegex(ValueError, "together", modal_checks.approve, "speed", "speed", 3)
 
     def test_the_plans_keep_the_recipes_of_the_probe(self):
         probe, speed, large = (read(p) for p in (sql_probe.PLAN, *modal_checks.PLANS.values()))
@@ -173,6 +180,8 @@ class LargeTests(Tiny):
                 (sql_score, "SAVED_HASHES", self.root / "hashes.json"), (modal_checks, "supervise", here)):
             self.stack.enter_context(patch.object(target, name, value))
         self.stack.enter_context(patch.dict(modal_checks.PLANS, {"4b": self.root / "plan.json"}))
+        # As before the first run, when the part could still start.
+        self.stack.enter_context(patch.object(modal_checks, "spent", lambda: dict(usd=0, finished_parts=[])))
         self.stack.enter_context(redirect_stdout(io.StringIO()))
 
     def run_job(self, job, runs="runs"):
@@ -233,11 +242,14 @@ class AppTests(unittest.TestCase):
         main = modal_checks_app.main.info.raw_f
         with patch.object(modal_checks_app, "fit") as fit, patch.object(modal_checks_app, "speed") as speed, \
                 patch.object(modal_checks_app, "git_revision", lambda: "abc"), redirect_stdout(io.StringIO()):
-            self.assertRaisesRegex(ValueError, "Not started", main, "4b", "fit", 0.5)
+            self.assertRaisesRegex(ValueError, "finished", main, "4b", "fit", 1)
             fit.spawn.assert_not_called()
-            main("4b", "fit", 1)
-            fit.spawn.assert_called_once_with(1)
             self.assertRaisesRegex(ValueError, "Not started", main, "speed", "speed", 1)
             speed.spawn.assert_not_called()
             with patch.object(modal_checks_app, "git_revision", lambda: "abc-dirty"):
-                self.assertRaisesRegex(ValueError, "Commit", main, "4b", "fit", 1)
+                self.assertRaisesRegex(ValueError, "Commit", main, "speed", "speed", 2)
+            speed.spawn.assert_not_called()
+            with patch.object(modal_checks_app.shared_check, "build",
+                              lambda folder, owner: Path(folder, "kernel.py").write_text("bundle")):
+                main("speed", "speed", 2)
+            speed.spawn.assert_called_once_with(2, "bundle")
