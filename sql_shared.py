@@ -19,7 +19,9 @@ from sql_method import PROPOSED
 import sql_train
 
 SAMPLER = "shared_prompt"
-UPDATE = dict(PROPOSED, dtype="float32")
+# 700 tokens ran out of memory on a T4. The largest pass of 500 needs at most 12.9 of its 14.56 GiB by calculation, and the
+# longest sample has 246 + 160 = 406 tokens. See pass_memory.py and MODAL_CHECKS.md.
+UPDATE = dict(PROPOSED, dtype="float32", max_tokens=500)
 _sample = sql_train.sample
 
 

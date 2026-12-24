@@ -338,14 +338,40 @@ class Verdict(unittest.TestCase):
             self.assertEqual((result["update"]["state"], result["sampling"]["state"]), (expected, "passed"))
             self.assertEqual(result["update"]["broken"], ["free GiB"] * (expected == "failed"))
 
-    def test_largest_update_fills_its_passes(self):
-        limit = sql_shared.UPDATE["max_tokens"]
-        prompts = [[i] * n for i, n in enumerate((90, 246, 242, 243, 244, 242, 245, 242, 246, 200))]  # As long as the real ones.
-        batch = shared_check.largest_batch(prompts, shared_check.SIZE, shared_check.GROUP, shared_check.CAP, limit)
-        self.assertEqual([sum(flags) for _, flags in batch], [160] * 64)
-        passes = [len(prompt) + len(answers) * max(map(len, answers))
+    def test_largest_update_has_the_largest_pass_and_the_longest_sample(self):
+        c, limit = shared_check, sql_shared.UPDATE["max_tokens"]
+        prompts = [[i] * n for i, n in enumerate((109, 246, 242, 243, 244, 242, 245, 242, 246, 200))]  # As long as the real ones.
+        batch = c.largest_batch(prompts, c.SIZE, c.GROUP, c.CAP, limit)
+        self.assertEqual(len(batch), 64)
+        passes = [(len(prompt), len(answers), max(map(len, answers)))
                   for prompt, answers, _ in sql_update.batches(batch, range(len(batch)), limit)]
-        self.assertEqual((max(passes), passes.count(700), len(passes)), (700, 16, 24))
+        self.assertEqual(passes.count((130, 5, 74)), 6)    # The highest of the shapes traced with pass_memory.py.
+        self.assertEqual(passes.count((246, 1, 160)), 16)  # The longest sample there is.
+        self.assertEqual(c.largest_pass(109, 246, c.GROUP, c.CAP, limit), (130, 5, 74))
+
+    def test_an_answer_is_padded_to_blocks_of_64(self):
+        """The reason why the largest pass is not simply a full one."""
+        self.assertEqual(shared_check.largest_pass(246, 246, 8, 65, 1000), (246, 8, 65))
+        self.assertEqual(shared_check.largest_pass(200, 200, 8, 160, 530), (200, 5, 66))    # Not (200, 8, 41).
+
+    def test_only_a_memory_error_lets_the_other_arm_finish(self):
+        worker = """import json, sys, time
+arm, out = sys.argv[2:4]
+if arm == "grpo":
+    sys.exit(CODE)
+time.sleep(3)
+open(out + "/events-positive.jsonl", "w").write(json.dumps(dict(kind="start", arm=arm, memory=1)) + "\\n")
+"""
+        for code in (shared_check.MEMORY, 1):
+            with TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+                tmp = Path(folder)
+                (tmp / "tiny.py").write_text("import pathlib, sys\npathlib.Path(sys.argv[1], '.models/Qwen3.5-0.8B').mkdir(parents=True)")
+                (tmp / "shared_check.py").write_text(worker.replace("CODE", str(code)))
+                with patch.dict("os.environ", SHARED_OUT=folder):
+                    shared_check.session(tmp, time.time())
+                first, second = read(tmp / "result.json")["exit_codes"]
+                self.assertEqual((first, second == 0, (tmp / "events-positive.jsonl").exists()),
+                                 (code, code == shared_check.MEMORY, code == shared_check.MEMORY))
 
     def test_one_rare_first_difference_is_allowed(self):
         for flips, expected in (([1], "passed"), ([4, 5, 5, 5], "passed"), ([5, 5, 5, 6], "failed"), ([64], "failed")):
