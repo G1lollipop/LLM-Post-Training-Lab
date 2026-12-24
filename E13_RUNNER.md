@@ -114,20 +114,21 @@ The owner freezes the ordered seeds in `run/roster.json` before opening any fina
 | `f1` | The first final session failed in setup or was lost, and `final` says `Missing or changed final prompts` | Sends the same frozen roster and prompts again, both checked by hash |
 | `f2` | All ten pairs are finished, and `final` says `Speed limit reached` | Starts the final session for all ten seeds |
 
-Run the tool from a second checkout and point it at the frozen one, with the experiment's Python environment:
+Run the tool from its own checkout, the one that holds `e13_recover.py`, with the experiment's Python environment. Point `--checkout` at the frozen checkout. Never copy the tool into the frozen checkout, and never pull or switch branches there. For example, for `f2`:
 
 ```text
-python e13_recover.py f1 --checkout FROZEN --owner OWNER --approve-plan SHA256 --reason "what happened"
+cd RECOVERY_CHECKOUT
+python e13_recover.py f2 --checkout FROZEN --owner OWNER --approve-plan SHA256 --reason "all ten pairs done, final refused as too slow"
 ```
 
-This is a dry run: it checks the state, reads Kaggle and shows the session it would start. Add `--apply` to submit it. Then continue in the frozen checkout with `download` and `score` as usual. Every call is recorded with its reason in `e13-kaggle/PLAN_HASH/recovery/`. Back that folder up with the rest.
+For the other case, write `f1` instead of `f2`. This is a dry run: it checks the state, reads Kaggle and shows the session it would start. Add `--apply` to submit it. Then continue in the frozen checkout with `download` and `score` as usual. Every call is recorded with its reason in `e13-kaggle/PLAN_HASH/recovery/`. Back that folder up with the rest.
 
 The tool refuses any code other than the frozen one (commit 599513c) and any other state. It never scores twice, changes a roster or raises the 45 hour limit, and two failed final sessions remain the end. `f1` therefore gives one more attempt, not more. Run it only after the failed session is settled. It replaces up to three checks in a private copy of the frozen functions; the files stay as they are.
 
 ### Avoid these cases
 
 - **Before `final`:** check that the network works and that enough quota is left, both this week (at least 3 hours) and under the 45 hour limit.
-- **Failed setup or lost session (F1):** if Kaggle shows an error but the session has output, use `download`. Use `lost` only if there is nothing to download. A session marked lost cannot be downloaded later.
+- **A final session shown as `ERROR` (F1):** first wait until it has ended. Then check its Output tab on Kaggle and try `download`. Use `lost` only if there is really no output, because `lost` throws away usable answers and an attempt. A session marked lost cannot be downloaded later.
 - **Speed limit (F2) and hours:** run no other GPU work on the account until the final answers are downloaded. A drop in the quota counts as hours of E13.
 - **A lost final session (F3)** is charged the whole reservation, up to 11.5 hours. With about 34 hours used, that can end the limit, and the tool cannot help.
 - **Scoring (F5):** score on an idle, plugged-in computer that does not sleep. A query that runs out of wall-clock time scores 0 for good.

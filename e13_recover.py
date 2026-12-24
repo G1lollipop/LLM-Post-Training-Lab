@@ -148,11 +148,13 @@ def note(base, entry):
     """One new file per entry, beside the state. No history read looks here."""
     folder = base/"recovery"
     folder.mkdir(exist_ok=True)
-    number = len(list(folder.glob("*.json")))
+    number = max((int(p.stem) for p in folder.glob("*.json") if p.stem.isdigit()), default=-1) + 1
     entry = dict(entry, time=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                  tool_sha256=hashlib.sha256(Path(__file__).read_bytes().replace(b"\r\n", b"\n")).hexdigest())
-    with (folder/f"{number:03}.json").open("x", encoding="utf-8") as stream:
+    temporary = folder/f"{number:03}.tmp"
+    with temporary.open("w", encoding="utf-8") as stream:
         json.dump(entry, stream, indent=1)
+    temporary.replace(folder/f"{number:03}.json")       # A record is whole or absent. The owner lock is held.
 
 
 def recover(case, checkout, name, approved, reason, apply=False, api=None):

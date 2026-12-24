@@ -223,6 +223,21 @@ class SetupAndLost(Harness):
     def test_before_the_first_launch(self):
         self.refused("f1", "No E13 state")
 
+    def test_records_survive_a_missing_file_and_a_broken_write(self):
+        self.train()
+        for _ in range(3):
+            self.refused("f1", "No final session", apply=False)
+        folder = self.base/"recovery"
+        (folder/"001.json").unlink()
+        self.refused("f1", "No final session", apply=False)
+        names = ["000.json", "002.json", "003.json"]
+        self.assertEqual(sorted(p.name for p in folder.glob("*.json")), names)
+        with patch.object(recover.json, "dump", side_effect=KeyboardInterrupt):
+            self.assertRaises(KeyboardInterrupt, self.tool, "f1")
+        self.assertEqual(sorted(p.name for p in folder.glob("*.json")), names)   # No half record.
+        self.refused("f1", "No final session", apply=False)
+        self.assertEqual(len(self.log()), 4)
+
     def test_nothing_sent(self):
         self.train()
         self.refused("f1", "No final session was sent")
