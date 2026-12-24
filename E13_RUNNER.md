@@ -104,3 +104,41 @@ python e13_kaggle.py score
 The owner freezes the ordered seeds in `run/roster.json` before opening any final task. The final payload contains only IDs and templated questions with table definitions. Only after all answers of all included models are verified can local scoring start. A pause during generation requires another final session and download. The second script attaches the verified parent and sends no prompts. If the original prompt transfer was lost without a verified copy, stop for review. A local interruption resumes the saved scoring batches. Once the complete receipt exists, read it directly. The command refuses another scoring.
 
 **Departure from the plan.** Only if Herbert explicitly decides to end early without seeing either arm's results, add `--approve-reduced` to the final command. It freezes the longest completed prefix starting at seed 61, with at least two pairs. A gap excludes all later pairs. No more training or additions are possible. The report lists the seeds and flags the departure.
+
+## Recovery
+
+[`e13_recover.py`](e13_recover.py) is for two dead ends of the final scoring. **Use it only if one of them really happened and Herbert approved it.** It is not part of the frozen experiment.
+
+| Case | What you see | What the tool does |
+|---|---|---|
+| `f1` | The first final session failed in setup or was lost, and `final` says `Missing or changed final prompts` | Sends the same frozen roster and prompts again, both checked by hash |
+| `f2` | All ten pairs are finished, and `final` says `Speed limit reached` | Starts the final session for all ten seeds |
+
+Run the tool from a second checkout and point it at the frozen one, with the experiment's Python environment:
+
+```text
+python e13_recover.py f1 --checkout FROZEN --owner OWNER --approve-plan SHA256 --reason "what happened"
+```
+
+This is a dry run: it checks the state, reads Kaggle and shows the session it would start. Add `--apply` to submit it. Then continue in the frozen checkout with `download` and `score` as usual. Every call is recorded with its reason in `e13-kaggle/PLAN_HASH/recovery/`. Back that folder up with the rest.
+
+The tool refuses any code other than the frozen one (commit 599513c) and any other state. It never scores twice, changes a roster or raises the 45 hour limit, and two failed final sessions remain the end. `f1` therefore gives one more attempt, not more. Run it only after the failed session is settled. It replaces up to three checks in a private copy of the frozen functions; the files stay as they are.
+
+### Avoid these cases
+
+- **Before `final`:** check that the network works and that enough quota is left, both this week (at least 3 hours) and under the 45 hour limit.
+- **Failed setup or lost session (F1):** if Kaggle shows an error but the session has output, use `download`. Use `lost` only if there is nothing to download. A session marked lost cannot be downloaded later.
+- **Speed limit (F2) and hours:** run no other GPU work on the account until the final answers are downloaded. A drop in the quota counts as hours of E13.
+- **A lost final session (F3)** is charged the whole reservation, up to 11.5 hours. With about 34 hours used, that can end the limit, and the tool cannot help.
+- **Scoring (F5):** score on an idle, plugged-in computer that does not sleep. A query that runs out of wall-clock time scores 0 for good.
+
+### F3 is not solved
+
+No rule was changed for it. The choices, for Herbert:
+
+| Option | Effect | Cost |
+|---|---|---|
+| Keep the rules | If the week has only 3 to 4 quota hours left at launch, the frozen code already reserves only that. 34 hours used plus a lost 3.2 hour session still allows a retry | Depends on timing. Do not use up quota on purpose: it counts as E13 hours |
+| Reserve about 3 hours for a final session | One lost session no longer ends the limit | `reserve` changes, and history recomputes it. Every later command, `score` included, would need the replacement |
+| Charge a lost final session with Kaggle's measured quota | Only real hours count | `receipt` changes, with the same effect on later commands. Kaggle can post hours late, so it can undercharge |
+| Raise the 45 hour limit | Not possible here | The limit is part of the hashed plan |
