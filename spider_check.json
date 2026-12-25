@@ -1,0 +1,473 @@
+{
+ "source": {
+  "sha256": "00636695dabed6b5f4b8328a16b13e069a2f16591d5efcce57660669c85b121b",
+  "sqlite": "3.55.0",
+  "python": "3.12.16"
+ },
+ "limits": {
+  "timeout_seconds": 5,
+  "max_rows": 10000,
+  "max_bytes": 2097152,
+  "max_sql_length": 4000,
+  "progress_steps": 1000,
+  "memory_mb": 512
+ },
+ "splits": {
+  "train": {
+   "questions": 7000,
+   "databases": 140,
+   "different_queries": 3981,
+   "not_ok": {
+    "missing_schema": 1,
+    "result_too_large": 6,
+    "runtime_error": 2
+   },
+   "slower_than_1s": 6,
+   "slowest_seconds": 2.0,
+   "more_than_100_rows": 160,
+   "most_rows": 9959,
+   "empty": 254,
+   "empty_null_or_zero": 329,
+   "ordered": 1591,
+   "open_result": 265,
+   "open_only_in_order": 149,
+   "open_with_limit": 110,
+   "limit_without_order_by": 0,
+   "copy_failed": 0,
+   "differs_without_rounding": 0,
+   "repeated_questions": 10,
+   "of_these_with_another_query": 1,
+   "difficulty": {
+    "easy": 1694,
+    "medium": 2777,
+    "hard": 1461,
+    "extra": 1068
+   },
+   "schema_and_question_tokens": {
+    "median": 223,
+    "p95": 852,
+    "p99": 1765,
+    "max": 1791
+   }
+  },
+  "others": {
+   "questions": 1659,
+   "databases": 6,
+   "different_queries": 750,
+   "not_ok": {},
+   "slower_than_1s": 0,
+   "slowest_seconds": 0.0,
+   "more_than_100_rows": 0,
+   "most_rows": 1,
+   "empty": 1362,
+   "empty_null_or_zero": 1659,
+   "ordered": 175,
+   "open_result": 0,
+   "open_only_in_order": 0,
+   "open_with_limit": 0,
+   "limit_without_order_by": 0,
+   "copy_failed": 0,
+   "differs_without_rounding": 0,
+   "repeated_questions": 33,
+   "of_these_with_another_query": 0,
+   "difficulty": {
+    "extra": 687,
+    "hard": 461,
+    "easy": 289,
+    "medium": 222
+   },
+   "schema_and_question_tokens": {
+    "median": 367,
+    "p95": 529,
+    "p99": 535,
+    "max": 546
+   }
+  },
+  "dev": {
+   "questions": 1034,
+   "databases": 20,
+   "different_queries": 564,
+   "not_ok": {
+    "result_too_large": 2
+   },
+   "slower_than_1s": 0,
+   "slowest_seconds": 1.0,
+   "more_than_100_rows": 35,
+   "most_rows": 2217,
+   "empty": 49,
+   "empty_null_or_zero": 75,
+   "ordered": 229,
+   "open_result": 38,
+   "open_only_in_order": 14,
+   "open_with_limit": 20,
+   "limit_without_order_by": 0,
+   "copy_failed": 0,
+   "differs_without_rounding": 0,
+   "repeated_questions": 0,
+   "of_these_with_another_query": 0,
+   "difficulty": {
+    "easy": 248,
+    "medium": 446,
+    "hard": 174,
+    "extra": 166
+   },
+   "schema_and_question_tokens": {
+    "median": 206,
+    "p95": 680,
+    "p99": 689,
+    "max": 702
+   }
+  },
+  "test": {
+   "questions": 2147,
+   "databases": 40,
+   "different_queries": 1187,
+   "not_ok": {
+    "result_too_large": 8
+   },
+   "slower_than_1s": 0,
+   "slowest_seconds": 0.7,
+   "more_than_100_rows": 16,
+   "most_rows": 2431,
+   "empty": 54,
+   "empty_null_or_zero": 76,
+   "ordered": 494,
+   "open_result": 84,
+   "open_only_in_order": 61,
+   "open_with_limit": 19,
+   "limit_without_order_by": 0,
+   "copy_failed": 0,
+   "differs_without_rounding": 2,
+   "repeated_questions": 0,
+   "of_these_with_another_query": 0,
+   "difficulty": {
+    "easy": 470,
+    "medium": 857,
+    "hard": 463,
+    "extra": 357
+   },
+   "schema_and_question_tokens": {
+    "median": 166,
+    "p95": 755,
+    "p99": 788,
+    "max": 804
+   }
+  }
+ },
+ "databases_without_rows": {
+  "train": 1,
+  "others": 6,
+  "dev": 0,
+  "test": 0
+ },
+ "median_rows_per_database": {
+  "train": 42,
+  "others": 0,
+  "dev": 40,
+  "test": 37
+ },
+ "shared_databases": {
+  "others and train": 0,
+  "others and test": 0,
+  "dev and train": 0,
+  "dev and others": 0,
+  "dev and test": 0,
+  "test and train": 0
+ },
+ "questions_also_in_dev_or_test": {
+  "train": 39,
+  "others": 1
+ },
+ "databases_half_shared_with_train": {
+  "dev": 1,
+  "test": 3
+ },
+ "excluded": {
+  "questions": 724,
+  "by_reason": {
+   "open_result": 265,
+   "empty_null_or_zero": 329,
+   "question_in_dev_or_test": 39,
+   "in_bird_dev": 94,
+   "repeated_question": 10,
+   "not_ok": 9
+  },
+  "databases_without_usable_questions": 3
+ },
+ "parts": {
+  "held_out": {
+   "databases": 30,
+   "questions_before": 1213,
+   "questions": 1133,
+   "different_queries": 681,
+   "difficulty": {
+    "easy": 266,
+    "medium": 462,
+    "hard": 237,
+    "extra": 168
+   },
+   "percent": {
+    "easy": 23,
+    "medium": 41,
+    "hard": 21,
+    "extra": 15
+   }
+  },
+  "supervised": {
+   "databases": 35,
+   "questions_before": 1649,
+   "questions": 1506,
+   "different_queries": 853,
+   "difficulty": {
+    "easy": 356,
+    "medium": 598,
+    "hard": 323,
+    "extra": 229
+   },
+   "percent": {
+    "easy": 24,
+    "medium": 40,
+    "hard": 21,
+    "extra": 15
+   }
+  },
+  "rl": {
+   "databases": 72,
+   "questions_before": 3944,
+   "questions": 3637,
+   "different_queries": 2057,
+   "difficulty": {
+    "easy": 937,
+    "medium": 1453,
+    "hard": 723,
+    "extra": 524
+   },
+   "percent": {
+    "easy": 26,
+    "medium": 40,
+    "hard": 20,
+    "extra": 14
+   }
+  }
+ },
+ "families_with_several_databases": 6,
+ "largest_family": 10,
+ "rules_on_train": {
+  "kinds": {
+   "DISTINCT added": {
+    "tried": 940,
+    "ours": 877,
+    "official": 940,
+    "official_keep_distinct": 877
+   },
+   "DISTINCT removed": {
+    "tried": 59,
+    "official": 58,
+    "ours": 18,
+    "official_keep_distinct": 18
+   },
+   "HAVING removed": {
+    "tried": 72,
+    "ours": 13,
+    "official": 13,
+    "official_keep_distinct": 13
+   },
+   "LIMIT removed": {
+    "tried": 162,
+    "ours": 8,
+    "official": 8,
+    "official_keep_distinct": 8
+   },
+   "ORDER removed": {
+    "tried": 240,
+    "ours": 49,
+    "official": 49,
+    "official_keep_distinct": 49
+   },
+   "WHERE removed": {
+    "tried": 478,
+    "ours": 38,
+    "official": 33,
+    "official_keep_distinct": 38
+   },
+   "comparison sign": {
+    "tried": 411,
+    "ours": 85,
+    "official": 81,
+    "official_keep_distinct": 85
+   },
+   "extra column": {
+    "tried": 947,
+    "official": 29,
+    "official_keep_distinct": 29
+   },
+   "itself": {
+    "tried": 999,
+    "ours": 999,
+    "official": 998,
+    "official_keep_distinct": 999
+   },
+   "keeps: columns reversed": {
+    "tried": 322,
+    "ours": 322,
+    "official": 322,
+    "official_keep_distinct": 322
+   },
+   "keeps: count as float": {
+    "tried": 214,
+    "ours": 214,
+    "official": 206,
+    "official_keep_distinct": 206
+   },
+   "no rows": {
+    "tried": 999,
+    "ours": 19,
+    "official": 31,
+    "official_keep_distinct": 30
+   },
+   "number + 1": {
+    "tried": 367,
+    "ours": 96,
+    "official": 93,
+    "official_keep_distinct": 96
+   },
+   "other aggregate": {
+    "tried": 122,
+    "ours": 21,
+    "official": 22,
+    "official_keep_distinct": 21
+   },
+   "sort direction": {
+    "tried": 240,
+    "ours": 18,
+    "official": 18,
+    "official_keep_distinct": 18
+   },
+   "text in lower case": {
+    "tried": 255,
+    "ours": 43,
+    "official": 42,
+    "official_keep_distinct": 43
+   }
+  },
+  "disagreements_with_distinct_kept": {
+   "official only: both empty, other column count": 40,
+   "ours only: same": 8
+  }
+ },
+ "rules_on_dev": {
+  "kinds": {
+   "DISTINCT added": {
+    "tried": 537,
+    "ours": 511,
+    "official": 537,
+    "official_keep_distinct": 511,
+    "ours_all_databases": 353
+   },
+   "DISTINCT removed": {
+    "tried": 26,
+    "ours": 5,
+    "official": 26,
+    "official_keep_distinct": 5,
+    "ours_all_databases": 2
+   },
+   "HAVING removed": {
+    "tried": 42,
+    "ours": 6,
+    "official": 6,
+    "official_keep_distinct": 6,
+    "ours_all_databases": 2
+   },
+   "LIMIT removed": {
+    "tried": 99,
+    "ours": 4,
+    "official": 4,
+    "official_keep_distinct": 4
+   },
+   "ORDER removed": {
+    "tried": 124,
+    "ours": 30,
+    "official": 30,
+    "official_keep_distinct": 30,
+    "ours_all_databases": 1
+   },
+   "WHERE removed": {
+    "tried": 273,
+    "ours": 30,
+    "official_keep_distinct": 30,
+    "official": 27,
+    "ours_all_databases": 1
+   },
+   "comparison sign": {
+    "tried": 245,
+    "ours": 54,
+    "official": 53,
+    "official_keep_distinct": 54,
+    "ours_all_databases": 5
+   },
+   "extra column": {
+    "tried": 518,
+    "official": 21,
+    "official_keep_distinct": 21
+   },
+   "itself": {
+    "tried": 563,
+    "ours": 563,
+    "official": 563,
+    "official_keep_distinct": 563
+   },
+   "keeps: columns reversed": {
+    "tried": 191,
+    "ours": 191,
+    "official": 191,
+    "official_keep_distinct": 191,
+    "ours_all_databases": 191
+   },
+   "keeps: count as float": {
+    "tried": 155,
+    "ours": 155,
+    "official": 147,
+    "official_keep_distinct": 147,
+    "ours_all_databases": 155
+   },
+   "no rows": {
+    "tried": 563,
+    "ours": 24,
+    "official": 27,
+    "official_keep_distinct": 27,
+    "ours_all_databases": 3
+   },
+   "number + 1": {
+    "tried": 203,
+    "ours": 45,
+    "official": 45,
+    "official_keep_distinct": 45,
+    "ours_all_databases": 11
+   },
+   "other aggregate": {
+    "tried": 83,
+    "ours": 13,
+    "official": 12,
+    "official_keep_distinct": 13,
+    "ours_all_databases": 8
+   },
+   "sort direction": {
+    "tried": 124,
+    "ours": 6,
+    "official": 6,
+    "official_keep_distinct": 6
+   },
+   "text in lower case": {
+    "tried": 152,
+    "ours": 27,
+    "official": 26,
+    "official_keep_distinct": 27,
+    "ours_all_databases": 4
+   }
+  },
+  "disagreements_with_distinct_kept": {
+   "official only: both empty, other column count": 24,
+   "ours only: same": 8
+  }
+ }
+}
