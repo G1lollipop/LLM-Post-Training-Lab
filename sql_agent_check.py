@@ -1,6 +1,7 @@
 """The feasibility check of the multi-turn SQL experiment on one Kaggle T4. Rules, sizes and pins: sql_agent_plan.json.
 
     python sql_agent_check.py show                                              Estimated hours and the plan hash
+    python sql_agent_check.py pins                                              Compare every pinned hash with its source, without the weights
     python sql_agent_check.py build FOLDER --owner NAME --approve PLAN_HASH     Write the private kernel. Uploads nothing
     python sql_agent_check.py build FOLDER ... --part 2                         Continue from the output of part 1
     python sql_agent_check.py report FOLDER                                     Print the results in a downloaded output
@@ -20,7 +21,9 @@ import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import threading
 import time
+import urllib.request
 import zipfile
 
 from e10_data import HERE, SOURCES, check, checksum, freeze, read
@@ -117,14 +120,44 @@ def memory_test():
         connection.executescript("CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1), (2);")
         connection.close()
         for name, sql in HUNGRY.items():
-            process, result = runner.process, runner.run(path, sql)
-            peak, status = None, Path(f"/proc/{process.pid}/status")
-            if status.exists():                        # Gone if the process was killed.
-                lines = [x for x in status.read_text().splitlines() if x.startswith("VmPeak")]
-                peak = int(lines[0].split()[1]) / 1024 if lines else None
-            found.append(dict(query=name, status=result.status, error=result.error, seconds=result.seconds, peak_mb=peak,
+            with Peak(runner.process.pid) as peak:
+                result = runner.run(path, sql)
+            found.append(dict(query=name, status=result.status, error=result.error, seconds=result.seconds, peak_mb=peak.mb, peak_from=peak.source,
                               then=runner.run(path, "SELECT x FROM t").rows == ((1,), (2,))))
     return dict(system=sys.platform, passed=memory_holds(codes, found, sys.platform), allocation_codes={str(k): v for k, v in codes.items()}, queries=found)
+
+
+class Peak:
+    """The largest address space of a process in MB, or None where it is unknown. gVisor, the system of Modal, has no VmPeak.
+
+    There VmSize is read all the time, which can miss a short peak. The limit itself is tested by `codes` and the queries.
+    """
+
+    def __init__(self, pid):
+        self.path, self.mb, self.source, self.stop = Path(f"/proc/{pid}/status"), None, None, threading.Event()
+        self.thread = threading.Thread(target=self.watch, daemon=True)
+
+    def read(self):
+        try:                                           # Gone if the process was killed.
+            sizes = dict(line.split(":") for line in self.path.read_text().splitlines() if line.startswith(("VmPeak", "VmSize")))
+        except OSError:
+            return
+        if sizes:
+            self.source = "VmPeak" if "VmPeak" in sizes else "VmSize"
+            self.mb = max(self.mb or 0, int(sizes[self.source].split()[0]) / 1024)
+
+    def watch(self):
+        while not self.stop.wait(0.002):
+            self.read()
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.stop.set()
+        self.thread.join()
+        self.read()
 
 
 class Clock:
@@ -398,8 +431,40 @@ def modules(*names):
     return sorted(found)
 
 
-def bundle():
-    files = [f"{n}.py" for n in modules("sql_agent_check", "sql_agent_train", "e13_kernel", *SOURCES)]
+def download(url):
+    with urllib.request.urlopen(url, timeout=60) as answer:                    # Follows redirects.
+        return answer.read()
+
+
+def check_pins(plan=None, get=download):
+    """Compare every pinned hash of the plan with Hugging Face at the pinned revision. Needs the network, about 20 MB.
+
+    Large files are not downloaded: Hugging Face lists their SHA-256. Small files are downloaded and hashed.
+    """
+    plan, wrong = plan or read(PLAN), []
+    repository, _, rest = plan["data"]["url"].partition("/resolve/")
+    revision, name = rest.split("/")
+    sources = [("models", m["repository"], m["revision"], m["files"]) for m in plan["models"].values()]
+    sources.append(("datasets", repository.removeprefix("https://huggingface.co/datasets/"), revision, {name: plan["data"]["sha256"]}))
+    for kind, repository, revision, files in sources:
+        listed = {f["path"]: f for f in json.loads(get(f"https://huggingface.co/api/{kind}/{repository}/tree/{revision}"))}
+        for name, pinned in files.items():
+            found, prefix = listed.get(name), "" if kind == "models" else "datasets/"
+            if found is None:
+                sha256 = "missing"
+            elif "lfs" in found:
+                sha256 = found["lfs"]["oid"]
+            else:
+                data = get(f"https://huggingface.co/{prefix}{repository}/resolve/{revision}/{name}")
+                sha256 = hashlib.sha256(data).hexdigest() if len(data) == found["size"] else "wrong size"
+            print("ok   " if sha256 == pinned else "WRONG", repository, name, flush=True)
+            if sha256 != pinned:
+                wrong.append(f"{repository} {name}: pinned {pinned}, found {sha256}")
+    check(not wrong, "Wrong pins. " + "; ".join(wrong))
+
+
+def bundle(*more):
+    files = [f"{n}.py" for n in modules("sql_agent_check", "sql_agent_train", "e13_kernel", *SOURCES, *more)]
     files += [PLAN.name, "spider_split.json", "sql_probe.json", "e10_requirements.txt"]
     memory = io.BytesIO()
     with zipfile.ZipFile(memory, "w", zipfile.ZIP_LZMA) as archive:
@@ -430,7 +495,7 @@ def build(folder, owner, approve, part=1):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=("show", "build", "report", "step"))
+    parser.add_argument("action", choices=("show", "pins", "build", "report", "step"))
     parser.add_argument("folder", type=Path, nargs="?")
     parser.add_argument("--owner")
     parser.add_argument("--approve", metavar="PLAN_HASH")
@@ -441,6 +506,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.action == "show":
         print(json.dumps(read(PLAN)["estimate"], indent=1), "\nPlan hash:", plan_hash())
+    elif args.action == "pins":
+        check_pins()
     elif args.action == "build":
         build(args.folder, args.owner, args.approve, args.part)
     elif args.action == "step":
