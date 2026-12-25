@@ -223,8 +223,10 @@ class LedgerTests(unittest.TestCase):
         self.assertRaisesRegex(RuntimeError, "the log", self.run_check, files, 1)
         self.assertRaises(ValueError, self.run_check, files + b"x", every)     # Changed code uses no attempt.
         self.assertEqual(states(), ["stopped", "failed"])
+        left = work.allowed(work.ledgers_of(self.root), "check", 5)            # Less than before: two attempts have been paid.
+        self.assertLess(left, 5.85 * 3600)
         self.assertEqual(self.run_check(files, every), dict(verdict="go"))
-        self.assertAlmostEqual(float(self.command[7]), time.time() + 5.86 * 3600, delta=60)
+        self.assertAlmostEqual(float(self.command[7]), time.time() + left, delta=30)
         self.assertEqual(states(), ["stopped", "failed", "done"])
         self.assertEqual(self.run_check(files, 1), dict(verdict="go"))
         self.child.assert_not_called()
