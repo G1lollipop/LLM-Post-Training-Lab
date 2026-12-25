@@ -81,6 +81,7 @@ def main(approve: str = "", approve_usd: float = 0.0):
     files = program.bundle("sql_agent_modal")
     if not work.finished(ledgers.get((run_id, "prepare"))):
         work.approve(ledgers, "prepare", approve_usd)
+        program.check_pins()                           # A wrong pin must not cost an attempt.
         print(prepare.remote(files, approve_usd))
     run.spawn(files, approve_usd)                      # The last call. A detached app keeps only that one alive.
     print("Submitted. This computer may now sleep. Repeat the same command to continue a stopped run.")

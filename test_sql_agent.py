@@ -1,5 +1,6 @@
 """CPU tests for the multi-turn SQL environment. They need no data and no download: tiny databases and random tiny models."""
 from contextlib import redirect_stdout
+import hashlib
 import io
 import json
 import os
@@ -720,6 +721,33 @@ class ProgramTests(unittest.TestCase):
                 self.assertEqual(json.loads((Path(folder) / f"{part}/kernel-metadata.json").read_text())["kernel_sources"], sources)
             self.assertIn("Nothing was uploaded", printed.getvalue())
             compile((Path(folder) / "b/kernel.py").read_text(encoding="utf-8"), "kernel.py", "exec")
+
+    def test_a_wrong_pin_is_found_without_the_weights(self):
+        """With a stand-in for Hugging Face. Hashing the text of a redirect once gave a wrong pin."""
+        plan = json.loads(program.PLAN.read_text(encoding="utf-8"))
+        sha, asked, good = lambda b: hashlib.sha256(b).hexdigest(), [], b"the file"
+        for model in plan["models"].values():
+            model["files"] = {n: h if n.endswith(("tensors", "tokenizer.json")) else sha(good) for n, h in model["files"].items()}
+        large = {n: h for m in plan["models"].values() for n, h in m["files"].items() if h != sha(good)}
+
+        def get(url, small=good):
+            asked.append(url)
+            if "/api/" not in url:
+                return small
+            if "datasets" in url:
+                return json.dumps([dict(path="spider.zip", size=1, lfs=dict(oid=plan["data"]["sha256"]))]).encode()
+            model = next(m for m in plan["models"].values() if f"/{m['repository']}/tree/{m['revision']}" in url)
+            return json.dumps([dict(path=n, size=len(good), **(dict(lfs=dict(oid=h)) if n in large else {})) for n, h in model["files"].items()]).encode()
+        with redirect_stdout(io.StringIO()):
+            program.check_pins(plan, get)
+            self.assertFalse([u for u in asked if u.endswith((".safetensors", ".zip"))])
+            self.assertRaisesRegex(ValueError, "index.json.*wrong size", program.check_pins, plan, lambda url: get(url, b"Temporary Redirect"))
+            self.assertRaisesRegex(ValueError, "index.json", program.check_pins, plan, lambda url: get(url, b"the_file"))
+            for change in (lambda p: p["data"].update(sha256="0" * 64), lambda p: p["models"]["base"]["files"].update({"none.json": sha(good)}),
+                           lambda p: p["models"]["official"]["files"].update({"model.safetensors-00001-of-00001.safetensors": "0" * 64})):
+                changed = json.loads(json.dumps(plan))
+                change(changed)
+                self.assertRaisesRegex(ValueError, "Wrong pins", program.check_pins, changed, get)
 
     def test_the_bundle_runs_alone(self):
         with TemporaryDirectory() as folder:

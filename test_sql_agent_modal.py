@@ -52,7 +52,7 @@ class MoneyTests(unittest.TestCase):
         self.assertAlmostEqual(work.job_rate("prepare", upper=True), 2 * prices["cpu_core"] + 20 * prices["memory_gib"])
         self.assertEqual((LIMITS["total_usd"], work.hard_seconds("check"), work.STEPS), (5.0, 6 * 3600, len(program.STEPS)))
         # The Modal way changes nothing in the plan that was approved for Kaggle.
-        self.assertEqual(program.plan_hash(), "d7cf718962fe7efdd105e1397cd152478b71bf2548bbf7d68aa3aec78be2b9d6")
+        self.assertEqual(program.plan_hash(), "b3694cf0c2acc31335168094f51420f4d32681b96d8da021fa3b8f36fe538c5b")
         first = {(RUN, "prepare"): [entry(1200)]}      # Even after the slowest preparation, one attempt has more than the 5.5 hours of the slowest estimate.
         self.assertGreater(work.allowed(first, "check", 5), 5.8 * 3600)
 
@@ -298,7 +298,7 @@ class AppTests(unittest.TestCase):
         import sql_agent_modal_app as cloud
         main, ledgers = cloud.main.info.raw_f, {}
         with patch.object(cloud, "prepare") as prepare, patch.object(cloud, "run") as run, patch.object(cloud, "git_revision", lambda: "abc"), \
-                patch.object(cloud, "saved_ledgers", lambda: ledgers), redirect_stdout(io.StringIO()):
+                patch.object(cloud, "saved_ledgers", lambda: ledgers), patch.object(program, "check_pins") as pins, redirect_stdout(io.StringIO()):
             self.assertRaisesRegex(ValueError, "owner's yes", main)
             self.assertRaisesRegex(ValueError, "owner's yes", main, "0" * 64, 5)
             self.assertRaisesRegex(ValueError, "limit is", main, program.plan_hash(), 0)
@@ -309,6 +309,11 @@ class AppTests(unittest.TestCase):
             prepare.remote.assert_not_called()
             run.spawn.assert_not_called()
             ledgers.clear()
+            pins.side_effect = ValueError("Wrong pins")
+            self.assertRaisesRegex(ValueError, "Wrong pins", main, program.plan_hash(), 5)
+            prepare.remote.assert_not_called()
+            pins.side_effect = None
+            ledgers[RUN, "prepare"] = [entry(22, "failed")]                    # A failed attempt counts, and the next one may start.
             main(program.plan_hash(), 5)
             prepare.remote.assert_called_once()
             run.spawn.assert_called_once()
