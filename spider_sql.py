@@ -37,6 +37,7 @@ class Result:
     rows: tuple = ()
     error: str = ""
     seconds: float = 0.0
+    reads_table: bool = False      # The query reads a table of the database. Constants, sqlite_master and json_each do not count.
 
     @property
     def ok(self):
@@ -268,15 +269,23 @@ def lock(connection, config):
 def execute(path, sql, config):
     started = time.monotonic()
 
-    def done(status, columns=0, rows=(), error=""):
-        return dict(status=status, columns=columns, rows=rows, error=error[:300], seconds=time.monotonic() - started)
+    def done(status, columns=0, rows=(), error="", reads_table=False):
+        return dict(status=status, columns=columns, rows=rows, error=error[:300], seconds=time.monotonic() - started, reads_table=reads_table)
 
     valid, kind, message = verifier.validate_sql(sql, max_sql_length=config.max_sql_length)
     if not valid:
         return done(kind, error=message)
     connection = connect(path)
     try:
+        tables, reads = {t.lower() for t in table_names(connection)}, []
+        pages = {p for p, in connection.execute("SELECT rootpage FROM sqlite_master WHERE rootpage > 1")}
         lock(connection, config)
+
+        def authorize(action, first, second, database, source):
+            if action == sqlite3.SQLITE_READ and first.lower() in tables and database in (None, "main"):
+                reads.append(first)
+            return verifier._read_only_authorizer(action, first, second, database, source)
+        connection.set_authorizer(authorize)
         deadline = started + config.timeout_seconds
         connection.set_progress_handler(lambda: time.monotonic() >= deadline, config.progress_steps)
         rows, size = [], 0
@@ -288,6 +297,12 @@ def execute(path, sql, config):
                 if len(rows) == config.max_rows or size > config.max_bytes:
                     return done("result_too_large", error="Too many rows or bytes")
                 rows.append([dict(hex=v.hex()) if isinstance(v, bytes) else v for v in row])
+            # The authorizer also reports a CTE that is called like a table, and joins that SQLite leaves out. So the program of
+            # the query must open a table or an index too.
+            reads_table = False
+            if reads:
+                connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, config.max_sql_length + 100)
+                reads_table = any(r[1] == "OpenRead" and r[3] in pages for r in connection.execute("EXPLAIN " + sql))
         except MemoryError:
             return done("result_too_large", error="Out of memory")
         except sqlite3.Error as error:
@@ -295,7 +310,7 @@ def execute(path, sql, config):
             return done(kind, error=message)
         except (ValueError, sqlite3.Warning) as error:         # For example a null character or half a surrogate pair.
             return done("syntax_error", error=str(error))
-        return done("ok", columns, rows)
+        return done("ok", columns, rows, reads_table=reads_table)
     finally:
         connection.close()
 

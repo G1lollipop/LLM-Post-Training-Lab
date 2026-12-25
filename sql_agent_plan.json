@@ -1,0 +1,146 @@
+{
+ "experiment": "SQL agent check",
+ "status": "Proposal. It counts as approved only when the owner approves its hash. Never edited after that",
+ "question": "Can 2B-Base learn Spider questions over several turns on one T4, and is there a signal for GRPO?",
+ "models": {
+  "base": {
+   "repository": "Qwen/Qwen3.5-2B-Base",
+   "revision": "b1485b2fa6dfa1287294f269f5fb618e03d52d7c",
+   "files": {
+    "model.safetensors-00001-of-00001.safetensors": "928acbf11878c32185bbd863514d191769285065ab9ea14fbfe431303f5fdf2d",
+    "model.safetensors.index.json": "245082f82cb0fea653e508bc09a6e89409c16a075234f78314826f8c348db697",
+    "config.json": "ed1c1723241f23f7f4e23430759cbd7dcfb4103cbdfe052bfe7626b57c2615b4",
+    "tokenizer.json": "fe000e3ed39ed12b8d2481d527d44f93c65d37e87645d2dcc80d1bf9d50d2927",
+    "tokenizer_config.json": "e611fbccc7c29ef3b1cafb1cb7ea548d189968632901d678fd62be68c47885de",
+    "vocab.json": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003",
+    "merges.txt": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d"
+   }
+  },
+  "official": {
+   "repository": "Qwen/Qwen3.5-2B",
+   "revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+   "files": {
+    "model.safetensors-00001-of-00001.safetensors": "aa33250c4fc64891ddfaba3a314fd9542ea371843c387178b425fbcc5ed680b1",
+    "model.safetensors.index.json": "aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9",
+    "config.json": "ed1c1723241f23f7f4e23430759cbd7dcfb4103cbdfe052bfe7626b57c2615b4",
+    "tokenizer.json": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+    "tokenizer_config.json": "49e2b6e395f959f077f1e992b338919c0d4a9732fc6e613995e06557f843500c",
+    "chat_template.jinja": "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80",
+    "vocab.json": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003",
+    "merges.txt": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d"
+   }
+  }
+ },
+ "data": {
+  "url": "https://huggingface.co/datasets/cllm/spider/resolve/46f0ebfc456774a62ba1cf21eda7ffbfcdfbcf6b/spider.zip",
+  "sha256": "68fc3350f87c0c78431203d7fbd118500278e518011b7c2df187083c8415062c",
+  "license": "CC BY-SA 4.0",
+  "note": "The second copy of SPIDER_CHECK.md. Only the training questions and the databases of the supervised and held-out parts are unpacked"
+ },
+ "salt": "sql-agent-check",
+ "seed": 1,
+ "examples": [
+  "train-5333",
+  "train-2332",
+  "train-3372"
+ ],
+ "questions_sha256": {
+  "held_out": "3a39a4c4a656bc6253bb2f5d1dceed592cab2e9c8eda6b150cbac4851334f4cf",
+  "traces": "39e416d9c0aeaa4eceb580833cbd4fa1e3eb659cd0729e324e733035cc7bf98c"
+ },
+ "scores": {
+  "questions": 300,
+  "sequences": 16,
+  "dtype": "float32"
+ },
+ "traces": {
+  "updates": 32,
+  "batch": 32,
+  "lr": 0.0001,
+  "dtype": "float32"
+ },
+ "sampled": {
+  "questions": 100,
+  "group": 8,
+  "temperature": 0.8,
+  "sequences": 32,
+  "dtype": "float32"
+ },
+ "update": {
+  "batch": 4,
+  "lr": 1e-05,
+  "dtype": "float32"
+ },
+ "run": {
+  "updates": 64,
+  "batch": 4,
+  "group": 8
+ },
+ "go": {
+  "memory_limit": {
+   "is": true,
+   "otherwise": "No training. Fix the query runner on Linux first"
+  },
+  "batching": {
+   "is": true,
+   "otherwise": "No scores and no training. Padding or the cache changes the model"
+  },
+  "greedy_score": {
+   "min": 0.25,
+   "max": 0.7,
+   "otherwise": "Below: use 4B-Base. Above: use BIRD"
+  },
+  "mixed_questions": {
+   "min": 0.25,
+   "otherwise": "Too little signal for GRPO"
+  },
+  "later_query_changes_result": {
+   "min": 0.1,
+   "otherwise": "The multi-turn claim is empty. Hide the schema or use BIRD"
+  },
+  "peak_gib": {
+   "max": 14.0,
+   "otherwise": "Shorten the observations, or use 16 episodes per update"
+  },
+  "hours_per_run": {
+   "max": 8.0,
+   "otherwise": "Shorten the observations, or use 16 episodes per update"
+  }
+ },
+ "limits": {
+  "seconds": 21600,
+  "reserve_seconds": 300
+ },
+ "estimate": {
+  "expected_hours": 3.9,
+  "range_hours": [
+   2.5,
+   5.5
+  ],
+  "hard_stop_hours": 6,
+  "minutes": {
+   "setup and loading": 14,
+   "memory": 1,
+   "batching": 2,
+   "traces": 67,
+   "trained-greedy": 7,
+   "trained-sampled": 42,
+   "update": 6,
+   "base-0": 32,
+   "base-3": 33,
+   "official-0": 27
+  },
+  "measured": "Token counts of all prompts and traces. 200 tokens per second for supervised updates of 2B in float32 on a T4 (16 updates in 215 s on Modal, 24 December 2026)",
+  "assumed": "800 prompt tokens and 7 decoding steps per second, two turns in most episodes, untrained models often write up to the token limit"
+ },
+ "batching": {
+  "tolerance": 0.001,
+  "note": "Largest difference of log-probabilities. A T4 differed by at most 0.000084 between two samplers in float32 (MODAL_CHECKS.md)"
+ },
+ "review": {
+  "right_copied": {
+   "max": 0.05,
+   "otherwise": "Decide on a further reward rule before a long run. 1.2% of the correct queries set this flag"
+  }
+ }
+}
