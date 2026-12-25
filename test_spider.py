@@ -95,6 +95,12 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(self.run_sql(count.format("", "x, hex(x) || '" + "a" * 3000 + "'")).status, "result_too_large")
         self.assertEqual(self.run_sql(count.format("", "count(*)")).status, "timeout")
 
+    def test_another_row_limit(self):
+        with Runner(max_rows=2) as runner:
+            self.assertTrue(runner.run(self.path, "SELECT id FROM singer LIMIT 2").ok)
+            self.assertEqual(runner.run(self.path, "SELECT id FROM singer").status, "result_too_large")
+        self.assertGreater(spider_sql.FINAL_ROWS, 20_662)                           # The longest correct result of dev and test.
+
     def test_a_killed_process_is_replaced(self):
         with patch.object(spider_sql, "SECONDS", 0.2), patch.object(spider_sql, "GRACE", 0):
             result = self.run_sql("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c")
@@ -118,6 +124,68 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(self.runner.schema(self.path).splitlines(), [
             'CREATE TABLE singer (id INTEGER, name TEXT, age INT, "home town" TEXT, PRIMARY KEY (id));',
             "CREATE TABLE song (id INTEGER, singer INTEGER, title TEXT, sales REAL, FOREIGN KEY (singer) REFERENCES singer (id));"])
+
+
+    def test_columns(self):
+        path = make(Path(self.folder.name) / "keys" / "keys.sqlite", """CREATE TABLE "a b" ("x, y" DECIMAL(10, 2), B INT, c, PRIMARY KEY (B, c));
+            CREATE TABLE k (b INT, c INT, FOREIGN KEY (b, c) REFERENCES "a b" (B, c));""")
+        expected = {("a b", "x, y"), ("a b", "b"), ("a b", "c"), ("k", "b"), ("k", "c")}
+        with patch.object(spider_data, "database", return_value=path):
+            self.assertEqual(spider_check.table_columns(self.runner, "keys"), expected)
+
+
+class LayerTest(unittest.TestCase):
+    """Each read-only layer alone, with the others switched off."""
+    WRITE = "INSERT INTO singer VALUES (9, 'X', 1, '')"
+
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = make(Path(folder.name) / "x.sqlite")
+
+    def open(self, connection):
+        self.addCleanup(connection.close)
+        return connection
+
+    def plain(self):
+        return self.open(sqlite3.connect(self.path, isolation_level=None))
+
+    def test_without_any_layer_the_write_works(self):
+        self.plain().execute(self.WRITE)
+
+    def test_text_check(self):
+        config = spider_sql.verifier.VerifierConfig(**spider_sql.CONFIG)
+        with patch.object(spider_sql, "connect", side_effect=AssertionError("opened")):
+            for sql in (self.WRITE, "DROP TABLE singer", "ATTACH 'x' AS y", "PRAGMA query_only = OFF"):
+                self.assertEqual(spider_sql.execute(self.path, sql, config)["status"], "forbidden_statement")
+            self.assertEqual(spider_sql.execute(self.path, "SELECT 1; " + self.WRITE, config)["status"], "multiple_statements")
+
+    def test_file_is_opened_read_only(self):
+        connection = self.open(spider_sql.connect(self.path))
+        connection.execute("PRAGMA query_only = OFF")
+        with self.assertRaisesRegex(sqlite3.OperationalError, "readonly"):
+            connection.execute(self.WRITE)
+
+    def test_no_journal_files_are_made(self):
+        connection = sqlite3.connect(self.path)
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.close()
+        self.open(spider_sql.connect(self.path)).execute("SELECT * FROM singer").fetchall()
+        self.assertEqual([p.name for p in self.path.parent.iterdir()], ["x.sqlite"])
+
+    def test_query_only(self):
+        with patch.object(spider_sql.sqlite3, "connect", return_value=self.plain()):
+            connection = spider_sql.connect(self.path)                              # The file itself is writable here.
+        with self.assertRaisesRegex(sqlite3.OperationalError, "readonly"):
+            connection.execute(self.WRITE)
+
+    def test_action_filter(self):
+        connection = self.plain()
+        spider_sql.lock(connection, spider_sql.verifier.VerifierConfig(**spider_sql.CONFIG))
+        for sql in (self.WRITE, "DROP TABLE singer", "ATTACH ':memory:' AS y", "PRAGMA query_only = OFF", "SELECT load_extension('x')"):
+            with self.subTest(sql=sql), self.assertRaisesRegex(sqlite3.DatabaseError, "not authorized"):
+                connection.execute(sql)
+        self.assertEqual(connection.execute("SELECT count(*) FROM singer").fetchone(), (3,))
 
 
 class CompareTest(unittest.TestCase):
@@ -168,10 +236,37 @@ class CompareTest(unittest.TestCase):
             seen[verdict] += 1
         self.assertGreater(min(seen["same"], seen["values"], seen["order"]), 100)
 
-    def test_the_search_for_columns_is_bounded(self):
+    def test_duplicates_count_when_each_column_agrees(self):
+        gold = table((0, 0), (0, 0), (1, 1), (1, 1), (0, 1), (1, 0))
+        wrong = table((0, 0), (1, 1), (0, 1), (0, 1), (1, 0), (1, 0))                # The same columns and the same set of rows.
+        for ordered in (False, True):
+            self.check(gold, wrong, "values", ordered)
+        # The last check of the search must also count duplicates, without the numbers from _refine.
+        nothing = lambda left, right: ([0] * 6, [0] * 6, [0] * 2, [0] * 2)
+        with patch.object(spider_sql, "_refine", nothing):
+            self.check(gold, wrong, "values")
+
+    def test_many_columns_with_equal_contents(self):
         generator = random.Random(1)
-        a, b = ([generator.sample(range(200), 200) for _ in range(12)] for _ in range(2))
-        self.assertIn(compare(table(*zip(*a)), table(*zip(*b)), False), ("values", "undecided"))
+        for columns, count in ((10, 10), (14, 10), (20, 20), (10, 40)) * 10:
+            base = [i % 2 for i in range(count)]
+            gold = table(*zip(*[generator.sample(base, count) for _ in range(columns)]))
+            order = generator.sample(range(columns), columns)
+            rows = [tuple(row[i] for i in order) for row in gold.rows]
+            self.check(gold, table(*rows), "same", ordered=True)
+            self.check(gold, table(*generator.sample(rows, count)), "same")
+
+    def test_an_unfinished_search_is_reported(self):
+        # Two Latin squares: every row and column looks alike, so only the search can tell them apart.
+        a = table(*[tuple((i + j) % 8 for j in range(8)) for i in range(8)])
+        b = table(*[tuple(i ^ j for j in range(8)) for i in range(8)])
+        with patch.object(spider_sql, "MAX_STEPS", 5):
+            for ordered in (False, True):
+                self.check(a, b, "undecided", ordered)
+        with patch.object(spider_sql, "MAX_STEPS", 10 ** 6):
+            for ordered in (False, True):
+                self.check(a, b, "values", ordered)
+                self.check(a, table(*a.rows[::-1]), "order" if ordered else "same", ordered)
         same = [[i % 2 for i in range(200)] for _ in range(12)]
         self.check(table(*zip(*same)), table(*reversed(list(zip(*same)))), "same")
 
@@ -261,6 +356,25 @@ class SplitTest(unittest.TestCase):
     def test_families_stay_together(self):
         columns = {"a_1": {1, 2}, "a_2": {3, 4}, "b": {4, 5}, "c": {6, 7, 8}, "d": {8, 9, 10}}
         self.assertEqual(spider_check.families(columns), [["a_1", "a_2", "b"], ["c"], ["d"]])
+
+    def test_assign_fills_exact_sizes_and_keeps_families(self):
+        groups = [[f"g{i}_{k}" for k in range(1 + i % 4)] for i in range(40)]
+        parts = spider_check.assign(groups)
+        self.assertEqual((len(parts["held_out"]), len(parts["supervised"])), (spider_check.HELD_OUT, spider_check.SUPERVISED))
+        self.assertEqual(sorted(db for part in parts.values() for db in part), sorted(db for g in groups for db in g))
+        for group in groups:
+            self.assertEqual(sum(bool(set(group) & set(part)) for part in parts.values()), 1)
+        self.assertEqual(spider_check.assign(groups[::-1]), parts)
+
+    def test_each_exclusion_reason(self):
+        fine = dict(status="ok", trivial=False, open=False)
+        rows = [("a", "db", "Keep me?", fine), ("b", "formula_1", "One?", fine), ("c", "soccer_1", "Two?", fine), ("d", "db", "Three?", dict(status="timeout")),
+                ("e", "db", "Four?", dict(fine, trivial=True)), ("f", "db", "Five?", dict(fine, open=True)), ("g", "db", "keep  ME", fine),
+                ("h", "db", "In test?", fine), ("i", "other", "Keep me?", fine), ("j", "formula_1", "Six?", dict(fine, open=True))]
+        items = [dict(id=i, db_id=db, question=q) for i, db, q, _ in rows]
+        self.assertEqual(spider_check.exclusions(items, {i: flags for i, _, _, flags in rows}, {"in test"}), dict(
+            b=["in_bird_dev"], c=["in_bird_dev"], d=["not_ok"], e=["empty_null_or_zero"], f=["open_result"], g=["repeated_question"],
+            h=["question_in_dev_or_test"], j=["in_bird_dev", "open_result"]))
 
     def test_saved_split(self):
         saved = json.loads(spider_data.SPLIT.read_text(encoding="utf-8"))

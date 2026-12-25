@@ -21,6 +21,7 @@ import sql_verifier as verifier
 SECONDS = 5            # For one query. SQLite checks it between instructions.
 GRACE = 3              # The process is killed this long after SECONDS.
 MAX_ROWS = 10_000
+FINAL_ROWS = 25_000    # For the final scoring. Every correct query of dev and test stays below it, the largest has 20,662 rows.
 MAX_BYTES = 2 * 2 ** 20
 MAX_SQL = 4_000        # Bytes of UTF-8. The longest correct query is far shorter.
 MEMORY_MB = 512
@@ -45,14 +46,14 @@ class Result:
 class Runner(sql_score.Worker):
     """One worker process. Use one for each thread. A killed process is replaced before the next query."""
 
-    def __init__(self):
-        self.process = None
+    def __init__(self, max_rows=MAX_ROWS):
+        self.process, self.max_rows = None, max_rows
         self._start()
 
     def _start(self):
         # The same start as sql_score.Worker, with this file as the script.
         python = getattr(sys, "_base_executable", None) or sys.executable
-        self.process = subprocess.Popen([python, "-S", "-E", str(Path(__file__).resolve()), "--worker"], text=True,
+        self.process = subprocess.Popen([python, "-S", "-E", str(Path(__file__).resolve()), "--worker", str(self.max_rows)], text=True,
                                         encoding="ascii", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.lines = queue.Queue()
         self.reader = threading.Thread(target=self._read, daemon=True)
@@ -73,7 +74,7 @@ class Runner(sql_score.Worker):
         """Result of one query. Any text is allowed as SQL. A missing or unreadable database raises an error."""
         if not isinstance(sql, str):
             raise TypeError("SQL must be a string")
-        if len(sql) > MAX_SQL:                     # Not sent, so a huge answer costs nothing.
+        if len(sql.encode("utf-8", "surrogatepass")) > MAX_SQL:                     # Not sent, so a huge answer costs nothing.
             return Result("syntax_error", error="SQL is too long")
         reply = self._ask(dict(path=str(path), sql=sql))
         if reply is None:
@@ -83,11 +84,18 @@ class Runner(sql_score.Worker):
         rows = tuple(tuple(bytes.fromhex(v["hex"]) if isinstance(v, dict) else v for v in row) for row in reply.pop("rows"))
         return Result(rows=rows, **reply)
 
-    def schema(self, path):
-        reply = self._ask(dict(path=str(path), schema=True))
+    def _about(self, path, what):
+        reply = self._ask({"path": str(path), what: True})
         if reply is None or "failure" in reply:
-            raise RuntimeError(f"No schema for {path}: {reply}")
-        return reply["schema"]
+            raise RuntimeError(f"No {what} for {path}: {reply}")
+        return reply[what]
+
+    def schema(self, path):
+        return self._about(path, "schema")
+
+    def columns(self, path):
+        """Pairs of table and column name."""
+        return [tuple(pair) for pair in self._about(path, "columns")]
 
     def close(self):
         if self.process is not None:
@@ -150,7 +158,8 @@ def compare(gold, answer, ordered):
     if ordered:
         if Counter(map(tuple, left)) == Counter(map(tuple, right)):
             return "same"
-        return "order" if _assign(left, right) == "same" else "values"
+        verdict = _assign(left, right)
+        return "order" if verdict == "same" else verdict
     return _assign(left, right)
 
 
@@ -163,6 +172,12 @@ def _assign(left, right):
         options.append([j for j, other in enumerate(bags) if other == bag])
     if not all(options):
         return "values"
+    a = b = [0] * len(left[0])
+    if any(len(o) > 1 for o in options):
+        a, b, kinds, others = _refine(left, right)
+        options = [[j for j in o if others[j] == kind] for o, kind in zip(options, kinds)]
+        if Counter(a) != Counter(b) or not all(options):
+            return "values"
     order = sorted(range(len(left)), key=lambda i: len(options[i]))
     steps = 0
 
@@ -185,11 +200,30 @@ def _assign(left, right):
                 return True
         return False
 
-    zero = [0] * len(left[0])
     try:
-        return "same" if search(0, frozenset(), zero, zero) else "values"
+        return "same" if search(0, frozenset(), a, b) else "values"
     except TimeoutError:
         return "undecided"
+
+
+def _refine(left, right):
+    """Numbers for the rows and columns of both tables. Rows or columns that can stand for each other always get the same number.
+
+    A row is described by its values together with the numbers of their columns, and a column in the same way by its rows. This
+    repeats until no more rows or columns become different.
+    """
+    rows, columns, known = [[0] * len(left[0])] * 2, [[0] * len(left)] * 2, 0
+    while True:
+        ids = {}
+        number = lambda pairs: ids.setdefault(frozenset(Counter(pairs).items()), len(ids))
+        columns = [[number(zip(r, column)) for column in table] for r, table in zip(rows, (left, right))]
+        found = len(ids)
+        ids = {}
+        rows = [[number(zip(c, row)) for row in zip(*table)] for c, table in zip(columns, (left, right))]
+        found += len(ids)
+        if found == known:
+            return *rows, *columns
+        known = found
 
 
 # ---- Inside the worker ----
@@ -214,6 +248,8 @@ def connect(path):
     # Some Spider databases contain text that is not valid UTF-8.
     connection.text_factory = lambda raw: raw.decode("utf-8", "replace")
     try:
+        if hasattr(connection, "enable_load_extension"):       # Some Python builds do not have it.
+            connection.enable_load_extension(False)
         connection.execute("PRAGMA trusted_schema = OFF")
         connection.execute("PRAGMA query_only = ON")
         connection.execute("PRAGMA temp_store = MEMORY")
@@ -264,14 +300,25 @@ def execute(path, sql, config):
         connection.close()
 
 
+def table_names(connection):
+    return [t for t, in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite@_%' "
+                                           "ESCAPE '@' ORDER BY rowid")]
+
+
+def list_columns(path):
+    connection = connect(path)
+    try:
+        return [(t, c) for t in table_names(connection) for c, in connection.execute("SELECT name FROM pragma_table_info(?)", (t,))]
+    finally:
+        connection.close()
+
+
 def describe(path):
     """CREATE TABLE text with columns, types, primary and foreign keys. One line for each table."""
     connection = connect(path)
     try:
         lines = []
-        tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite@_%' "
-                                    "ESCAPE '@' ORDER BY rowid").fetchall()
-        for (table,) in tables:
+        for table in table_names(connection):
             columns = connection.execute("SELECT name, type, pk FROM pragma_table_info(?)", (table,)).fetchall()
             parts = [f"{name(c)} {kind}".strip() for c, kind, _ in columns]
             keys = [name(c) for c, _, pk in sorted(columns, key=lambda c: c[2]) if pk]
@@ -292,20 +339,25 @@ def describe(path):
         connection.close()
 
 
-def work():
+def work(max_rows):
     sql_score.limit_memory(MEMORY_MB)
-    config = verifier.VerifierConfig(**CONFIG)
+    config = verifier.VerifierConfig(**dict(CONFIG, max_rows=max_rows))
     print(json.dumps("ready"), flush=True)
     for line in sys.stdin:
         job = json.loads(line)
         try:
-            reply = dict(schema=describe(job["path"])) if job.get("schema") else execute(job["path"], job["sql"], config)
+            if "schema" in job:
+                reply = dict(schema=describe(job["path"]))
+            elif "columns" in job:
+                reply = dict(columns=list_columns(job["path"]))
+            else:
+                reply = execute(job["path"], job["sql"], config)
         except (OSError, sqlite3.Error) as error:  # The database is to blame, not the query.
             reply = dict(failure=f"{type(error).__name__}: {error}")
         print(json.dumps(reply), flush=True)
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] != ["--worker"]:
+    if len(sys.argv) != 3 or sys.argv[1] != "--worker":
         sys.exit("Use Runner from Python")
-    work()
+    work(int(sys.argv[2]))

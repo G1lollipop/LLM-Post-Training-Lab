@@ -469,5 +469,12 @@
    "official only: both empty, other column count": 24,
    "ours only: same": 8
   }
+ },
+ "final_scoring": {
+  "max_rows": 25000,
+  "correct_queries_not_ok": {
+   "dev": 0,
+   "test": 0
+  }
  }
 }

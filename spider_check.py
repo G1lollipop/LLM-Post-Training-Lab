@@ -181,13 +181,7 @@ def level(sql):
 # ---- Split of the training databases ----
 
 def table_columns(runner, db_id):
-    found = set()
-    for line in runner.schema(spider_data.database(db_id)).lower().splitlines():
-        table, body = re.match(r"create table (\"[^\"]+\"|\w+) \((.*)\);", line).groups()
-        for part in body.split(", "):
-            if not part.startswith(("primary key", "foreign key")):
-                found.add((table, part.rsplit(" ", 1)[0] if " " in part else part))
-    return found
+    return {(table.lower(), column.lower()) for table, column in runner.columns(spider_data.database(db_id))}
 
 
 def shared(a, b):
@@ -396,6 +390,9 @@ def count_everything(tokenizer_path):
     with Runner() as runner:
         schemas = {db: runner.schema(spider_data.database(db)) for db in sorted({x["db_id"] for x in everything})}
         columns = {db: table_columns(runner, db) for db in schemas}
+    with Runner(spider_sql.FINAL_ROWS) as runner:
+        too_long = {s: [x for x in items[s] if gold[x["id"]]["status"] != "ok"] for s in spider_data.CLOSED}
+        final = {s: sum(not runner.run(spider_data.database(x["db_id"]), x["query"]).ok for x in group) for s, group in too_long.items()}
     lengths = {}
     for split, group in items.items():
         lengths[split] = [len(e) for e in tokenizer([schemas[x["db_id"]] + "\n\n" + x["question"] for x in group])["input_ids"]]
@@ -431,6 +428,7 @@ def count_everything(tokenizer_path):
     save(dict(
         source=dict(sha256=spider_data.ZIP_SHA256, sqlite=sqlite3.sqlite_version, python=sys.version.split()[0]),
         limits=dict(spider_sql.CONFIG, memory_mb=spider_sql.MEMORY_MB),
+        final_scoring=dict(max_rows=spider_sql.FINAL_ROWS, correct_queries_not_ok=final),
         splits={s: summary(group, gold, lengths[s]) for s, group in items.items()},
         databases_without_rows={s: sum(rows[db] == 0 for db in names[s]) for s in names},
         median_rows_per_database={s: spread([rows[db] for db in names[s]])["median"] for s in names},
