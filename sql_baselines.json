@@ -7,7 +7,8 @@
   "sequences": 8,
   "dtype": "bfloat16",
   "seed": 1,
-  "tokens_at_once": 8000
+  "tokens_at_once": 7000,
+  "alone_from": 2500
  },
  "parts": {
   "base-0": {
@@ -23,5 +24,6 @@
    "examples": false
   }
  },
- "gpu_gib": 5.5
+ "gpu_gib": 5.2,
+ "gpu_gib_free": 5.5
 }

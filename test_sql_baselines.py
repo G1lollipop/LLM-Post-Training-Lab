@@ -43,7 +43,7 @@ def child(folder, mode):
     program.memory_test = lambda: dict(passed=True)
     plan["questions_sha256"]["held_out"] = program.ids_hash(program.held_out_items(plan)[:3])
     program.PLAN.write_text(json.dumps(plan))
-    processes, start, calls, write = [], job_runner()._start, [], program._atomic_json
+    processes, start, calls, write = [], job_runner()._start, [], job.durable_json
 
     def recorded(self):
         start(self)
@@ -69,7 +69,11 @@ def child(folder, mode):
             path.with_name(path.name + ".tmp").write_text(json.dumps(value)[:100])
             busy()
         write(path, value)
-    training.generate, program._atomic_json = generate, half
+    training.generate, job.durable_json = generate, half
+    if mode == "late":                                 # Started, but not yet at the lock.
+        (folder / "arrived").touch()
+        while not (folder / "go").exists():
+            time.sleep(0.05)
     if mode == "hang":
         job.watch = lambda *_: None
     sys.exit(job.run(folder, lambda f: job.score(f, need_gpu=False)))
@@ -95,6 +99,7 @@ class PauseTests(unittest.TestCase):
     @classmethod
     def start(cls, folder, mode="normal"):
         folder.mkdir(exist_ok=True)
+        (folder / "pause.txt").unlink(missing_ok=True)                         # As CONTINUE.cmd does.
         with open(folder / "log.txt", "ab") as log:
             process = subprocess.Popen([sys.executable, __file__, "child", str(folder), mode], stdout=log, stderr=log, cwd=program.HERE)
         cls.started.append(process)
@@ -173,6 +178,33 @@ class PauseTests(unittest.TestCase):
         self.continued(folder)
         self.assertEqual({p: p.read_bytes() for p in saved}, saved)
 
+    def test_a_pause_wins_against_a_job_that_is_just_starting(self):
+        folder = self.root / "late"
+        process, end = self.start(folder, "late"), time.time() + 90
+        while not (folder / "arrived").exists():
+            self.assertLess(time.time(), end)
+            time.sleep(0.05)
+        self.assertEqual(job.pause(folder), 0)         # Nothing holds the lock, so this reports success at once.
+        (folder / "go").touch()
+        self.assertEqual(process.wait(30), job.PAUSED)
+        self.assertTrue((folder / "pause.txt").exists())
+        self.assertFalse((folder / "results").exists() or (folder / "process.json").exists())
+
+    def test_success_is_not_reported_while_the_process_or_no_pause_file_is_there(self):
+        folder = self.root / "alive"
+        folder.mkdir()
+        me = self.k.OpenProcess(0x101000, False, os.getpid())
+        self.addCleanup(self.k.CloseHandle, me)
+        with patch.object(job, "WAIT", 1), patch.object(job, "job_process", return_value=me), patch.object(job, "PATIENCE", 0):
+            real = job.kernel()
+            with patch.object(job, "kernel") as kernel:
+                kernel.return_value.WaitForSingleObject.side_effect = real.WaitForSingleObject
+                kernel.return_value.TerminateProcess.return_value = 0          # Never this test.
+                self.assertEqual(job.pause(folder, 0), job.FAILED)
+        (folder / "pause.txt").unlink()
+        with patch.object(job, "WAIT", 1), patch.object(Path, "write_text", side_effect=OSError):
+            self.assertEqual(job.pause(folder, 0), job.FAILED)
+
     def test_the_two_files_work_from_the_frozen_code_when_the_job_hangs(self):
         folder = self.root / "with space & sign"
         job.setup(folder, download=False)
@@ -181,13 +213,17 @@ class PauseTests(unittest.TestCase):
         done = subprocess.run([sys.executable, "-c", code], cwd=folder / "code", capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"})
         self.assertEqual(Path(done.stdout.strip()), (folder / "code").resolve(), done.stderr[-2000:])
         process, handles = self.busy(folder, "hang")
-        click = lambda name: subprocess.run(f'cmd /d /s /c ""{folder / name}""', stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, cwd=self.root)
+        click = lambda name: subprocess.run(f'cmd /d /s /c ""{folder / name}""', stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, cwd=self.root,
+                                            env=dict(os.environ, CUDA_VISIBLE_DEVICES="-1"))
         self.assertIn("already running", click("CONTINUE.cmd").stdout)
+        self.assertRaisesRegex(ValueError, "is running", job.setup, folder)
         began = time.time()
         shown = click("PAUSE.cmd").stdout
         self.assertLess(time.time() - began, 15)
         self.assertIn("ended by force", shown)
         self.gone(process, handles)
+        self.assertIn("No GPU", click("CONTINUE.cmd").stdout)                  # It got as far as it can here.
+        self.assertFalse((folder / "pause.txt").exists())                      # Only this file removes it.
         self.continued(folder)
 
     def test_a_hard_kill_during_a_write(self):
@@ -198,7 +234,10 @@ class PauseTests(unittest.TestCase):
         self.k.CloseHandle(handle)
         self.gone(process, handles)
         self.assertTrue((folder / "results/base-0/batch-003.json.tmp").exists())
-        (folder / "results/base-0/batch-001.json").write_bytes(b"\0" * 50)     # What a power cut can leave.
+        for name in ("base-0/batch-001.json", "base-0/settings.json", "settings.json"):
+            (folder / "results" / name).write_bytes(b"\0" * 50)                # What a power cut can leave.
+        with patch.object(spider_data, "load_part", lambda part: items(10)):
+            job.report(folder)                         # Does not fail either.
         self.continued(folder)
 
     def test_only_the_process_of_the_job_is_ended(self):
@@ -251,10 +290,13 @@ class PartTests(unittest.TestCase):
         contexts = [[i] * n for i, n in enumerate((10, 50, 20, 40, 300, 5, 5))]
         for most in (100, 160, 5_000):
             seen.clear()
-            found = job.bounded(generate, most)(None, None, contexts, 5, None)
+            found = job.bounded(generate, most, 301)(None, None, contexts, 5, None)
             self.assertEqual([t[0] for t, _ in found], list(range(7)))
             self.assertLessEqual(max(seen), max(most, 300))
         self.assertEqual(len(seen), 1)
+        seen.clear()
+        job.bounded(generate, 5_000, 300)(None, None, contexts, 5, None)
+        self.assertEqual(len(seen), 7)
 
     def test_the_setting(self):
         config, plan = read(job.CONFIG), read(program.PLAN)

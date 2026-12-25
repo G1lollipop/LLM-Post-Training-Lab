@@ -36,6 +36,7 @@ if errorlevel 1 (pause) else (timeout /t 8)
 """,
     "CONTINUE.cmd": """@echo off
 title SQL baselines - use PAUSE.cmd before a game
+del "%~dp0pause.txt" 2>nul
 "{python}" -u "%~dp0code\\sql_baselines.py" run "%~dp0."
 echo.
 echo The job is not running now. It never starts by itself.
@@ -111,19 +112,24 @@ def watch(folder, k):
 
 
 def pause(folder, patience=PATIENCE):
-    """Stop the job of this folder. Ends only the process that the job wrote down, and with it its query processes."""
+    """Stop the job of this folder. Ends only the process that the job wrote down, and with it its query processes.
+
+    A pause always wins: only CONTINUE.cmd removes the pause file, before it starts anything. A job that is just starting takes
+    the lock and then looks for the file. So if the lock is free while the file exists, no job can go on.
+    """
     folder, k, began, forced, handle = Path(folder), kernel(), time.time(), False, None
     while time.time() - began < patience + WAIT:
-        try:                                           # Again and again, because a job that is just starting removes it once.
+        try:
             (folder / "pause.txt").write_text("pause\n")
-        except OSError:
+        except OSError:                                # In use for a moment.
             pass
         handle = handle or job_process(folder, k)
         lock = Lock(folder)
-        if lock.take():
+        free = (folder / "pause.txt").exists() and lock.take()
+        if free:
             lock.free()
-            if handle:                                 # Windows closes the lock a moment before the process is gone.
-                k.WaitForSingleObject(handle, 10_000)
+        # Windows frees the lock a moment before the process is gone, and with it the GPU memory.
+        if free and (not handle or k.WaitForSingleObject(handle, 0) == 0):
             print("Paused. The GPU memory is free. Finished questions are saved." + (" The job did not react, so it was ended by force." if forced else "")
                   + "\nUse CONTINUE.cmd to go on. Nothing starts by itself.")
             return 0
@@ -154,9 +160,11 @@ def run(folder, work=None):
         print("The job is already running. Not started a second time.")
         return FAILED
     HELD.append(lock)                                  # Until the process ends, because only then the GPU memory is free.
+    if (folder / "pause.txt").exists():                # Never removed here. See pause().
+        print("Paused. Use CONTINUE.cmd to go on.")
+        return PAUSED
     settle(k)
     _atomic_json(folder / "process.json", dict(pid=os.getpid(), born=born(k, k.GetCurrentProcess())))
-    (folder / "pause.txt").unlink(missing_ok=True)
     threading.Thread(target=watch, args=(folder, k), daemon=True).start()
     os.environ.update(SPIDER_DIR=str(folder / "spider"), HF_HUB_OFFLINE="1", TOKENIZERS_PARALLELISM="false", OMP_NUM_THREADS=str(CORES),
                       MKL_NUM_THREADS=str(CORES), CUBLAS_WORKSPACE_CONFIG=":4096:8")
@@ -170,10 +178,11 @@ def run(folder, work=None):
 
 # ---- Scoring ----
 
-def bounded(generate, most):
-    """generate() with at most `most` padded tokens at once. The parts depend only on the contexts, never on the computer."""
+def bounded(generate, most, alone):
+    """generate() with at most `most` padded tokens at once, and a text of `alone` tokens or more by itself. The parts depend only on the contexts, never on the computer."""
     def parts(model, tok, contexts, limit, temperature):
-        size = max(1, most // max(map(len, contexts)))
+        longest = max(map(len, contexts))
+        size = 1 if longest >= alone else max(1, most // longest)
         return [x for at in range(0, len(contexts), size) for x in generate(model, tok, contexts[at:at + size], limit, temperature)]
     return parts
 
@@ -195,14 +204,28 @@ class Progress:
                   f"about {(self.total - self.done) * seconds / 3600:.1f} h left in this part", flush=True)
 
 
+def durable_json(path, value):
+    """Like _atomic_json, but on the disk before it replaces the old file, so that a power cut leaves no empty file."""
+    temporary = path.with_name(path.name + ".tmp")
+    with open(temporary, "w", encoding="utf-8") as file:
+        json.dump(value, file, ensure_ascii=False, indent=2)
+        file.flush()
+        os.fsync(file.fileno())
+    temporary.replace(path)
+
+
+def readable(path):
+    try:
+        return read(path)
+    except ValueError:                                 # Not text, or not JSON.
+        return None
+
+
 def drop_broken(folder, ids):
     """Remove a batch file that a power cut left unreadable or incomplete. Returns the number of good ones."""
     good = 0
     for path in folder.glob("batch-*.json"):
-        try:
-            found = [r["id"] for r in read(path)["records"]]
-        except (ValueError, KeyError, TypeError):
-            found = None
+        found = [r["id"] for r in (readable(path) or {}).get("records", [])]
         if found == ids[int(path.stem.split("-")[1]) - 1]:
             good += 1
         else:
@@ -223,7 +246,9 @@ def questions(program, config, tok, runner):
 
 
 def score(folder, need_gpu=True):
+    from importlib.metadata import version
     import torch
+    import e10_data
     import sql_agent_check as program
     import sql_agent_train as training
     from spider_sql import Runner
@@ -234,7 +259,7 @@ def score(folder, need_gpu=True):
         check(torch.cuda.is_available(), "No GPU")
         name, (free, total) = torch.cuda.get_device_name(), torch.cuda.mem_get_info()
         check(config["gpu"] in name, f"Unexpected GPU: {name}")
-        check(free >= config["gpu_gib"] * 2 ** 30, f"Only {free / 2 ** 30:.1f} GiB of GPU memory are free and {config['gpu_gib']} are needed. Close other programs first")
+        check(free >= config["gpu_gib_free"] * 2 ** 30, f"Only {free / 2 ** 30:.1f} GiB of GPU memory are free and {config['gpu_gib_free']} are needed. Close other programs first")
         # Without a limit Windows would move memory to the slow main memory instead of refusing it.
         torch.cuda.set_per_process_memory_fraction(config["gpu_gib"] * 2 ** 30 / total)
         torch.use_deterministic_algorithms(True, warn_only=True)
@@ -243,11 +268,17 @@ def score(folder, need_gpu=True):
     memory = program.memory_test()
     check(memory["passed"], f"The memory limit of the query process does not hold: {memory}")
     out.mkdir(exist_ok=True)
+    e10_data._atomic_json = program._atomic_json = durable_json                # For the settings and the batches.
+    for path in out.rglob("settings.json"):
+        if readable(path) is None:
+            path.replace(path.with_suffix(".broken"))
+            print("Unreadable, so it is written again:", path)
     # The same code, questions and number format from the first to the last batch.
-    freeze(out / "settings.json", dict(config, device=name, torch=torch.__version__, plan_sha256=program.plan_hash(),
+    freeze(out / "settings.json", dict(config, device=name, versions={n: version(n) for n in ("torch", "transformers", "tokenizers", "safetensors", "numpy")},
+                                       plan_sha256=program.plan_hash(),
                                        code={p.name: checksum(p) for p in sorted(HERE.glob("*.py"))} if (HERE.parent / "CONTINUE.cmd").exists() else None))
     original = training.generate
-    training.generate = bounded(original, settings["tokens_at_once"])
+    training.generate = bounded(original, settings["tokens_at_once"], settings["alone_from"])
     try:
         with Runner() as runner:
             tasks, examples = questions(program, config, load_tokenizer(folder / "models/base"), runner)
@@ -272,7 +303,7 @@ def report(folder):
     config, out, found = read(CONFIG), folder / "results", {}
     os.environ.setdefault("SPIDER_DIR", str(folder / "spider"))
     for part in config["parts"]:
-        files = program.batches(out, part)
+        files = [f for f in map(readable, sorted((out / part).glob("batch-*.json"))) if f]
         records = [r for f in files for r in f["records"]]
         if not records:
             continue
@@ -297,7 +328,9 @@ def setup(folder, download=True):
     """A folder that does not depend on the repository any more, so that later commits cannot change a paused run."""
     import sql_agent_check as program
     folder = Path(folder).resolve()
-    code = folder / "code"
+    code, lock = folder / "code", Lock(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    check(lock.take(), "The job of this folder is running. Pause it first")
     check(not (folder / "results").exists() or code.exists(), "Unexpected folder")
     if not code.exists():
         temporary = folder / "code.tmp"
@@ -318,6 +351,7 @@ def setup(folder, download=True):
                 path.unlink()                          # A download that was interrupted.
         shutil.rmtree(folder / "spider", ignore_errors=True)
         program.fetch(folder, plan, time.time() + 4 * 3600)
+    lock.free()
     print(f"Ready. Double-click {folder / 'CONTINUE.cmd'} to start and {folder / 'PAUSE.cmd'} to stop. Nothing was started.")
 
 
@@ -326,4 +360,6 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=("setup", "run", "pause", "report"))
     parser.add_argument("folder", type=Path)
     args = parser.parse_args()
+    if args.action == "setup":
+        settle(kernel())
     sys.exit({"setup": setup, "run": run, "pause": pause, "report": lambda f: report(f) and None}[args.action](args.folder))
