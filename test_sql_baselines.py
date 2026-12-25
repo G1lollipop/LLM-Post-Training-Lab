@@ -227,9 +227,10 @@ class PauseTests(unittest.TestCase):
         def fetch(target, found, deadline):
             self.assertEqual((target, found), (folder.resolve(), plan))
             self.assertFalse((folder / "models/base" / name).exists() or (folder / "spider").exists())
-        with patch.object(program, "fetch", side_effect=fetch) as called, patch.object(subprocess, "Popen", side_effect=AssertionError):
+        with patch.object(program, "fetch", side_effect=fetch) as called, patch.object(program, "check_pins") as pins, patch.object(subprocess, "Popen", side_effect=AssertionError):
             job.setup(folder)
         called.assert_called_once()
+        pins.assert_called_once()
 
     def test_changed_settings_are_refused(self):
         folder = self.root / "changed"

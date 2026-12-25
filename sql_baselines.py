@@ -311,6 +311,7 @@ def setup(folder, download=True):
         (folder / name).write_text(text.format(python=sys.executable), encoding="oem", newline="\r\n")
     if download:
         plan = read(program.PLAN)
+        program.check_pins(plan)                       # Before 9 GB are downloaded.
         pinned = {folder / "models" / k / n: sha for k, m in plan["models"].items() for n, sha in m["files"].items()}
         for path, sha256 in {**pinned, folder / "spider.zip": plan["data"]["sha256"]}.items():
             if path.exists() and checksum(path) != sha256:
