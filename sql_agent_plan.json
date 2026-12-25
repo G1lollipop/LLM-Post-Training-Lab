@@ -81,6 +81,10 @@
    "is": true,
    "otherwise": "No training. Fix the query runner on Linux first"
   },
+  "batching": {
+   "is": true,
+   "otherwise": "No scores and no training. Padding or the cache changes the model"
+  },
   "greedy_score": {
    "min": 0.25,
    "max": 0.7,
@@ -108,15 +112,16 @@
   "reserve_seconds": 300
  },
  "estimate": {
-  "expected_hours": 3.8,
+  "expected_hours": 3.9,
   "range_hours": [
    2.5,
    5.5
   ],
   "hard_stop_hours": 6,
   "minutes": {
-   "setup and loading": 13,
+   "setup and loading": 14,
    "memory": 1,
+   "batching": 2,
    "traces": 67,
    "trained-greedy": 7,
    "trained-sampled": 42,
@@ -127,5 +132,15 @@
   },
   "measured": "Token counts of all prompts and traces. 200 tokens per second for supervised updates of 2B in float32 on a T4 (16 updates in 215 s on Modal, 24 December 2026)",
   "assumed": "800 prompt tokens and 7 decoding steps per second, two turns in most episodes, untrained models often write up to the token limit"
+ },
+ "batching": {
+  "tolerance": 0.001,
+  "note": "Largest difference of log-probabilities. A T4 differed by at most 0.000084 between two samplers in float32 (MODAL_CHECKS.md)"
+ },
+ "review": {
+  "right_copied": {
+   "max": 0.05,
+   "otherwise": "Decide on a further reward rule before a long run. 1.2% of the correct queries set this flag"
+  }
  }
 }

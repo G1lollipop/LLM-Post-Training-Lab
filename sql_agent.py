@@ -9,7 +9,7 @@ import json
 import re
 
 import spider_data
-from spider_sql import Runner, compare, is_ordered, words
+from spider_sql import Runner, compare, is_ordered
 from sql_score import FENCE
 
 MAX_CALLS = 3          # Turns with a call, valid or not. The turn after the last one must be the final answer.
@@ -29,7 +29,7 @@ TOOL = dict(type="function", function=dict(
 SYSTEM = (f"You answer a question about a SQLite database with one SQL query. You see the tables, but not their contents.\n"
           f"Call execute_sql to run a query and see its real output. You have at most {MAX_CALLS} calls, one in each reply. If the "
           "output shows a mistake, correct the query.\n"
-          "To finish, reply without a call and give the final query in one ```sql code block. Only the result of that query counts.")
+          "To finish, reply without a call and give the final query in one ```sql code block. Only the result of that query counts, and it must read a table.")
 
 # Text that only the environment or the chat format may write.
 RESERVED = re.compile(r"</?tool_response|<\|[A-Za-z_]+\|>")
@@ -135,8 +135,8 @@ def prepare(items, runner):
         if path not in schemas:
             schemas[path] = runner.schema(path)
         gold = runner.run(path, item["query"])
-        if not gold.ok:
-            raise ValueError(f"The correct query of {item['id']} fails: {gold.status}")
+        if not gold.ok or not gold.reads_table:
+            raise ValueError(f"The correct query of {item['id']} fails or reads no table: {gold.status}")
         tasks.append(dict(id=item["id"], db_id=item["db_id"], path=path, schema=schemas[path], question=item["question"],
                           query=item["query"], gold=gold, ordered=is_ordered(item["query"])))
     return tasks
@@ -148,6 +148,7 @@ class Episode:
 
     correct, wrong    the final query ran
     sql_error         the final query failed or was stopped
+    no_table          the final query reads no table of the database, whatever its result is
     no_answer         a reply without a call and without exactly one SQL block
     forged            the policy wrote text that only the environment may write
     out_of_tokens     a turn without end token, even if it looks complete
@@ -185,6 +186,10 @@ class Episode:
         self.first = None                              # May hold many rows.
         return None
 
+    def stop(self):
+        """No tokens are left for another turn."""
+        self.status, self.first = "out_of_tokens", None
+
     def _run(self, sql):
         result = self.runner.run(self.task["path"], sql)
         self.queries.append(dict(sql=sql, status=result.status, seconds=round(result.seconds, 3),
@@ -198,9 +203,11 @@ class Episode:
         if not result.ok:
             return "sql_error"
         self.facts = dict(
-            rows=len(result.rows), columns=result.columns, no_table=not any(w == "FROM" for w, _ in words(sql)),
+            rows=len(result.rows), columns=result.columns,
             copied=sorted(literals(sql) & literals(self.seen, True) - literals(self.task["question"], True)),
             changed=bool(first and (not first.ok or compare(result, first, self.task["ordered"]) != "same")))
+        if not result.reads_table:
+            return "no_table"
         return "correct" if self.queries[-1]["verdict"] == "same" else "wrong"
 
     def record(self):
@@ -214,6 +221,33 @@ def literals(text, prose=False):
     if prose:
         return numbers | set(re.findall(r"\w+", text)) | set(re.findall(r'"([^"\n]*)"', text))
     return numbers | {s for pair in re.findall(r"'([^']*)'|\"([^\"]*)\"", text) for s in pair if s}
+
+
+def summary(records):
+    """Counts of one set of episodes, for logs and reports."""
+    samples = [s for r in records for s in r["samples"]]
+    right = [s for s in samples if s["reward"]]
+    kinds = [kind for s in samples for _, _, kind in s["turns"]]
+    share = lambda some, all_: len(some) / len(all_) if all_ else None
+    return dict(
+        episodes=len(samples), score=share(right, samples),
+        mixed=share([r for r in records if 0 < sum(s["reward"] for s in r["samples"]) < len(r["samples"])], records),
+        changed=share([s for s in samples if s.get("changed")], samples),
+        repaired=share([s for s in right if s["queries"][0]["verdict"] != "same"], samples),
+        broken=share([s for s in samples if not s["reward"] and s["queries"] and s["queries"][0]["verdict"] == "same"], samples),
+        called=share([s for s in samples if s["turns"][0][2] == "call"], samples),
+        invalid=share([k for k in kinds if k in INVALID or k in ("forged", "no_answer", "out_of_turns")], kinds),
+        failed_queries=share([q for s in samples for q in s["queries"] if q["status"] != "ok"], [q for s in samples for q in s["queries"]]),
+        no_table=share([s for s in samples if s["status"] == "no_table"], samples),
+        # What helps to notice wrong queries that were rewarded.
+        right_one_row=share([s for s in right if s["rows"] == 1], right),
+        right_one_value=share([s for s in right if s["rows"] * s["columns"] == 1], right),
+        right_copied=share([s for s in right if s["copied"]], right),
+        undecided=sum(q["verdict"] == "undecided" for s in samples for q in s["queries"]),
+        statuses={k: sum(s["status"] == k for s in samples) for k in sorted({s["status"] for s in samples})},
+        kinds={k: kinds.count(k) for k in sorted(set(kinds))}, turns=len(kinds) / max(len(samples), 1),
+        tokens=sum(s["tokens"] for s in samples) / max(len(samples), 1), longest=max((s["length"] for s in samples), default=0),
+        query_seconds=sum(q["seconds"] for s in samples for q in s["queries"]))
 
 
 # ---- Prompt, traces and masks ----

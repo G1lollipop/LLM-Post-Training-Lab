@@ -17,7 +17,7 @@ from e12_train import collate, finish
 from evaluate_gsm8k import _atomic_json, _atomic_jsonl
 from night_worker import restore, save_state
 import sql_agent
-from sql_agent import MAX_NEW, STOPS, Episode, encode, observation_text, prompt_ids, trace
+from sql_agent import MAX_NEW, STOPS, Episode, encode, observation_text, prompt_ids, summary, trace
 from sql_train import load_policy, pause_point, peak, step_seed
 from train_grpo import TEMP, advantages, surrogate
 from train_gsm8k import completion_loss
@@ -75,7 +75,7 @@ def play(model, tok, tasks, runner, *, group=1, temperature=None, examples=(), c
             if observation is None:
                 continue
             if used[i] >= cap:                         # Nothing is left for another turn.
-                episodes[i].step("", False)
+                episodes[i].stop()
                 continue
             extra = encode(tok, observation_text(observation))
             ids += extra
@@ -88,6 +88,46 @@ def play(model, tok, tasks, runner, *, group=1, temperature=None, examples=(), c
         records.append(dict(id=task["id"], db_id=task["db_id"],
                             samples=[dict(episodes[i].record(), tokens=used[i], length=len(sequences[i][0])) for i in part]))
     return records, sequences
+
+
+@torch.no_grad()
+def batching_test(model, tok, sequences, tolerance, last=40):
+    """Batches and caches must not change the model. Compares each sequence alone, without cache or padding, with
+
+    right    the padded batch of an update
+    left     a left-padded batch: the start in one pass, then a piece of 7 tokens and single tokens, all with a cache
+    greedy   generate() on the left-padded batch, as in a rollout: how far each chosen token is from the best one
+
+    Values are the largest differences of log-probabilities, for the 20 best tokens at the last positions of each sequence.
+    """
+    from transformers import DynamicCache
+    model.eval()
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    device, width = next(model.parameters()).device, max(len(ids) for ids, _ in sequences)
+    check(min(len(ids) for ids, _ in sequences) > last > 8, "The sequences are too short")
+    logp = lambda hidden: base.lm_head(hidden).float().log_softmax(-1)
+    alone = lambda ids: base.model(input_ids=torch.tensor([ids], device=device), use_cache=False).last_hidden_state[0]
+    worst = lambda difference: difference.abs().nan_to_num(nan=1e9).max().item()         # max() of Python can drop a NaN.
+    best = [logp(alone(ids)[-last:]).topk(20) for ids, _ in sequences]
+    gap = lambda i, hidden: worst(logp(hidden).gather(1, best[i].indices) - best[i].values)
+
+    right, _ = hidden_states(base, sequences, tok.pad_token_id)
+    found = dict(right=max(gap(i, right[i, len(ids) - last:len(ids)]) for i, (ids, _) in enumerate(sequences)))
+    inputs = torch.tensor([[tok.pad_token_id] * (width - len(ids)) + ids for ids, _ in sequences], device=device)
+    mask = torch.tensor([[0] * (width - len(ids)) + [1] * len(ids) for ids, _ in sequences], device=device)
+    cache, parts, at = DynamicCache(config=base.config), [], 0
+    for size in (width - last, 7, *[1] * (last - 7)):
+        parts.append(base.model(input_ids=inputs[:, at:at + size], attention_mask=mask[:, :at + size], cache=cache, use_cache=True).last_hidden_state)
+        at += size
+    left = torch.cat(parts[1:], 1)
+    found["left"] = max(gap(i, left[i]) for i in range(len(sequences)))
+    found["greedy"] = 0.0
+    contexts = [ids[:-last] for ids, _ in sequences]
+    for context, (tokens, _) in zip(contexts, generate(model, tok, contexts, last, None), strict=True):
+        scores = logp(alone(context + tokens)[len(context) - 1:-1])
+        chosen = scores.gather(1, torch.tensor(tokens, device=device)[:, None])[:, 0]
+        found["greedy"] = max(found["greedy"], worst(scores.max(-1).values - chosen))
+    return dict(found, lengths=[len(ids) for ids, _ in sequences], tolerance=tolerance, passed=all(v <= tolerance for v in found.values()))
 
 
 # ---- Updates ----
@@ -107,7 +147,8 @@ def passes(sequences, chosen, max_tokens=PASS_TOKENS):
 def hidden_states(model, sequences, pad):
     device = next(model.parameters()).device
     inputs, mask, labels = (t.to(device) for t in collate(sequences, pad))
-    return model.get_base_model().model(input_ids=inputs, attention_mask=mask, use_cache=False).last_hidden_state, labels
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    return base.model(input_ids=inputs, attention_mask=mask, use_cache=False).last_hidden_state, labels
 
 
 def trace_update(model, opt, params, sequences, pad):
@@ -163,32 +204,6 @@ def grpo_update(model, opt, params, sequences, weights, pad):
 
 
 # ---- One resumable phase ----
-
-def summary(records):
-    """Counts of one set of episodes, for logs and reports."""
-    samples = [s for r in records for s in r["samples"]]
-    right = [s for s in samples if s["reward"]]
-    kinds = [kind for s in samples for _, _, kind in s["turns"]]
-    share = lambda some, all_: len(some) / len(all_) if all_ else None
-    return dict(
-        episodes=len(samples), score=share(right, samples),
-        mixed=share([r for r in records if 0 < sum(s["reward"] for s in r["samples"]) < len(r["samples"])], records),
-        changed=share([s for s in samples if s.get("changed")], samples),
-        repaired=share([s for s in right if s["queries"][0]["verdict"] != "same"], samples),
-        broken=share([s for s in samples if not s["reward"] and s["queries"] and s["queries"][0]["verdict"] == "same"], samples),
-        called=share([s for s in samples if s["turns"][0][2] == "call"], samples),
-        invalid=share([k for k in kinds if k in sql_agent.INVALID or k in ("forged", "no_answer", "out_of_turns")], kinds),
-        failed_queries=share([q for s in samples for q in s["queries"] if q["status"] != "ok"], [q for s in samples for q in s["queries"]]),
-        # What helps to notice wrong queries that were rewarded.
-        right_one_row=share([s for s in right if s["rows"] == 1], right),
-        right_one_value=share([s for s in right if s["rows"] * s["columns"] == 1], right),
-        right_no_table=share([s for s in right if s["no_table"]], right), right_copied=share([s for s in right if s["copied"]], right),
-        undecided=sum(q["verdict"] == "undecided" for s in samples for q in s["queries"]),
-        statuses={k: sum(s["status"] == k for s in samples) for k in sorted({s["status"] for s in samples})},
-        kinds={k: kinds.count(k) for k in sorted(set(kinds))}, turns=len(kinds) / max(len(samples), 1),
-        tokens=sum(s["tokens"] for s in samples) / max(len(samples), 1), longest=max((s["length"] for s in samples), default=0),
-        query_seconds=sum(q["seconds"] for s in samples for q in s["queries"]))
-
 
 def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None):
     """Run one phase. Repeating the call resumes after the last finished update, with the same random numbers.

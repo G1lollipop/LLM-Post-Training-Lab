@@ -31,8 +31,9 @@ import sql_agent
 
 PLAN = HERE / "sql_agent_plan.json"
 NAME = "sql-agent-check"
-STEPS = ("memory", "traces", "trained-greedy", "trained-sampled", "update", "base-0", "base-3", "official-0")
-PAUSED = 75
+STEPS = ("memory", "batching", "traces", "trained-greedy", "trained-sampled", "update", "base-0", "base-3", "official-0")
+NEEDS = {"trained-greedy": "traces", "trained-sampled": "traces", "update": "trained-sampled"}
+PAUSED, STOP = 75, 76          # Exit codes of a step: no time left, and a failed test after which nothing else makes sense.
 KERNEL = '''"""Built by sql_agent_check.py."""
 import base64, hashlib, io, sys, time, zipfile
 from pathlib import Path
@@ -94,6 +95,16 @@ HUNGRY = dict(distinct=f"{COUNT}SELECT count(DISTINCT {WIDE}) FROM c",
               table=f"{COUNT}, m AS MATERIALIZED (SELECT {WIDE} AS b FROM c) SELECT count(*) FROM m a, m b WHERE a.b < b.b")
 
 
+def memory_holds(codes, found, system):
+    """Every query needs gigabytes and must stop because the allocation failed. A killed process or the time limit proves nothing.
+
+    The peak is only known on Linux, and there it must be known.
+    """
+    return codes == {MEMORY_MB // 2: 0, MEMORY_MB + 100: 3} and all(
+        f["then"] and f["status"] == "result_too_large" and f["error"] == "Out of memory"
+        and (system != "linux" or f["peak_mb"] is not None and f["peak_mb"] <= MEMORY_MB) for f in found)
+
+
 def memory_test():
     """The memory limit of the query process must hold on this system, and normal queries must still work after it."""
     probe = "import sys, sql_score\nsql_score.limit_memory({})\ntry:\n    bytearray({} * 2 ** 20)\nexcept MemoryError:\n    sys.exit(3)\n"
@@ -113,10 +124,7 @@ def memory_test():
                 peak = int(lines[0].split()[1]) / 1024 if lines else None
             found.append(dict(query=name, status=result.status, error=result.error, seconds=result.seconds, peak_mb=peak,
                               then=runner.run(path, "SELECT x FROM t").rows == ((1,), (2,))))
-    # Every query needs gigabytes. A query that stops for another reason, for example the time limit, would prove nothing.
-    passed = codes == {MEMORY_MB // 2: 0, MEMORY_MB + 100: 3} and all(
-        f["then"] and ("memory" in f["error"]) and (f["peak_mb"] or 0) <= MEMORY_MB for f in found)
-    return dict(system=sys.platform, passed=passed, allocation_codes={str(k): v for k, v in codes.items()}, queries=found)
+    return dict(system=sys.platform, passed=memory_holds(codes, found, sys.platform), allocation_codes={str(k): v for k, v in codes.items()}, queries=found)
 
 
 class Clock:
@@ -205,7 +213,10 @@ def step(name, root, models, deadline, plan=None):
         return
     began = time.time()
     if name == "memory":
-        _atomic_json(folder / "memory.json", memory_test())
+        found = memory_test()
+        _atomic_json(folder / "memory.json", found)
+        if not found["passed"]:
+            raise SystemExit(STOP)
     elif name == "update":
         check((root / "trained-sampled/done.json").exists(), "Needs the sampled episodes")
         with clock:
@@ -215,7 +226,16 @@ def step(name, root, models, deadline, plan=None):
         from sql_train import load_tokenizer
         with Runner() as runner:
             tasks = load_tasks(plan, load_tokenizer(models / "base"), runner)
-            if name == "traces":
+            if name == "batching":
+                from sql_train import load_base
+                ordered = sorted((sql_agent.trace(load_tokenizer(models / "base"), t) for t in tasks["traces"]), key=lambda s: len(s[0]))
+                tok, model = load_base(models / "base", plan["traces"]["dtype"])
+                found = training.batching_test(model.to("cuda"), tok, [ordered[i * (len(ordered) - 1) // 3] for i in range(4)],
+                                               plan["batching"]["tolerance"])
+                _atomic_json(folder / "batching.json", found)
+                if not found["passed"]:
+                    raise SystemExit(STOP)
+            elif name == "traces":
                 os.environ["E13_STOP_AT"] = str(deadline - 300)        # Read by pause_point before every update.
                 training.train(folder, "traces", models / "base", plan["seed"], tasks["traces"], plan["traces"], runner)
             else:
@@ -234,27 +254,37 @@ def batches(root, name):
     return [read(p) for p in sorted((root / name).glob("batch-*.json"))]
 
 
+def memory_gib(parts):
+    """The highest allocated memory, and what PyTorch held for it. The limit is for the second one."""
+    return {f"{name}_gib": max(p[key] for p in parts) / 2 ** 30 for name, key in (("allocated", "peak"), ("reserved", "reserved"))}
+
+
 def report(root, plan=None):
     """Everything measured so far, and the go / no-go rules. A rule without its number is `incomplete`."""
-    plan, scores, times = plan or read(PLAN), {}, {}
+    plan, scores, times, memory_used = plan or read(PLAN), {}, {}, {}
     for name in STEPS:
         parts = batches(root, name)
         if parts:
-            from sql_agent_train import summary        # Here, so that a session without its packages can still report.
-            scores[name] = dict(summary([r for p in parts for r in p["records"]]), questions=sum(len(p["records"]) for p in parts),
-                                seconds=sum(p["seconds"] for p in parts), peak_gib=max(p["peak"] for p in parts) / 2 ** 30,
+            scores[name] = dict(sql_agent.summary([r for p in parts for r in p["records"]]), questions=sum(len(p["records"]) for p in parts),
+                                seconds=sum(p["seconds"] for p in parts), **memory_gib(parts),
                                 finished=(root / name / "done.json").exists())
     saved = lambda path: read(root / path) if (root / path).exists() else None
     steps, update, memory = saved("traces/metrics.json"), saved("update/update.json"), saved("memory/memory.json")
     if steps:
         times["trace_update_seconds"] = sum(s["seconds"] for s in steps["steps"]) / len(steps["steps"])
+        memory_used["traces"] = memory_gib(steps["steps"])
         times["trace_loss"] = [round(s["loss"], 4) for s in steps["steps"]]
     greedy, sampled = (scores.get(n) if scores.get(n, {}).get("finished") else None for n in ("trained-greedy", "trained-sampled"))
-    values = dict(memory_limit=memory and memory["passed"], greedy_score=greedy and greedy["score"], mixed_questions=sampled and sampled["mixed"],
+    batching = saved("batching/batching.json")
+    values = dict(memory_limit=memory and memory["passed"], batching=batching and batching["passed"],
+                  greedy_score=greedy and greedy["score"], mixed_questions=sampled and sampled["mixed"],
                   later_query_changes_result=sampled and sampled["changed"], peak_gib=None, hours_per_run=None)
-    if update and sampled:
+    memory_used.update({name: {k: s[k] for k in ("allocated_gib", "reserved_gib")} for name, s in scores.items()})
+    if update:
+        memory_used["update"] = memory_gib(list(update.values()))
+    if update and sampled and steps:                                       # The steps that a real run has too.
         run, longest = plan["run"], update["longest"]
-        values["peak_gib"] = max(sampled["peak_gib"], longest["peak"] / 2 ** 30)
+        values["peak_gib"] = max(memory_used[n]["reserved_gib"] for n in ("traces", "trained-sampled", "update"))
         episodes = run["batch"] * run["group"]
         mean = sum(s["length"] for p in batches(root, "trained-sampled") for r in p["records"] for s in r["samples"]) / sampled["episodes"]
         times["sampling_seconds_per_update"] = sampled["seconds"] / sampled["episodes"] * episodes
@@ -266,8 +296,11 @@ def report(root, plan=None):
         rules[name] = dict(value=value, **rule, verdict="incomplete" if value is None else "pass" if
                            (value is True if "is" in rule else rule.get("min", value) <= value <= rule.get("max", value)) else "fail")
     verdicts = {r["verdict"] for r in rules.values()}
-    return dict(verdict="no-go" if "fail" in verdicts else "incomplete" if "incomplete" in verdicts else "go", rules=rules, scores=scores,
-                times=times, update=update, memory=memory, sessions=saved("sessions.json"), plan_sha256=plan_hash())
+    copied, limit = sampled and sampled["right_copied"], plan["review"]["right_copied"]
+    review = dict(right_copied=copied, **limit, needed=copied is not None and copied > limit["max"])
+    return dict(verdict="no-go" if "fail" in verdicts else "incomplete" if "incomplete" in verdicts else "go",
+                review=review, rules=rules, scores=scores,
+                times=times, memory_gib=memory_used, update=update, memory=memory, batching=batching, sessions=saved("sessions.json"), plan_sha256=plan_hash())
 
 
 # ---- Inside the kernel ----
@@ -304,10 +337,11 @@ def session(tmp, began, out=Path("/kaggle/working"), inputs=Path("/kaggle/input"
     """One Kaggle session. The time of all sessions together is limited, and a report is written whatever happens."""
     plan, root = read(tmp / PLAN.name), out / NAME
     previous = [p.parent for p in inputs.rglob("sessions.json")] if inputs.exists() else []
+    check(len(previous) <= 1, "More than one earlier output")
     if previous and not root.exists():
         shutil.copytree(previous[0], root)
     root.mkdir(parents=True, exist_ok=True)
-    freeze(root / "plan.json", dict(sha256=hashlib.sha256((tmp / PLAN.name).read_bytes()).hexdigest()))
+    freeze(root / "plan.json", {p.name: checksum(p) for p in sorted(tmp.iterdir()) if p.suffix in (".py", ".json")})     # Plan and code.
     log = read(root / "sessions.json") if (root / "sessions.json").exists() else []
     deadline = began + plan["limits"]["seconds"] - sum(s["seconds"] for s in log) - plan["limits"]["reserve_seconds"]
     entry = dict(began=began, seconds=0, steps={}, error=None)
@@ -328,7 +362,9 @@ def session(tmp, began, out=Path("/kaggle/working"), inputs=Path("/kaggle/input"
         for name in STEPS:
             left = deadline - time.time()
             if left <= 60:
-                entry["steps"][name] = "no time"
+                break
+            if name in NEEDS and not (root / NEEDS[name] / "done.json").exists():
+                entry["steps"][name] = f"skipped, needs {NEEDS[name]}"
                 continue
             with open(root / f"{name}.log", "a") as output:
                 try:
@@ -336,9 +372,11 @@ def session(tmp, began, out=Path("/kaggle/working"), inputs=Path("/kaggle/input"
                                            "--deadline", str(deadline)], cwd=tmp, env=env, stdout=output, stderr=subprocess.STDOUT, timeout=left).returncode
                 except subprocess.TimeoutExpired:
                     code = PAUSED
-            entry["steps"][name] = {0: "done", PAUSED: "paused"}.get(code, f"failed with code {code}")
+            entry["steps"][name] = {0: "done", PAUSED: "paused", STOP: "test failed, stopped"}.get(code, f"failed with code {code}")
             save()
             print(name, entry["steps"][name], round(time.time() - began), "s", flush=True)
+            if code in (PAUSED, STOP) or code and name in ("memory", "batching"):      # A crash of these two tests nothing, too.
+                break
     except Exception as error:
         entry["error"] = f"{type(error).__name__}: {error}"[:1000]
     save()
