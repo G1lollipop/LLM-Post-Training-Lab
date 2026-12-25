@@ -27,7 +27,8 @@ def attempt(usd, commit):
     """Reads the newest saved ledgers first."""
     runs.reload()
     owner = modal.current_function_call_id()
-    return dict(usd=usd, owner=owner, commit=commit, claim=lambda key: claims.put(key, owner, skip_if_exists=True))
+    return dict(usd=usd, owner=owner, commit=commit, release=claims.pop,
+                claim=lambda key: claims.put(key, owner, skip_if_exists=True) or claims.get(key) == owner)
 
 
 @app.function(volumes={INPUTS: inputs, RUNS: runs}, timeout=work.function_timeout("prepare"), cpu=tuple(LIMITS["cpu"]),

@@ -86,20 +86,22 @@ Written on 25 December 2026. **Nothing was started.** Steps, sizes, seeds, float
 
 | | Expected | Most |
 |---|---|---|
-| `prepare`: downloads and hashes, CPU only | 7 min, $0.03 | 20 min, $0.09 |
-| `check`: one T4, 2 CPU cores, 8 to 16 GiB of memory | 3.75 h, $2.62 to $2.86 | 6 h, $4.61 |
+| `prepare`: downloads and hashes, CPU only | 7 min, $0.03 | 20 min, $0.10 |
+| `check`: one T4, 2 CPU cores, 8 to 20 GiB of memory | 3.75 h, $2.62 to $2.98 | 5.9 h, $4.71 |
 | **All attempts together** | **about $2.90** | **$5.00** |
 
-Rates from [modal.com/pricing](https://modal.com/pricing), read on 25 December 2026, per second: T4 $0.000150, CPU core $0.0000131, GiB of memory $0.00000222. That is $0.70 to $0.76 per hour. No region is chosen, so no multiplier applies. The expected time is the 3.9 hours above without the installation and downloads. For the range of 2.5 to 5.5 hours the check costs $1.75 to $4.20.
+Rates from [modal.com/pricing](https://modal.com/pricing), read on 25 December 2026, per second: T4 $0.000150, CPU core $0.0000131, GiB of memory $0.00000222. That is $0.70 to $0.79 per hour. No region is chosen, so no multiplier applies. The expected time is the 3.9 hours above without the installation and downloads. For the range of 2.5 to 5.5 hours the check costs $1.75 to $4.37.
 
-- **The $5 limit is in the code.** Before each start, on the owner's computer and again in the container, all earlier attempts are charged at the highest rate, each with a full start-up of 120 s and 60 s at the end. The new attempt gets only the time that the rest pays for, and never more than 6 hours over all attempts. A new run ID resets neither. `--approve-usd` can lower the limit.
+- **The $5 limit is in the code.** Before each start, on the owner's computer and again in the container, all earlier attempts are charged at the highest rate, each with a full start-up of 120 s and 60 s at the end. The new attempt gets only the time that the rest pays for, and never more than 6 hours over all attempts. **At the highest rate the money ends first, after 5.8 to 5.9 hours.** A new run ID resets neither. `--approve-usd` can lower the limit.
+- **Two starts cannot overlap,** also not with different run IDs: both would need the same number of the next attempt. If a container dies in the moment between this claim and the first saved ledger, the number stays taken and later starts are refused. Then, and only when `modal app list` shows no running `llm-lab-sql-agent`, `modal dict clear llm-lab-sql-agent-claims` frees it.
+- **No step starts before its attempt is saved on the volume,** and no result is returned before its end is saved.
 - **$0.25 of the $5 is kept free and not enforced:** building the image, and containers that start only to be refused. No code can count these.
 - **What ends an attempt:** the session stops its steps, the ledger ends the session, a watchdog ends the process, also when saving hangs, and the function timeout is last.
 - **No automatic retries.** Modal can still move a call to another container, and this cannot be switched off for GPUs. The call then goes on as a new attempt, and the lost one is charged first. At most 4 attempts.
 - **Nothing finished is lost:** the volume is saved every 30 seconds, and a batch or an update is a file.
 - **The command waits for `prepare`, about 7 minutes.** After "Submitted" the computer may sleep. Repeating the command continues a stopped check, and does nothing for a finished one.
 - **A pass of the memory test on Modal does not prove it for Kaggle.** Modal runs containers in gVisor, which has its own `RLIMIT_AS`. gVisor also reports no `VmPeak`, so the test would always have failed there. It now reads `VmSize` every 2 ms where `VmPeak` is missing. With gVisor on this computer the limit held, with at most 512 MB. The versions and settings of Modal may differ.
-- **Not proven:** anything on a real T4, the time, that 16 GiB of host memory are enough to load 2B in float32 (the weights alone take about 7 GiB, and Kaggle has 29), and that Modal restarts a moved call as described.
+- **Not proven:** anything on a real T4, the time, that 20 GiB of host memory are enough. By calculation: 7.6 GiB for the weights in float32, about 2 for the libraries, and 8.5 if gVisor keeps both model files in memory and counts them, so 18 at most, and that Modal restarts a moved call as described.
 
 ```text
 python sql_agent_modal.py                                                  # rates and limits, contacts nothing

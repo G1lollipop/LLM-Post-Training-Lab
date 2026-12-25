@@ -93,10 +93,12 @@ def approve(ledgers, job, usd):
 
 def show_cost():
     limits, expected = read(CONFIG)["limits"], read(CONFIG)["expected_seconds"]
+    before = {("", "prepare"): [dict(start=0, beat=expected["prepare"], state="done")]}
     for job in JOBS:
         low, high = (job_rate(job, upper=u) for u in (False, True))
-        print(f"{job}: {expected[job] / 3600:.2f} h expected, ${expected[job] * low:.2f} to ${expected[job] * high:.2f}. At most {hard_seconds(job) / 3600:.2f} h, "
-              f"${(hard_seconds(job) + overhead()) * high:.2f}. ${low * 3600:.3f} to ${high * 3600:.3f} per hour")
+        most = allowed(before if job == "check" else {}, job, limits["total_usd"])
+        print(f"{job}: {expected[job] / 3600:.2f} h expected, ${expected[job] * low:.2f} to ${expected[job] * high:.2f}. At most {most / 3600:.2f} h, "
+              f"${(most + overhead()) * high:.2f}. ${low * 3600:.3f} to ${high * 3600:.3f} per hour")
     print(f"All attempts together: at most ${limits['total_usd']:.2f}, with ${limits['outside_usd']:.2f} of it kept free for the image and refused starts")
 
 
@@ -110,8 +112,21 @@ def finished(entries):
     return bool(entries) and entries[-1]["state"] == "done"
 
 
+def firm(commit, tries=3, pause=10):
+    """For the start and the end of an attempt: try a few times, then fail."""
+    def save():
+        for left in reversed(range(tries)):
+            try:
+                return commit()
+            except Exception:
+                if not left:
+                    raise
+                time.sleep(pause)
+    return save
+
+
 class Watchdog:
-    """Saves the volume. Ends the whole process at `until`, or when nothing was saved for a long time, also if saving hangs."""
+    """For the time between them. Saves the volume. Ends the whole process at `until`, or when nothing was saved for a long time, also if saving hangs."""
 
     def __init__(self, commit):
         self.commit, self.saved, self.until, self.stop = commit, time.time(), float("inf"), threading.Event()
@@ -139,12 +154,12 @@ class Watchdog:
         self.stop.set()
 
 
-def open_ledger(root, job, usd, owner, commit, claim):
-    """Start one attempt, or stop.
+def open_ledger(root, job, usd, owner, commit, claim, release=lambda key: None):
+    """Start one attempt, or stop. Returns only after `commit` has saved the attempt, so no work starts without it.
 
     Modal may move a call to another container and start it again. It has the same owner, takes over at once as a new
-    attempt, and pays for the lost one. Two different calls can never start the same attempt, because `claim` returns True
-    only once for each key.
+    attempt, and pays for the lost one. `claim(key)` returns True only for the first owner of a key. The key is the number of
+    the attempt over all jobs and run IDs, so of two calls that do not see each other in the ledgers yet, only one can start.
     """
     run_id, limits = read(CONFIG)["run_id"], read(CONFIG)["limits"]
     folder, ledgers = Path(root) / run_id / job, ledgers_of(root)
@@ -157,9 +172,14 @@ def open_ledger(root, job, usd, owner, commit, claim):
         _atomic_json(folder / "ledger.json", dict(attempts=entries))
         commit()
     left = approve(ledgers, job, usd)
-    check(claim(f"{run_id}:{job}:{len(entries) + 1}"), "This attempt was already started by another call")
-    folder.mkdir(parents=True, exist_ok=True)
-    return Ledger(folder / "ledger.json", owner, used(entries, job) + left, limits["attempts"][job], commit)
+    key = f"attempt-{sum(map(len, ledgers.values())) + 1}"
+    check(claim(key), f"Another call has just claimed {key}. If nothing of this app is running, see SQL_AGENT.md")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        return Ledger(folder / "ledger.json", owner, used(entries, job) + left, limits["attempts"][job], commit)
+    except Exception:
+        release(key)                                   # Not started, so the next call may have this number.
+        raise
 
 
 # ---- Work inside the containers ----
@@ -170,11 +190,11 @@ def unpack(files, folder):
         archive.extractall(folder)
 
 
-def prepare(root, inputs, files, download, *, usd, owner, commit, claim):
+def prepare(root, inputs, files, download, *, usd, owner, commit, claim, release=lambda key: None):
     """CPU only: the pinned files of both models and the Spider archive. `download(repository, revision, names, kind)` returns a folder."""
     if finished(ledgers_of(root).get((read(CONFIG)["run_id"], "prepare"))):
         return "Already finished"
-    ledger, state = open_ledger(root, "prepare", usd, owner, commit, claim), "failed"
+    ledger, state = open_ledger(root, "prepare", usd, owner, firm(commit), claim, release), "failed"
     try:
         with zipfile.ZipFile(io.BytesIO(files)) as archive:
             plan = json.loads(archive.read("sql_agent_plan.json"))
@@ -229,7 +249,7 @@ def machine():
     return dict(place="Modal", system=" ".join(os.uname()) if hasattr(os, "uname") else sys.platform, gpu=gpu)
 
 
-def run_check(root, inputs, files, *, usd, owner, commit=lambda: None, claim=lambda key: True):
+def run_check(root, inputs, files, *, usd, owner, commit=lambda: None, claim=lambda key: True, release=lambda key: None):
     """The whole check in one ledger. Repeating it continues after the last saved batch or update."""
     run_id = read(CONFIG)["run_id"]
     folder, record = Path(root) / run_id / "check", dict(bundle_sha256=hashlib.sha256(files).hexdigest())
@@ -240,7 +260,8 @@ def run_check(root, inputs, files, *, usd, owner, commit=lambda: None, claim=lam
     if (folder / "job.json").exists():
         freeze(folder / "job.json", record)            # Changed code stops here, before it uses an attempt.
     with Watchdog(commit) as watchdog:
-        ledger, state = open_ledger(root, "check", usd, owner, watchdog.save, claim), "failed"
+        ledger, state = open_ledger(root, "check", usd, owner, firm(commit), claim, release), "failed"
+        ledger.commit, watchdog.saved = watchdog.save, time.time()
         end = time.time() + ledger.cap - ledger.used()
         watchdog.until = end + read(CONFIG)["limits"]["slack_seconds"]
         try:
@@ -256,6 +277,7 @@ def run_check(root, inputs, files, *, usd, owner, commit=lambda: None, claim=lam
             state = "done" if len(steps) == STEPS and set(steps.values()) == {"done"} else "stopped"
             return read(report)
         finally:
+            ledger.commit = firm(commit)               # Without a saved end there is no result either.
             ledger.close(state)
 
 

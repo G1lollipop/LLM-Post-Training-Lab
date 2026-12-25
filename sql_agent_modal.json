@@ -21,7 +21,7 @@
   ],
   "memory_mib": [
    8192,
-   16384
+   20480
   ]
  },
  "expected_seconds": {

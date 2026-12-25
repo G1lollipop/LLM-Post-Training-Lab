@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -47,13 +48,13 @@ class MoneyTests(unittest.TestCase):
 
     def test_the_rates_and_the_plan(self):
         prices = read(work.CONFIG)["prices_usd_per_second"]
-        self.assertAlmostEqual(work.job_rate("check", upper=True), 0.00015 + 2 * 0.0000131 + 16 * 0.00000222)
-        self.assertAlmostEqual(work.job_rate("prepare", upper=True), 2 * prices["cpu_core"] + 16 * prices["memory_gib"])
+        self.assertAlmostEqual(work.job_rate("check", upper=True), 0.00015 + 2 * 0.0000131 + 20 * 0.00000222)
+        self.assertAlmostEqual(work.job_rate("prepare", upper=True), 2 * prices["cpu_core"] + 20 * prices["memory_gib"])
         self.assertEqual((LIMITS["total_usd"], work.hard_seconds("check"), work.STEPS), (5.0, 6 * 3600, len(program.STEPS)))
         # The Modal way changes nothing in the plan that was approved for Kaggle.
         self.assertEqual(program.plan_hash(), "d7cf718962fe7efdd105e1397cd152478b71bf2548bbf7d68aa3aec78be2b9d6")
-        first = {(RUN, "prepare"): [entry(1200)]}      # Even after the slowest preparation, one attempt has the full 6 hours.
-        self.assertEqual(work.allowed(first, "check", 5), 6 * 3600)
+        first = {(RUN, "prepare"): [entry(1200)]}      # Even after the slowest preparation, one attempt has more than the 5.5 hours of the slowest estimate.
+        self.assertGreater(work.allowed(first, "check", 5), 5.8 * 3600)
 
     def test_refused_without_money_time_or_attempts(self):
         self.assertRaisesRegex(ValueError, "limit is \\$0.00", work.approve, {}, "check", 0)
@@ -88,18 +89,54 @@ class LedgerTests(unittest.TestCase):
         second = self.open("call-1")
         self.assertEqual([e["state"] for e in second.entries], ["lost", "running"])
         self.assertAlmostEqual(second.entries[0]["beat"] - second.entries[0]["start"], 300, delta=5)
-        self.assertAlmostEqual(second.cap - second.used(), 6 * 3600 - 300, delta=5)
+        paid = (300 + 2 * work.overhead()) * work.job_rate("check", upper=True)
+        self.assertAlmostEqual(second.cap - second.used(), (4.75 - paid) / work.job_rate("check", upper=True), delta=5)
         second.close("stopped")
         for _ in range(2):
             self.open("call-3").close("stopped")
         self.assertRaisesRegex(ValueError, "attempts", self.open, "call-4")
 
     def test_two_calls_cannot_start_the_same_attempt(self):
-        self.claims[f"{RUN}:check:1"] = "other"
-        self.assertRaisesRegex(ValueError, "already started", self.open, "call-1")
+        self.claims["attempt-1"] = "other"
+        self.assertRaisesRegex(ValueError, "just claimed", self.open, "call-1")
         self.assertFalse((self.root / RUN).exists())
         (self.root / RUN / "check").mkdir(parents=True)
         self.assertRaisesRegex(ValueError, "cost is unknown", self.open, "call-1")
+
+    def test_two_run_ids_cannot_start_at_the_same_time(self):
+        """Both containers see an empty volume, because neither ledger is saved yet."""
+        config = read(work.CONFIG)
+        for job in work.JOBS:
+            self.claims.clear()
+            started = []
+            for number, run in enumerate(("check-1", "check-2")):
+                path = self.root / f"{run}.json"
+                path.write_text(json.dumps(dict(config, run_id=run)))
+                with patch.object(work, "CONFIG", path):
+                    try:
+                        started.append(work.open_ledger(self.root / f"{job}-{number}", job, 5, run, lambda: None,
+                                                        lambda key: self.claims.setdefault(key, run) == run))
+                    except ValueError as error:
+                        self.assertIn("just claimed", str(error))
+            self.assertEqual(len(started), 1)
+
+    def test_no_work_starts_and_no_result_is_returned_without_a_saved_ledger(self):
+        files, _ = self.bundle()
+        self.prepared()
+        released, every = [], dict.fromkeys(program.STEPS, "done")
+        with patch.object(work.time, "sleep"):
+            broken = Mock(side_effect=OSError("outage"))
+            self.assertRaisesRegex(OSError, "outage", self.run_check, files, every, commit=broken, release=released.append)
+            self.child.assert_not_called()
+            self.assertEqual((broken.call_count, released), (3, ["attempt-2"]))
+            self.assertRaisesRegex(OSError, "outage", work.prepare, self.root / "p", self.root, files, broken, usd=5, owner="p", commit=broken, claim=lambda key: True)
+            shutil.rmtree(self.root / RUN / "check")
+            fail = Mock(side_effect=[None] + [OSError("outage")] * 3)          # Only the start is saved.
+            self.assertRaisesRegex(OSError, "outage", self.run_check, files, every, commit=fail)
+            self.child.assert_called_once()
+            shutil.rmtree(self.root / RUN / "check")
+            once = Mock(side_effect=[OSError(), None, OSError(), None])        # One failure is tried again.
+            self.assertEqual(self.run_check(files, every, commit=once), dict(verdict="go"))
 
     def test_the_watchdog_ends_a_run_that_is_late_or_not_saved(self):
         dog = work.Watchdog(Mock(side_effect=OSError()))
@@ -187,7 +224,7 @@ class LedgerTests(unittest.TestCase):
         self.assertRaises(ValueError, self.run_check, files + b"x", every)     # Changed code uses no attempt.
         self.assertEqual(states(), ["stopped", "failed"])
         self.assertEqual(self.run_check(files, every), dict(verdict="go"))
-        self.assertAlmostEqual(float(self.command[7]), time.time() + 6 * 3600, delta=60)
+        self.assertAlmostEqual(float(self.command[7]), time.time() + 5.86 * 3600, delta=60)
         self.assertEqual(states(), ["stopped", "failed", "done"])
         self.assertEqual(self.run_check(files, 1), dict(verdict="go"))
         self.child.assert_not_called()
@@ -282,7 +319,6 @@ class AppTests(unittest.TestCase):
 
     def test_the_image_has_everything_that_the_containers_import(self):
         import e10_data
-        import shutil
         with TemporaryDirectory() as folder:
             for name in (*e10_data.SOURCES, "e10_modal", "sql_agent_modal", "sql_agent_modal_app"):
                 shutil.copy(program.HERE / f"{name}.py", folder)
