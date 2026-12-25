@@ -13,7 +13,7 @@
 | Questions / different queries | 7,000 / 3,981 | 1,034 / 564 | 2,147 / 1,187 |
 | Databases (median rows in one) | 140 (42) | 20 (40) | 40 (37) |
 | Query fails / times out / over the row limit | 3 / 0 / 6 | 0 / 0 / 2 | 0 / 0 / 8 |
-| Empty result / or only NULL and 0 in one row | 254 / 329 | 49 / 75 | 54 / 76 |
+| Empty / empty or one row of only NULL and 0 | 254 / 329 | 49 / 75 | 54 / 76 |
 | Open result: depends on the stored row order | 265 | 38 | 84 |
 | Of these, with `LIMIT` / only the order of tied rows | 110 / 149 | 20 / 14 | 19 / 61 |
 | Tokens of schema + question: median / longest | 223 / 1,791 | 206 / 702 | 166 / 804 |
