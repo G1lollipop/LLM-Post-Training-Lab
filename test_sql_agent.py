@@ -674,6 +674,23 @@ class ProgramTests(unittest.TestCase):
         found = program.memory_test()
         self.assertTrue(found["passed"], found)
 
+    def test_the_peak_is_also_known_without_vmpeak(self):
+        """gVisor, the system of Modal, reports only VmSize."""
+        with TemporaryDirectory() as folder:
+            status, texts = Path(folder) / "status", ["VmSize: 1024 kB", "VmSize: 9216 kB", "VmSize: 2048 kB"]
+            peak = program.Peak(1)
+            peak.path = status
+            peak.read()
+            self.assertEqual((peak.mb, peak.source), (None, None))
+            for text in texts:
+                status.write_text("Name: x\n" + text + "\n")
+                peak.read()
+            self.assertEqual((peak.mb, peak.source), (9, "VmSize"))
+            status.write_text("VmPeak: 20480 kB\nVmSize: 1024 kB\n")
+            with peak:
+                pass
+            self.assertEqual((peak.mb, peak.source), (20, "VmPeak"))
+
     def test_only_a_failed_allocation_passes_the_memory_test(self):
         codes = {program.MEMORY_MB // 2: 0, program.MEMORY_MB + 100: 3}
         good = dict(status="result_too_large", error="Out of memory", then=True, peak_mb=program.MEMORY_MB)

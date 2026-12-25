@@ -1,6 +1,6 @@
 # Multi-turn SQL on Spider | Environment, traces, trainer and T4 check
 
-25 December 2026. **Code only. No real model was run, and the check needs the owner's yes.** Data: [SPIDER_CHECK.md](SPIDER_CHECK.md). Files: `sql_agent.py` (environment, traces), `sql_agent_train.py` (rollout, updates), `sql_agent_check.py` with `sql_agent_plan.json` (the check), `test_sql_agent.py`.
+25 December 2026. **Code only. No real model was run, and the check needs the owner's yes.** Data: [SPIDER_CHECK.md](SPIDER_CHECK.md). Files: `sql_agent.py` (environment, traces), `sql_agent_train.py` (rollout, updates), `sql_agent_check.py` with `sql_agent_plan.json` (the check), `sql_agent_modal.py`, `sql_agent_modal_app.py` and `sql_agent_modal.json` (the same check on Modal), `test_sql_agent.py`, `test_sql_agent_modal.py`.
 
 ## Design
 
@@ -51,7 +51,7 @@ A test compares our masks and gradient with TRL in every CI run.
 
 Rollouts pad on the left and use a cache; updates pad on the right and use none. On the CPU, random models with Qwen3.5's mix of linear and full attention gave the same greedy tokens and log-probabilities alone, in a batch, and with a cache over two turns, within float32 rounding. **The rounding is not always tiny:** the linear attention works in blocks of 64 tokens, always in float32, and padding on the left moves the blocks. A very sensitive random model differed by up to 0.002. With all of its arithmetic in float64 the largest difference was 0.000000000003, so nothing is wrong in the code. The real 2B could still behave differently on a GPU, so the check compares it first and stops above 0.001.
 
-## The check on one Kaggle T4
+## The check on one T4
 
 Steps, the most important first: memory limit of the query process, padding and cache on 4 real traces, 32 supervised updates of 32 traces, then 1 greedy and 8 sampled episodes on 100 held-out questions, one GRPO update with the longest 32 of them, then greedy scores on 300 held-out questions for 2B-Base with 0 and 3 examples and for the official 2B without thinking. All in float32.
 
@@ -79,3 +79,33 @@ python sql_agent_check.py report FOLDER/sql-agent-check                    # aft
 ```
 
 `build` prints the push command, which **only the owner runs**. If a session stops early, build again with `--part 2`: it continues from the output of part 1. The kernel downloads both pinned models and the public copy of Spider, and checks every hash. It unpacks no dev or test file. Spider: Yu et al., EMNLP 2018, CC BY-SA 4.0. Published traces need the same credit and license.
+
+### The same check on Modal
+
+Written on 25 December 2026. **Nothing was started.** Steps, sizes, seeds, float32, pins, go limits and the plan hash `d7cf7189…` are unchanged, and the Kaggle way still works. The same bundle runs. Only these things differ: the packages are in the image, the pinned models and the Spider archive are on a volume, and a ledger counts the time.
+
+| | Expected | Most |
+|---|---|---|
+| `prepare`: downloads and hashes, CPU only | 7 min, $0.03 | 20 min, $0.09 |
+| `check`: one T4, 2 CPU cores, 8 to 16 GiB of memory | 3.75 h, $2.62 to $2.86 | 6 h, $4.61 |
+| **All attempts together** | **about $2.90** | **$5.00** |
+
+Rates from [modal.com/pricing](https://modal.com/pricing), read on 25 December 2026, per second: T4 $0.000150, CPU core $0.0000131, GiB of memory $0.00000222. That is $0.70 to $0.76 per hour. No region is chosen, so no multiplier applies. The expected time is the 3.9 hours above without the installation and downloads. For the range of 2.5 to 5.5 hours the check costs $1.75 to $4.20.
+
+- **The $5 limit is in the code.** Before each start, on the owner's computer and again in the container, all earlier attempts are charged at the highest rate, each with a full start-up of 120 s and 60 s at the end. The new attempt gets only the time that the rest pays for, and never more than 6 hours over all attempts. A new run ID resets neither. `--approve-usd` can lower the limit.
+- **$0.25 of the $5 is kept free and not enforced:** building the image, and containers that start only to be refused. No code can count these.
+- **What ends an attempt:** the session stops its steps, the ledger ends the session, a watchdog ends the process, also when saving hangs, and the function timeout is last.
+- **No automatic retries.** Modal can still move a call to another container, and this cannot be switched off for GPUs. The call then goes on as a new attempt, and the lost one is charged first. At most 4 attempts.
+- **Nothing finished is lost:** the volume is saved every 30 seconds, and a batch or an update is a file.
+- **The command waits for `prepare`, about 7 minutes.** After "Submitted" the computer may sleep. Repeating the command continues a stopped check, and does nothing for a finished one.
+- **A pass of the memory test on Modal does not prove it for Kaggle.** Modal runs containers in gVisor, which has its own `RLIMIT_AS`. gVisor also reports no `VmPeak`, so the test would always have failed there. It now reads `VmSize` every 2 ms where `VmPeak` is missing. With gVisor on this computer the limit held, with at most 512 MB. The versions and settings of Modal may differ.
+- **Not proven:** anything on a real T4, the time, that 16 GiB of host memory are enough to load 2B in float32 (the weights alone take about 7 GiB, and Kaggle has 29), and that Modal restarts a moved call as described.
+
+```text
+python sql_agent_modal.py                                                  # rates and limits, contacts nothing
+uvx --python 3.12 modal@1.7.1 run --detach sql_agent_modal_app.py::main --approve PLAN_HASH --approve-usd 5
+uvx --python 3.12 modal@1.7.1 volume get llm-lab-sql-agent-runs check-1/check results/sql-agent-check
+python sql_agent_check.py report results/sql-agent-check/check/sql-agent-check
+```
+
+**Only the owner decides about the second command.** It needs a clean checkout of the merged commit. App `llm-lab-sql-agent`, volumes `llm-lab-sql-agent-inputs` and `llm-lab-sql-agent-runs`, Dict `llm-lab-sql-agent-claims`: all new, and nothing else in the account is touched. Uploaded: this repository's code. The models and Spider go from Hugging Face directly to Modal.
