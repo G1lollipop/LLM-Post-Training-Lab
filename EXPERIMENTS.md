@@ -18,6 +18,8 @@ The full account of experiments E0 to E6, a summary of E7 to E9, the E10 replica
 | [E7-E9](#e7-e9--cold-start-extended-grpo-and-kl) | What do a longer run and a KL penalty change? | 93 of 192 after 64 updates (p = .248), and no established KL benefit |
 | [E10](#e10--does-the-grpo-gain-replicate) | Does the 64-update GRPO gain hold up in new runs? | Replicated: +6.09 points on 2,048 fresh questions, 95% interval +4.56 to +7.62, with 11% longer answers |
 | [Official test](#official-gsm8k-test-split) | Does the gain hold on the official test split? | Replicated: +6.34 points on 1,319 questions, 95% interval +4.12 to +8.55, with 9% longer answers |
+| [E13](E13_RESULTS.md) | Is online GRPO better than learning only from correct samples? | Inconclusive: +1.5 points on new SQL structures, 95% interval -3.3 to +6.2 |
+| [E14](E14_RESULTS.md) | More query structures, or more examples of the same ones? | Structures help more: +14.4 points on unseen SQL structures, 95% interval +7.5 to +21.3 |
 
 ## GSM8K development baseline
 
