@@ -309,7 +309,7 @@ def details(records, rights):
     import sql_agent
     one_database = {r["id"]: r["samples"][0]["reward"] for r in records}
     records = [dict(r, samples=[dict(r["samples"][0], reward=right)]) for r, right in zip(records, rights)]
-    keep = ("called", "turns", "changed", "repaired", "broken", "right_copied", "right_one_value", "failed_queries", "invalid", "no_table", "tokens")
+    keep = ("last_query_right", "block_right", "called", "turns", "changed", "repaired", "broken", "right_copied", "right_one_value", "failed_queries", "invalid", "no_table", "tokens")
     found = sql_agent.summary(records)
     return dict({k: found[k] for k in keep}, one_database=sum(one_database.values()) / len(records), errors=errors(records, one_database),
                 killed_or_timeout=sum(q["status"] in ("timeout", "killed") for r in records for q in r["samples"][0]["queries"]))
@@ -343,13 +343,15 @@ def compare(rights, databases, seeds, useful):
     others = {"grpo minus sft": (table("grpo"), table("sft")), "same minus sft": (table("same"), table("sft"))}
     if some := more_seeds(rights, seeds):
         others[f"grpo minus more, seeds {some}"] = table("grpo", some), table("more", some)
-    others.update({f"grpo minus {p}": (table("grpo"), fixed(p)) for p in ("base-0", "base-3", "official-0") if p in rights})
+    others.update({f"grpo minus {p}": (table("grpo"), fixed(p)) for p in ("base-0", "base-3", "official-0", "official-3") if p in rights})
     for name, pair in others.items():
         found[name] = {k: v for k, v in stats.analyze(*pair, databases, useful).items() if k != "verdict"}
-    if "base-0" in rights and "official-0" in rights:
-        mean = lambda rows: sum(map(sum, rows)) / sum(map(len, rows))
-        gap = mean([rights["official-0"]]) - mean([rights["base-0"]])
-        found["share of the gap to the official model"] = (mean(table("grpo")) - mean([rights["base-0"]])) / gap if gap > 0 else None
+    mean = lambda rows: sum(map(sum, rows)) / sum(map(len, rows))
+    for examples in (0, 3):                            # Both models with the same prompt.
+        base, official = (rights.get(f"{m}-{examples}") for m in ("base", "official"))
+        if base and official:
+            gap = mean([official]) - mean([base])
+            found[f"share of the gap to the official model, {examples} examples"] = (mean(table("grpo")) - mean([base])) / gap if gap > 0 else None
     return found
 
 

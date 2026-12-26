@@ -17,7 +17,7 @@ import sql_agent
 import sql_agent_check as program
 import sql_agent_train as training
 import sql_baselines as job
-from test_sql_agent import END, GOLD, ModelFixture, answer_text, call_text, database, items
+from test_sql_agent import DONE, END, GOLD, ModelFixture, block_text, call_text, database, items
 
 WINDOWS = unittest.skipUnless(sys.platform == "win32", "The job is only for Windows")
 
@@ -60,7 +60,7 @@ def child(folder, mode):
         calls.append(1)
         if len(calls) == 6 and mode in ("slow", "hang"):
             busy()
-        texts = [call_text(GOLD), call_text("SELECT nope"), answer_text(GOLD), answer_text("SELECT 1"), "I do not know"]
+        texts = [call_text(GOLD), call_text("SELECT nope"), call_text("SELECT name FROM singer"), block_text(GOLD), DONE]
         digest = hashlib.sha256(json.dumps(contexts).encode()).digest()
         return [(tok.encode(texts[digest[i] % 5] + END, add_special_tokens=False), True) for i in range(len(contexts))]
 
@@ -302,7 +302,7 @@ class PartTests(unittest.TestCase):
         config, plan = read(job.CONFIG), read(program.PLAN)
         self.assertEqual((config["settings"]["dtype"], config["settings"]["seed"]), ("bfloat16", plan["seed"]))
         self.assertEqual({k: (v["model"], v["examples"]) for k, v in config["parts"].items()},
-                         {"base-0": ("base", False), "base-3": ("base", True), "official-0": ("official", False)})
+                         {"base-0": ("base", False), "base-3": ("base", True), "official-0": ("official", False), "official-3": ("official", True)})
         self.assertEqual((plan["scores"]["questions"], plan["scores"]["dtype"]), (300, "float32"))     # The check keeps its own.
 
 

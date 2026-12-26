@@ -17,7 +17,7 @@ import sql_agent_check as program
 import sql_agent_train as training
 import sql_main
 import sql_repair_check as repair
-from test_sql_agent import END, GOLD, ModelFixture, answer_text, call_text
+from test_sql_agent import DONE, END, GOLD, ModelFixture, call_text
 
 BAD = "SELECT nothing FROM singer"
 
@@ -52,10 +52,10 @@ class StepTests(ModelFixture):
             for context in contexts:
                 text = tok.decode(context)
                 gold = next(t["query"] for t in cls.tasks if f"Question: {t['question']}" in text)
-                if BAD in text:
-                    found.append(answer_text(gold))
+                if "<tool_response>" not in text:
+                    found.append(call_text((BAD, gold, "SELECT name FROM singer")[torch.randint(3, ()).item()]))
                 else:
-                    found.append((call_text(BAD), answer_text(gold), answer_text("SELECT 1"))[torch.randint(3, ()).item()])
+                    found.append(call_text(gold) if text.rsplit("<tool_response>", 1)[1].startswith("\nError") else DONE)
             return [(tok.encode(t + END, add_special_tokens=False), True) for t in found]
         cls.sampler = staticmethod(sampler)
         cls.enterClassContext(patch.object(training, "play", lambda *a, **k: original(*a, **dict(k, sampler=k.get("sampler") or sampler))))
@@ -292,6 +292,12 @@ class BuildTests(unittest.TestCase):
         self.assertRaises(ValueError, repair.switch, False, *paths)
         repair.switch(True, *paths)
         self.assertEqual([p.read_bytes() for p in paths], before)
+
+    def test_the_plan_fixes_the_prompt(self):
+        plan = read(repair.PLAN)
+        self.assertEqual(plan["answer"]["prompt_sha256"], repair.prompt_hash())
+        with patch.object(program, "load_tasks", lambda *_: dict(held_out=[], traces=[])), patch.object(repair.sql_agent, "SYSTEM", "other"):
+            self.assertRaisesRegex(ValueError, "The prompt differs", repair.questions, plan, None, None)
 
     def test_only_questions_that_the_first_check_has_scored(self):
         """The other held-out questions are the second test of the main experiment."""

@@ -31,7 +31,7 @@ import sql_main
 import sql_main_colab
 import sql_main_score as scoring
 import sql_main_stats as stats
-from test_sql_agent import END, GOLD, ModelFixture, answer_text, call_text, database, items
+from test_sql_agent import DONE, END, GOLD, ModelFixture, call_text, database, items
 
 
 def small_plan():
@@ -65,12 +65,12 @@ class TrainingTests(ModelFixture):
             for number, context in enumerate(contexts):
                 text = tok.decode(context)
                 gold = next(t["query"] for t in cls.tasks if f"Question: {t['question']}" in text)
-                if bad in text:
-                    found.append(answer_text("SELECT 1"))
-                elif "<tool_response>" in text or number % 2 == 0 and (torch.randint(2, ()).item() + int(abs(weight) * 1e9)) % 2:
-                    found.append(answer_text(gold))
+                if "<tool_response>" in text:
+                    found.append(DONE)
+                elif number % 2:
+                    found.append(call_text(bad))
                 else:
-                    found.append(call_text(bad if number % 2 else gold))
+                    found.append("So:\n" * ((torch.randint(2, ()).item() + int(abs(weight) * 1e9)) % 2) + call_text(gold))
             return [(tok.encode(t + END, add_special_tokens=False), True) for t in found]
         cls.enterClassContext(patch.object(training, "play", lambda *a, **k: original(*a, **dict(k, sampler=sampler))))
         cls.pools = dict(supervised=cls.tasks, rl=cls.tasks)
@@ -864,10 +864,12 @@ class ScoreTests(ModelFixture):
             text = tok.decode(context)
             question = int(text.rsplit("Question: Question ", 1)[1].split("?")[0]) % 4
             sql = items()[question]["query"]
-            if self.model in ("grpo", "more") or self.model == "same" and question < 3:
-                found.append(answer_text(sql))
+            if "<tool_response>" in text.rsplit("Question: Question ", 1)[1]:
+                found.append(DONE)
+            elif self.model in ("grpo", "more") or self.model == "same" and question < 3:
+                found.append(call_text(sql))
             elif self.model == "same":
-                found.append(answer_text("SELECT 41 FROM singer LIMIT 1"))
+                found.append(call_text("SELECT 41 FROM singer LIMIT 1"))
             else:
                 found.append("I do not know")
         return [(tok.encode(t + END, add_special_tokens=False), True) for t in found]
@@ -933,10 +935,12 @@ class ScoreTests(ModelFixture):
         self.assertAlmostEqual(main["delta"], 1 / 8)
         self.assertEqual((main["databases_up"], main["databases_down"], main["verdict"]), (1, 0, "inconclusive"))
         self.assertNotIn("verdict", found["comparisons"]["grpo minus more, seeds [201, 202]"])
-        self.assertIsNone(found["comparisons"]["share of the gap to the official model"])
+        self.assertEqual([found["comparisons"][f"share of the gap to the official model, {n} examples"] for n in (0, 3)], [None, None])
+        self.assertIn("grpo minus official-3", found["comparisons"])
+        self.assertEqual((found["details"]["s201-grpo"]["last_query_right"], found["details"]["s201-grpo"]["block_right"]), (1.0, 0.0))
         same = found["details"]["s201-same"]           # The details follow the official score, and show where ours differs.
         self.assertEqual((same["one_database"], same["errors"]), (1.0, {"correct": 7, "wrong: only by the official score": 1}))
-        self.assertEqual(found["details"]["base-0"]["errors"], dict(no_answer=8))
+        self.assertEqual(found["details"]["base-0"]["errors"], dict(no_query=8))
         self.assertAlmostEqual(found["compute"]["more_to_grpo"], 4 / 3)
         self.assertFalse(found["compute"]["equal_compute"])
         self.assertIn("not for equal compute", found["compute"]["note"])

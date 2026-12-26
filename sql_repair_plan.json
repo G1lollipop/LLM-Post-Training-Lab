@@ -6,6 +6,11 @@
   "on": true,
   "note": "With false, the second training is ordinary and there are no attempts. The rules marked `tool` are then left out, and nothing is claimed about the tool"
  },
+ "answer": {
+  "rule": "The last query that ran, if the episode ends with a reply without a call. The text of that reply is not scored",
+  "prompt_sha256": "4bb4aab6d8b3e9296b9bdcd738ee6eaa0eacac872b683973e39676a266f59688",
+  "before": "The numbers of the first check, judged again from its raw answers by this rule. Its prompt was another one"
+ },
  "seed": 1,
  "card": "T4",
  "replay_tolerance": 0.02,
@@ -59,19 +64,19 @@
   "another_query_after_a_failure": {
    "min": 0.6,
    "tool": true,
-   "before": 0.24,
+   "before": 0.235,
    "otherwise": "The model still repeats failed queries. RL without a claim about the tool"
   },
   "repaired": {
    "min": 0.04,
    "tool": true,
-   "before": 0.015,
+   "before": 0.012,
    "otherwise": "No further variant. RL without a claim about the tool"
   },
   "later_query_changes_result": {
    "min": 0.1,
    "tool": true,
-   "before": 0.037,
+   "before": 0.034,
    "otherwise": "RL without a claim about the tool"
   },
   "greedy_score": {

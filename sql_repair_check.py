@@ -32,11 +32,17 @@ def plan_hash():
     return hashlib.sha256(PLAN.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def prompt_hash():
+    """The text that tells every model what counts, and the reply that the traces end with."""
+    return hashlib.sha256(f"{sql_agent.SYSTEM}\n{sql_agent.DONE}".encode()).hexdigest()
+
+
 def questions(plan, tok, runner):
     """Parts of the questions of the first check. No held-out question is used that nobody has looked at."""
     known, wanted = program.load_tasks(read(program.PLAN), tok, runner), plan["questions"]
     found = dict(ordinary=known["traces"][slice(*wanted["ordinary"])], attempts=known["traces"][slice(*wanted["attempts"])],
                  held_out=known["held_out"][:wanted["held_out"]])
+    check(prompt_hash() == plan["answer"]["prompt_sha256"], "The prompt differs from the plan")
     for name, tasks in found.items():
         check(program.ids_hash(tasks) == wanted["sha256"][name], f"The {name} questions differ from the plan")
     return found

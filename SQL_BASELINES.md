@@ -2,7 +2,12 @@
 
 25 December 2026. **Code only. Nothing was started, and no model was loaded on the GPU.** Files: `sql_baselines.py`, `sql_baselines.json`, `test_sql_baselines.py`.
 
-The job scores three untrained models greedily on **all 1,057 fitting held-out questions**: Qwen3.5-2B-Base with 0 and with 3 examples, and the official Qwen3.5-2B without thinking. Prompts, episode rules, scorer, model pins and the 3 examples are those of the check in [SQL_AGENT.md](SQL_AGENT.md). Inference only.
+> **Changed on 26 December 2026.** The answer is now the last query that ran, and the prompt says so. The first job was stopped after 124 of 133 batches of 2B-Base without examples (992 questions, 1.7 hours) and stays stopped.
+> - **Kept:** the pinned models and Spider files, the measured speed and memory (5.2 GiB), and the raw answers as a record of the old prompt. Judged by the new rule they give 7%, by the old rule 6%.
+> - **Not kept:** these answers as a baseline. The new prompt gives other texts, so all parts must run again in a new folder. The code refuses to mix them, because the settings now name the rule.
+> - **New:** the official 2B is scored with 0 and with 3 examples, so there are four parts.
+
+The job scores four untrained models greedily on **all 1,057 fitting held-out questions**: Qwen3.5-2B-Base with 0 and with 3 examples, and the official Qwen3.5-2B without thinking, also with 0 and with 3 examples. Prompts, episode rules, scorer, model pins and the 3 examples are those of the check in [SQL_AGENT.md](SQL_AGENT.md). Inference only.
 
 **These numbers are in bfloat16,** because 2B in float32 does not fit 8 GB. The check uses float32 and other batches, and keeps its own 300-question baselines. **A trained model that is compared with these numbers must be scored in the same setting:** the same number format, batches and code, on this computer. The report also gives the score on the 300 questions of the check, which shows how much the setting matters.
 
@@ -33,7 +38,7 @@ The job scores three untrained models greedily on **all 1,057 fitting held-out q
 
 | | Estimate |
 |---|---|
-| Time for all three | **about 7.5 hours, range 4 to 14**: 2.1 for 0 examples, 4.2 for 3 examples, 1.2 for the official model |
+| Time for the first three parts. The fourth is not included | **about 7.5 hours, range 4 to 14**: 2.1 for 0 examples, 4.2 for 3 examples, 1.2 for the official model |
 | Peak GPU memory | **about 4.8 GiB calculated, 5.2 at most,** plus some hundred MB for CUDA itself |
 | Lost by one pause | the current batch, at most 2 minutes, and about 2 minutes to start again |
 | Disk | about 10 GB |

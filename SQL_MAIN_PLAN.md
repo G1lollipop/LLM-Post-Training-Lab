@@ -1,7 +1,8 @@
 # Main SQL experiment | What does RL with a database tool add on the same questions?
 
-> **Out of date. Do not approve this version.** The first check is complete except for its sampled episodes, which stopped at 84 of 100 questions, and the GRPO update. The model repeated a failed query in 76% of the cases and repaired 1.5% of its episodes, so RL would have trained almost nothing about the tool.
+> **Out of date. Do not approve this version.** The first check is complete except for its sampled episodes, which stopped at 84 of 100 questions, and the GRPO update. The model repeated a failed query in 76% of the cases and repaired 1.2% of its episodes, so RL would have trained almost nothing about the tool.
 > - **Supervised training alone gained nothing over three examples.** On the same 100 held-out questions, 32 updates gave 44 right and the untrained 2B-Base with 3 examples 43. 18 questions were right only after training, 17 only with the examples. So a gain over the untrained base without examples is no evidence for training, and the base with 3 examples must stand beside every result.
+> - **The answer is now the last query that ran.** The old rule wanted the query again in the last reply. It gave the official 2B 3% where 53% of its episodes ended with the right query, so every trained model would have seemed far better. The official model and 2B-Base are both scored with the same text, with 0 and with 3 examples, and both are always reported.
 > - **Proposed (option B):** half of the last 8 supervised updates, and `same`, show the model's own failed query, the real error and then the public correct query. This **needs the owner's explicit yes**, because the model writes the failed queries. No question and no database is generated.
 > - **First a second check:** [SQL_REPAIR_CHECK.md](SQL_REPAIR_CHECK.md). Its numbers replace those marked **[check]**, and this page is then written again.
 > - **With a no (option C):** `python sql_repair_check.py switch off`. The same experiment without corrections, and nothing is claimed about the tool.
@@ -21,7 +22,7 @@
 | `grpo` | From `sft`: **64 [check]** updates of 8 questions with 4 episodes each, 1e-5 | 3.1 |
 | `same` (control) | From `sft`: supervised training on exactly the questions of `grpo`, once, in the same order, 1e-4. With B, `sft` tries each question first, and its failed attempts are shown | 1.0 |
 | `more` (optional) | From `sft`: supervised training for the T4 time of `grpo`, on more questions | 1.8 |
-| Scored only | 2B-Base with 0 and 3 examples, official 2B without thinking | 0 |
+| Scored only | 2B-Base and the official 2B without thinking, each with 0 and with 3 examples | 0 |
 
 **Why 8 x 4:** the same 32 episodes as in the check, but 512 different questions instead of 256. In E14 variety helped and quantity did not. **Not measured:** the check trains with groups of 8. The verdict is about these settings only.
 
@@ -39,7 +40,7 @@ The share of questions with both right and wrong answers in groups of 4 is compu
 - **What was already seen of the second test:** no trained model was scored on these 528. The other 529 are the 300 of the first check and other wordings of the same queries. The baselines score all 1,057 with untrained models. After the approval nothing is chosen by them: the code shows no accuracy before `lock`.
 - **Verdict:** better or worse if the 95% interval over databases and seeds excludes 0. Otherwise practically equal if the 90% interval is inside ±3 points. Otherwise inconclusive, which does not mean equal.
 - **Without a verdict:** `grpo` minus `sft` and minus `more`, the gaps to the untrained base and the official 2B, BIRD, tool use, repaired, broken and copied results, error types and T4 time.
-- **Exclusions on dev:** none. An answer without a valid final query, or with one that reads no table, is wrong. So is a query that the official parser cannot read, and the report counts these.
+- **Exclusions on dev:** none. An episode is wrong if it does not end with a reply, or if its last query fails or reads no table. So is a query that the official parser cannot read, and the report counts these.
 - **Failed runs:** after a crash a run continues. If the training itself fails, its last saved weights count, and the report names it.
 - **Seeds** 201 to 205 in this order. Those before the first gap count.
 - **Dev opens once,** after `lock` has fixed models, plan, evaluator, questions and suites. Every report checks them again.

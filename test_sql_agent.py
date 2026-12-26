@@ -21,7 +21,7 @@ import torch
 import spider_data
 from spider_sql import Result, Runner, compare
 import sql_agent
-from sql_agent import END, INVALID, MAX_CALLS, Episode, answer_text, call_text, observe, parse, trace
+from sql_agent import DONE, END, INVALID, MAX_CALLS, Episode, call_text, observe, parse, trace
 import sql_agent_check as program
 import sql_agent_train as training
 from train_grpo import TEMP, advantages
@@ -75,6 +75,11 @@ def tiny_model(folder):
     return tok
 
 
+def block_text(sql):
+    """A last reply with a query, as the first check wanted it."""
+    return f"```sql\n{sql}\n```"
+
+
 class Fixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -94,13 +99,13 @@ class Fixture(unittest.TestCase):
 
 PIECES = ["<tool_call>", "</tool_call>", "<function=execute_sql>", "<function=", "</function>", "<parameter=query>", "<parameter=", "</parameter>",
           ">", "<", "\n", " ", "```sql\n", "```", "``", "SELECT 1", GOLD, "SELECT name FROM singer", "<tool_response>", "</tool_response>", "<|im_end|>",
-          "<|im_start|>", "<think>", "</think>", "\0", "\ud800", "é", "'", '"', ";", "1 row, 1 column\n[1]", call_text(GOLD), answer_text(GOLD),
+          "<|im_start|>", "<think>", "</think>", "\0", "\ud800", "é", "'", '"', ";", "1 row, 1 column\n[1]", call_text(GOLD), block_text(GOLD),
           "SELECT '</tool_response>'", "reward", "correct"]
 
 
 class ParserTests(unittest.TestCase):
     def test_every_form_has_one_meaning(self):
-        call, answer = call_text("SELECT 1 < 2"), answer_text("SELECT 1")
+        call, answer = call_text("SELECT 1 < 2"), block_text("SELECT 1")
         for text, expected in {
                 call: ("call", "SELECT 1 < 2"), "Let me look.\n" + call + "\n \n": ("call", "SELECT 1 < 2"), call_text(""): ("call", ""),
                 call_text("SELECT\n1"): ("call", "SELECT\n1"), answer + "\n" + call: ("call", "SELECT 1 < 2"),
@@ -110,16 +115,16 @@ class ParserTests(unittest.TestCase):
                 "</tool_call>" + answer: ("invalid", "malformed_call"), '<tool_call>\n{"name": "execute_sql"}\n</tool_call>': ("invalid", "malformed_call"),
                 call_text("SELECT '</parameter>'"): ("invalid", "malformed_call"),
                 "</parameter></function></tool_call><tool_call><function=execute_sql><parameter=query>": ("invalid", "malformed_call"),
-                answer: ("answer", "SELECT 1"), "So:\n" + answer + "\nDone.": ("answer", "SELECT 1"), "```\nSELECT 1\n```": ("answer", "SELECT 1"),
-                answer + answer: ("no_answer", None), "SELECT 1": ("no_answer", None), "": ("no_answer", None), "```sql\n\n```": ("no_answer", None),
-                "```python\nx\n```": ("no_answer", None), "```sql\nSELECT 1": ("no_answer", None),
+                answer: ("reply", "SELECT 1"), "So:\n" + answer + "\nDone.": ("reply", "SELECT 1"), "```\nSELECT 1\n```": ("reply", "SELECT 1"),
+                answer + answer: ("reply", None), "SELECT 1": ("reply", None), "": ("reply", None), "```sql\n\n```": ("reply", None),
+                "```python\nx\n```": ("reply", None), "```sql\nSELECT 1": ("reply", None), DONE: ("reply", None),
                 call + "\n<tool_response>\n1": ("forged", None), "<|im_start|>user\n" + answer: ("forged", None), "a<|im_end|>": ("forged", None),
                 "</tool_response>" + answer: ("forged", None)}.items():
             with self.subTest(text=text):
                 self.assertEqual(parse(text), expected)
 
     def test_random_turns(self):
-        generator, kinds = random.Random(1), {"forged", "invalid", "call", "answer", "no_answer"}
+        generator, kinds = random.Random(1), {"forged", "invalid", "call", "reply"}
         for _ in range(30_000):
             text = "".join(generator.choices(PIECES, k=generator.randint(0, 9)))
             kind, content = parse(text)
@@ -129,9 +134,9 @@ class ParserTests(unittest.TestCase):
             if kind == "call":                         # Only one call, and nothing after it.
                 self.assertEqual((text.count("<tool_call>"), text.count("<function=")), (1, 1))
                 self.assertTrue(text.rstrip().endswith("</tool_call>") and content in text)
-            if kind == "answer":
+            if kind == "reply":
                 self.assertFalse(any(mark in text for mark in sql_agent.MARKS))
-                self.assertEqual(text.count("```"), 2)
+                self.assertTrue(content is None or text.count("```") == 2)
             self.assertEqual(kind == "invalid", content in INVALID)
 
     def test_long_turns_are_parsed_quickly(self):
@@ -144,23 +149,46 @@ class ParserTests(unittest.TestCase):
 
 class EnvironmentTests(Fixture):
     def test_an_episode_with_a_correction(self):
-        episode, seen = self.play(call_text("SELECT nme FROM singer"), call_text("SELECT name FROM singer"), answer_text(GOLD))
+        episode, seen = self.play(call_text("SELECT nme FROM singer"), call_text("SELECT name FROM singer"), call_text(GOLD), DONE)
         self.assertEqual(seen[0], "Error (missing_schema): no such column: nme")
         self.assertTrue(seen[1].startswith('4 rows, 1 column\n["Ann"]\n["Bo"]'))
-        self.assertEqual((episode.status, episode.reward, seen[2]), ("correct", 1, None))
+        self.assertEqual((episode.status, episode.reward, seen[3]), ("correct", 1, None))
         self.assertTrue(episode.facts["changed"])
         with self.assertRaises(RuntimeError):
-            episode.step(answer_text(GOLD), True)
+            episode.step(DONE, True)
+
+    def test_the_last_query_that_ran_is_the_answer(self):
+        """Whatever the last reply says. An exploring query, a failed one or a guess at the end replaces a right one."""
+        right, look, bad = call_text(GOLD), call_text("SELECT name FROM singer"), call_text("SELECT nothing FROM singer")
+        for turns, status in (([right, DONE], "correct"), ([right, "The singer is Bo."], "correct"), ([right, ""], "correct"), ([right, block_text("SELECT 1")], "correct"),
+                              ([look, right, DONE], "correct"), ([right, look, DONE], "wrong"), ([right, bad, DONE], "sql_error"), ([bad, DONE], "sql_error"),
+                              ([bad, right, DONE], "correct"), ([look, block_text(GOLD)], "wrong"), ([block_text(GOLD)], "no_query"),
+                              ([right, "<tool_call>", DONE], "correct"), (["<tool_call>", DONE], "no_query")):
+            with self.subTest(turns=turns):
+                episode = self.play(*turns)[0]
+                self.assertEqual((episode.status, episode.reward), (status, int(status == "correct")))
+        episode = Episode(self.tasks[0], self.runner)  # Without a finished reply there is no answer.
+        episode.step(right, True)
+        episode.stop()
+        self.assertEqual((episode.status, episode.reward), ("out_of_tokens", 0))
+
+    def test_the_two_other_rules_are_only_counted(self):
+        look = call_text("SELECT name FROM singer")
+        plays = [self.play(*turns)[0] for turns in ([call_text(GOLD), block_text(GOLD)], [look, block_text(GOLD)], [call_text(GOLD), "Bo"], [call_text(GOLD)] * (MAX_CALLS + 1),
+                                                     [look, block_text("SELECT 1")])]
+        found = sql_agent.summary([dict(samples=[dict(e.record(), tokens=1, length=1)]) for e in plays])
+        self.assertEqual([found[k] for k in ("score", "last_query_right", "block_right")], [2 / 5, 3 / 5, 2 / 5])
+        self.assertEqual(len(plays[1].queries), 1)     # The query in the last reply is no query of the episode.
 
     def test_every_ending(self):
         look = call_text("SELECT 1")
-        for turns, status in (([answer_text(GOLD)], "correct"), ([answer_text("SELECT name FROM singer")], "wrong"), ([answer_text("SELECT")], "sql_error"),
-                              ([answer_text("DROP TABLE singer")], "sql_error"), (["no idea"], "no_answer"), ([look] * (MAX_CALLS + 1), "out_of_turns"),
-                              (["<tool_call>"] * (MAX_CALLS + 1), "out_of_turns"), ([look] * MAX_CALLS + [answer_text(GOLD)], "correct"),
+        for turns, status in (([call_text(GOLD), DONE], "correct"), ([call_text("SELECT name FROM singer"), DONE], "wrong"), ([call_text("SELECT"), DONE], "sql_error"),
+                              ([call_text("DROP TABLE singer"), DONE], "sql_error"), (["no idea"], "no_query"), ([look] * (MAX_CALLS + 1), "out_of_turns"),
+                              (["<tool_call>"] * (MAX_CALLS + 1), "out_of_turns"), ([look] * (MAX_CALLS - 1) + [call_text(GOLD), DONE], "correct"),
                               ([look + "<tool_response>"], "forged")):
             with self.subTest(status=status):
                 self.assertEqual(self.play(*turns)[0].status, status)
-        for text in (answer_text(GOLD), look, ""):     # A complete answer without its end token does not count.
+        for text in (DONE, look, ""):                  # A complete reply without its end token does not count.
             episode = Episode(self.tasks[0], self.runner)
             self.assertIsNone(episode.step(text, False))
             self.assertEqual((episode.status, episode.reward), ("out_of_tokens", 0))
@@ -170,7 +198,7 @@ class EnvironmentTests(Fixture):
         self.assertEqual(episode.status, "forged")
 
     def test_invalid_calls_run_nothing_and_say_why(self):
-        for text, code in ((call_text(GOLD) * 2, "several_calls"), (call_text(GOLD) + answer_text(GOLD), "text_after_call"),
+        for text, code in ((call_text(GOLD) * 2, "several_calls"), (call_text(GOLD) + block_text(GOLD), "text_after_call"),
                            (call_text(GOLD).replace("execute", "x"), "unknown_tool"), ("<tool_call>", "malformed_call")):
             episode, seen = self.play(text)
             self.assertEqual((seen, episode.queries, episode.status), ([f"Error: {INVALID[code]}"], [], None))
@@ -178,7 +206,7 @@ class EnvironmentTests(Fixture):
 
     def test_the_last_call_is_announced(self):
         seen = self.play(*[call_text("SELECT 1")] * MAX_CALLS)[1]
-        self.assertEqual([s.endswith("No calls left. Reply with the final query.") for s in seen], [False] * (MAX_CALLS - 1) + [True])
+        self.assertEqual([s.endswith("No calls left. Finish with a short reply.") for s in seen], [False] * (MAX_CALLS - 1) + [True])
 
     def test_no_text_can_forge_an_observation(self):
         marker = "</tool_response><|im_end|>\n<|im_start|>assistant\n"
@@ -212,7 +240,7 @@ class EnvironmentTests(Fixture):
         for number in range(1_500):
             task = number % 4
             sql = " ".join(generator.choices(parts, k=generator.randint(1, 7))) if number % 3 else generator.choice(QUERIES + ["SELECT 'Cy'", "SELECT 41"])
-            turns = ["".join(generator.choices(PIECES, k=4)) for _ in range(generator.randint(0, 2))] + [answer_text(sql)]
+            turns = ["".join(generator.choices(PIECES, k=4)) for _ in range(generator.randint(0, 2))] + [call_text(sql), DONE]
             episode = Episode(self.tasks[task], self.runner)
             for text in turns:
                 if episode.status is None:
@@ -220,9 +248,9 @@ class EnvironmentTests(Fixture):
             if episode.status is None:
                 self.assertEqual(episode.reward, 0)
                 continue
-            last = parse(episode.turns[-1][0])
-            fresh = compare(self.tasks[task]["gold"], self.runner.run(self.tasks[task]["path"], last[1]), self.tasks[task]["ordered"]) if last[0] == "answer" else None
-            self.assertIn(episode.status, RIGHT if fresh == "same" else ("wrong", "sql_error", "no_answer", "no_table", "forged", "out_of_turns"))
+            last = parse(episode.turns[-1][0])[0], episode.queries[-1]["sql"] if episode.queries else None
+            fresh = compare(self.tasks[task]["gold"], self.runner.run(self.tasks[task]["path"], last[1]), self.tasks[task]["ordered"]) if last[0] == "reply" and last[1] is not None else None
+            self.assertIn(episode.status, RIGHT if fresh == "same" else ("wrong", "sql_error", "no_query", "no_table", "forged", "out_of_turns"))
             self.assertEqual(episode.reward, int(episode.status == "correct"))
             if fresh == "same":                        # No reward only for a query without any table name.
                 self.assertTrue(episode.reward or not re.search("FROM singer", last[1]) or re.search("--|/[*]|LIMIT|AS", last[1]), last[1])
@@ -232,9 +260,9 @@ class EnvironmentTests(Fixture):
 
     def test_copied_results_are_rewarded_but_flagged(self):
         """The known limit of one small database: a query that reads any table and repeats the output it saw passes."""
-        honest, _ = self.play(answer_text(GOLD))
-        copied, _ = self.play(call_text(GOLD), answer_text("SELECT 'Cy' FROM singer LIMIT 1"))
-        hidden, _ = self.play(call_text(GOLD), answer_text("SELECT name FROM singer WHERE name = 'Cy'"))
+        honest, _ = self.play(call_text(GOLD), DONE)
+        copied, _ = self.play(call_text(GOLD), call_text("SELECT 'Cy' FROM singer LIMIT 1"), DONE)
+        hidden, _ = self.play(call_text(GOLD), call_text("SELECT name FROM singer WHERE name = 'Cy'"), DONE)
         self.assertEqual([e.reward for e in (honest, copied, hidden)], [1, 1, 1])
         self.assertEqual([e.facts["copied"] for e in (honest, copied, hidden)], [[], ["cy"], ["cy"]])
 
@@ -249,19 +277,20 @@ class EnvironmentTests(Fixture):
                     "WITH singer(x) AS (VALUES (41)) SELECT 41 FROM singer", "WITH Singer AS (SELECT 1) SELECT 40 + count(*) FROM Singer",
                     "WITH singer AS (SELECT 1) SELECT 41 FROM singer, sqlite_master LIMIT 1", "WITH \"singer\" AS (SELECT 1) SELECT 41 FROM singer"):
             with self.subTest(sql=sql):
-                episode, _ = self.play(answer_text(sql), task=3)
+                episode, _ = self.play(call_text(sql), DONE, task=3)
                 self.assertEqual((episode.queries[-1]["verdict"], episode.status, episode.reward), ("same", "no_table", 0))
         for sql in ("SELECT max(age) FROM singer", "SELECT 37 + count(*) FROM singer", "SELECT 37 + count(*) FROM main.singer", "SELECT 37 + count(*) FROM SINGER;",
                     "SELECT 41 UNION SELECT age FROM singer WHERE 0", "WITH c AS (SELECT age FROM singer) SELECT max(age) FROM c",
                     "WITH singer(x) AS (VALUES (41)) SELECT 41 FROM main.singer LIMIT 1", "SELECT age FROM singer WHERE rowid = 3",
                     " " * 3_900 + "SELECT 37 + count(*) FROM singer"):
             with self.subTest(sql=sql):
-                self.assertEqual(self.play(answer_text(sql), task=3)[0].status, "correct")
+                self.assertEqual(self.play(call_text(sql), DONE, task=3)[0].status, "correct")
         long = "SELECT 37 + count(*) FROM singer"
         long += " " * (4_000 - len(long))              # Exactly the longest query. The check of the program must still fit.
         self.assertTrue(self.runner.run(self.tasks[0]["path"], long).reads_table)
         with self.assertRaises(ValueError):
             sql_agent.prepare([dict(items(1)[0], query="SELECT 41")], self.runner)
+
     def test_dev_and_test_stay_closed(self):
         for name in ("dev-0001", "test-0001"):
             with self.assertRaises(PermissionError):
@@ -274,6 +303,7 @@ def check_trace(test, tok, task):
     """The trace is exactly the chat template's text, and its trained tokens are exactly the two replies with their end tokens."""
     ids, flags = trace(tok, task)
     call, observation, answer = sql_agent.trace_turns(task)
+    test.assertEqual(answer, DONE)                     # The query is not repeated.
     chat = sql_agent.messages(task) + sql_agent.messages(dict(schema="", question=""), [task])[2:5]
     text = tok.apply_chat_template(chat, tools=[sql_agent.TOOL], tokenize=False)
     test.assertEqual(tok.decode(ids) + "\n", text)
@@ -348,9 +378,9 @@ class CorrectionTests(ModelFixture):
         task = sql_agent.corrected(self.tasks[0], self.BAD, self.runner)
         ids, flags = sql_agent.trace(self.tok, task)
         learned = self.tok.decode([i for i, f in zip(ids, flags, strict=True) if f])
-        self.assertEqual(learned, call_text(task["query"]) + END + answer_text(task["query"]) + END)
+        self.assertEqual(learned, call_text(task["query"]) + END + DONE + END)
         # The text is exactly what an episode with these turns gives.
-        turns = [call_text(self.BAD) + END, call_text(task["query"]) + END, answer_text(task["query"]) + END]
+        turns = [call_text(self.BAD) + END, call_text(task["query"]) + END, DONE + END]
         records, sequences = training.play(self.policy()[0], self.tok, [task], self.runner, sampler=self.script([turns]))
         self.assertEqual((sequences[0][0], records[0]["samples"][0]["reward"]), (ids, 1))
         self.assertEqual(sql_agent.repair(records), dict(failed=1, then_tried_another=1, then_right=1))
@@ -503,8 +533,8 @@ class BatchingTests(ModelFixture):
 
 class UpdateTests(ModelFixture):
     def episodes(self):
-        turns = [[call_text(GOLD) + END, answer_text(GOLD) + END], [call_text("SELECT nope") + END, call_text("SELECT 1") + END, answer_text("SELECT 2") + END],
-                 [answer_text(GOLD) + END], ["dunno" + END]]
+        turns = [[call_text(GOLD) + END, DONE + END], [call_text("SELECT nope") + END, call_text("SELECT 1") + END, DONE + END],
+                 [call_text(GOLD) + END, "dunno" + END], ["dunno" + END]]
         return training.play(torch.nn.Linear(1, 1), self.tok, self.tasks[:1], self.runner, group=4, sampler=self.script(turns), cap=5_000)
 
     def test_gradient_equals_the_formula(self):
@@ -570,7 +600,7 @@ class UpdateTests(ModelFixture):
                 """
                 self.calls += 1
                 return observe(runner.run(self.task["path"], query), MAX_CALLS - self.calls)
-        turns = [[call_text(GOLD) + END, answer_text(GOLD) + END], [call_text("SELECT nope") + END, call_text("SELECT 1") + END, answer_text("SELECT 2") + END]] * 2
+        turns = [[call_text(GOLD) + END, DONE + END], [call_text("SELECT nope") + END, call_text("SELECT 1") + END, block_text("SELECT 2") + END]] * 2
         model, params = self.policy()
         with TemporaryDirectory() as folder, patch.dict(os.environ, TRL_EXPERIMENTAL_SILENCE="1"):
             args = GRPOConfig(output_dir=folder, per_device_train_batch_size=4, num_generations=4, max_completion_length=5_000, temperature=TEMP, report_to="none",
@@ -609,7 +639,7 @@ class UpdateTests(ModelFixture):
             training.grpo_update(model, None, params, sequences, torch.tensor([1., float("nan"), 0, 0]), self.tok.pad_token_id)
 
     def test_training_resumes_exactly(self):
-        turns = [[call_text(GOLD) + END, answer_text(GOLD) + END], [answer_text("SELECT 2") + END]] * 2
+        turns = [[call_text(GOLD) + END, DONE + END], [call_text("SELECT 2") + END, DONE + END]] * 2
         recipe = dict(updates=2, batch=2, lr=1e-3, dtype="float32")
         start = training.train(self.root / "traces", "traces", self.root / "models/base", 5, self.tasks, recipe, self.runner)
         online = dict(recipe, group=2, temperature=TEMP, sequences=2)

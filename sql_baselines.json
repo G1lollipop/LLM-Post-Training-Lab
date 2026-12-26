@@ -8,7 +8,8 @@
   "dtype": "bfloat16",
   "seed": 1,
   "tokens_at_once": 7000,
-  "alone_from": 2500
+  "alone_from": 2500,
+  "answer": "last query"
  },
  "parts": {
   "base-0": {
@@ -22,6 +23,10 @@
   "official-0": {
    "model": "official",
    "examples": false
+  },
+  "official-3": {
+   "model": "official",
+   "examples": true
   }
  },
  "gpu_gib": 5.2,

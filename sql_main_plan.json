@@ -9,7 +9,7 @@
   "right_copied_rule": "If the check finds more than 5% copied results among the rewarded episodes, a further reward rule must be decided first",
   "bird.databases_sha256": "The hash of the database package, taken when the owner allows the download"
  },
- "check_plan_sha256": "64142e2b563f49956cf7bb165b93051f0f5dd00aa2dc1db42e434d8e369d2a29",
+ "check_plan_sha256": "2e57138cba3543933d8e5f20eac7088a1175d22a7f17fe2fcec4c2d3f17622d4",
  "seeds": [201, 202, 203, 204, 205],
  "minimum_seeds": 3,
  "size_rule": {
