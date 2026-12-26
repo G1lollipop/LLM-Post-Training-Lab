@@ -2,15 +2,16 @@
 
     python sql_main_score.py setup FOLDER --baselines D:/Workspace/sql-baselines       Copies the code and the pinned files. Starts nothing
     python sql_main_score.py add FOLDER STORE                                          Copies the finished adapters of a store
-    python sql_main_score.py report FOLDER held_out
-    python sql_main_score.py lock FOLDER --spider DIR --evaluator DIR [--bird DIR]     Fixes the models before dev is opened. Only once
-    python sql_main_score.py report FOLDER spider_dev
+    python sql_main_score.py lock FOLDER --spider DIR --evaluator DIR [--bird DIR]     Fixes the models before any score is seen. Only once
+    python sql_main_score.py report FOLDER spider_dev                                  Or held_out, or bird
 
-CONTINUE.cmd scores the held-out questions, and after `lock` the final sets too. The report of a final set needs all of its models.
+CONTINUE.cmd scores the held-out questions, and after `lock` the final sets too. No accuracy is shown before `lock`, also not on the
+held-out questions, because they are the second test. The report of a set needs all of its models.
 Spider dev and BIRD are read by `final_items` only, and only with the lock.
 """
 import argparse
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,8 @@ from e10_data import HERE, SOURCES, check, checksum, freeze, read
 import sql_baselines as local
 import sql_main_stats as stats
 
-ARMS = ("sft", "grpo", "more")
+ARMS = ("sft", "grpo", "same")                         # Every seed has them. `more` is optional.
+MAIN = "grpo minus same"
 FINAL = ("spider_dev", "bird")
 ANSWERED = ("correct", "wrong")                        # Endings with a final query that ran and read a table.
 DATA = ("sql_main_plan.json", "sql_baselines.json", "sql_agent_plan.json", "spider_split.json", "e13_plan.json", "e10_requirements.txt")
@@ -53,7 +55,7 @@ def add(folder, store):
     """Copy every finished adapter once. A finished run never changes."""
     folder, plan = Path(folder), read(stats.PLAN)
     for seed in plan["seeds"]:
-        for arm in ARMS:
+        for arm in arms_of(plan, seed):
             source, target = Path(store) / f"s{seed}-{arm}", folder / "adapters" / f"s{seed}-{arm}"
             if not (source / "adapter/progress.json").exists():
                 continue
@@ -71,38 +73,72 @@ def add(folder, store):
                     shutil.copyfile(source / name, part / name)
             part.replace(target)
             print("Added", source.name)
+    source = Path(store) / f"s{plan['float32']['seed']}-float32"               # Changes no model and no rule, so it may come after the lock.
+    if (source / "done.json").exists() and not (folder / "float32").exists():
+        part = folder / "float32.part"
+        shutil.rmtree(part, ignore_errors=True)
+        shutil.copytree(source, part)
+        part.replace(folder / "float32")
+        print("Added", source.name)
+
+
+def arms_of(plan, seed):
+    return ARMS + (("more",) if seed in plan["more"]["seeds"] else ())
+
+
+def there(folder, name):
+    return (Path(folder) / "adapters" / name / "progress.json").exists()
 
 
 def seeds_of(folder, plan):
     """The seeds that count: the longest unbroken row of complete seeds from the first one, so that speed cannot choose them."""
     count = 0
     for seed in plan["seeds"]:
-        if not all((Path(folder) / "adapters" / f"s{seed}-{arm}/progress.json").exists() for arm in ARMS):
+        if not all(there(folder, f"s{seed}-{arm}") for arm in ARMS):
             break
         count += 1
     return plan["seeds"][:count]
 
 
+def test_files(spider):
+    """What the score of dev depends on. Fails if a database or a suite is missing. Reads only the names of the databases from dev.json."""
+    spider = Path(spider)
+    names = sorted({x["db_id"] for x in read(spider / "data/dev.json")})
+    check(names, "dev.json has no questions")
+    found = []
+    for name in names:
+        single, suite = spider / "data/database" / f"{name}.sqlite", sorted((spider / "suites" / name).glob("*.sqlite"))
+        check(single.exists(), f"The database {name} is missing")
+        check(suite, f"No official test suite for {name}. Run spider_data.py --suites first")
+        found += [[p.relative_to(spider).as_posix(), p.stat().st_size] for p in (single, *suite)]
+    # Names and sizes. Hashing gigabytes of suites every time would take too long.
+    return dict(dev_sha256=checksum(spider / "data/dev.json"), databases_sha256=hashlib.sha256(json.dumps(found).encode()).hexdigest())
+
+
+def check_evaluator(folder, plan):
+    for name, sha256 in plan["evaluator"]["files"].items():
+        check(checksum(Path(folder) / name) == sha256, f"{name} is not the pinned file of the official evaluator")
+
+
 def lock(folder, spider, evaluator, bird=None):
-    """Fix models, seeds, rules and code. After this, nothing can be added, and the final sets may be opened."""
+    """Fix models, seeds, rules and data. After this, nothing can be added, and the final sets may be opened."""
     folder, plan = Path(folder).resolve(), read(stats.PLAN)
     seeds = seeds_of(folder, plan)
     check(len(seeds) >= plan["minimum_seeds"], f"Only {len(seeds)} complete seeds. At least {plan['minimum_seeds']} are needed")
     check(not [k for k in plan["open"] if bird or not k.startswith("bird.")], "The plan still has open numbers")
-    for name, sha256 in plan["evaluator"]["files"].items():
-        check(checksum(Path(evaluator) / name) == sha256, f"{name} is not the pinned file of the official evaluator")
+    check_evaluator(evaluator, plan)
     try:                                               # Now, and not after dev was opened. The evaluator needs the package sqlparse.
         from spider_check import official
         official(Path(evaluator).resolve())
     except ImportError as error:
         raise ValueError(f"The official evaluator does not load: {error}") from error
-    check(any((Path(spider) / "suites").glob("*/*.sqlite")), "No official test suites. Run spider_data.py --suites first")
     if bird:
         check(checksum(Path(bird) / "questions.jsonl") == plan["bird"]["sha256"], "Not the pinned BIRD questions")
         check(checksum(Path(bird) / "databases.zip") == plan["bird"]["databases_sha256"], "Not the pinned BIRD databases")
+    names = [f"s{s}-{a}" for s in seeds for a in arms_of(plan, s) if there(folder, f"s{s}-{a}")]
     value = dict(plan_sha256=checksum(stats.PLAN), seeds=seeds, spider=str(Path(spider).resolve()), evaluator=str(Path(evaluator).resolve()),
-                 bird=str(Path(bird).resolve()) if bird else None,
-                 adapters={f"s{s}-{a}": checksum(folder / "adapters" / f"s{s}-{a}/adapter_model.safetensors") for s in seeds for a in ARMS})
+                 bird=str(Path(bird).resolve()) if bird else None, test=test_files(spider),
+                 adapters={n: checksum(folder / "adapters" / n / "adapter_model.safetensors") for n in names})
     freeze(folder / "lock.json", value)
     print(f"Locked with seeds {seeds}. CONTINUE.cmd now opens the final sets.")
 
@@ -112,11 +148,13 @@ def lock(folder, spider, evaluator, bird=None):
 def locked(folder):
     path = Path(folder) / "lock.json"
     if not path.exists():
-        raise PermissionError("The final sets stay closed until the models are locked")
+        raise PermissionError("The final sets and all scores stay closed until the models are locked")
     value = read(path)
     check(value["plan_sha256"] == checksum(stats.PLAN), "The plan changed after the lock")
     for name, sha256 in value["adapters"].items():
         check(checksum(Path(folder) / "adapters" / name / "adapter_model.safetensors") == sha256, f"{name} changed after the lock")
+    check_evaluator(value["evaluator"], read(stats.PLAN))
+    check(value["test"] == test_files(value["spider"]), "The questions, the databases or the suites of dev changed after the lock")
     return value
 
 
@@ -166,7 +204,7 @@ def score(folder, need_gpu=True):
         with Runner() as runner:
             tasks, examples = local.questions(program, config, load_tokenizer(folder / "models/base"), runner)
             for seed in plan["seeds"]:
-                for arm in ARMS:
+                for arm in arms_of(plan, seed):
                     adapter = folder / "adapters" / f"s{seed}-{arm}"
                     if adapter.exists():
                         local.score_part(out / "held_out" / adapter.name, adapter.name, folder / "models/base", adapter, tasks, config["settings"], runner)
@@ -189,17 +227,22 @@ def score(folder, need_gpu=True):
 def official_right(rule, runner, item, sample, databases):
     """The official test-suite score of one episode: the official comparison on every database of the suite, with DISTINCT removed as in
     its default. The queries run in our read-only process, because the evaluator opens the files with write access.
-    A database on which the correct query does not run within our limits is left out and counted."""
+    Returns: right, databases left out because the correct query does not run there within our limits, and 1 if the official parser
+    cannot read the query of the model, which then is wrong. An error of the parser in a correct query stops the report."""
     from spider_check import official_verdict
     if sample["status"] not in ANSWERED:
-        return 0, 0
+        return 0, 0, 0
     sql, skipped = sample["queries"][-1]["sql"], 0
+    try:
+        rule.remove_distinct(rule.clean(sql))
+    except Exception:                                  # Any kind: the parser is not ours, and the text is the model's.
+        return 0, 0, 1
     for path in databases:
         if not runner.run(path, rule.remove_distinct(rule.clean(item["query"]))).ok:
             skipped += 1
         elif not official_verdict(rule, runner, path, item["query"], sql, False):
-            return 0, skipped
-    return int(skipped < len(databases)), skipped
+            return 0, skipped, 0
+    return int(skipped < len(databases)), skipped, 0
 
 
 def bird_right(gold, answer):
@@ -223,7 +266,7 @@ def final_scores(folder, name, records):
                 found[record["id"]] = official_right(rule, runner, item, sample, suite)
             else:
                 right = sample["status"] in ANSWERED and bird_right(runner.run(item["path"], item["query"]), runner.run(item["path"], sample["queries"][-1]["sql"]))
-                found[record["id"]] = int(right), 0
+                found[record["id"]] = int(right), 0, 0
     return found
 
 
@@ -236,31 +279,45 @@ def records_of(folder, tasks=None):
     return sorted(records, key=lambda r: r["id"]) if records and (tasks is None or len(records) == tasks) else None
 
 
-def errors(records):
-    """How the episodes ended. A wrong result is split by how it differs from the right one."""
+def errors(records, one_database):
+    """How the episodes ended. A wrong result is split by how it differs from the right one. The official score can disagree with ours."""
     found = {}
     for record in records:
         sample = record["samples"][0]
-        kind = f"wrong: {sample['queries'][-1]['verdict']}" if sample["status"] == "wrong" else sample["status"]
+        ours, kind = one_database[record["id"]], f"wrong: {sample['queries'][-1]['verdict']}" if sample["status"] == "wrong" else sample["status"]
+        if sample["reward"] != ours:
+            kind = "wrong: only by the official score" if ours else "right: only by the official score"
         found[kind] = found.get(kind, 0) + 1
     return dict(sorted(found.items()))
 
 
-def details(records):
+def details(records, rights):
+    """Counts of one model. `rights` is the score that the report uses, so that a repaired or broken result means that one too.
+    The first query of an episode is always judged on one database, because only the last one has an official score."""
     import sql_agent
+    one_database = {r["id"]: r["samples"][0]["reward"] for r in records}
+    records = [dict(r, samples=[dict(r["samples"][0], reward=right)]) for r, right in zip(records, rights)]
     keep = ("called", "turns", "changed", "repaired", "broken", "right_copied", "right_one_value", "failed_queries", "invalid", "no_table", "tokens")
     found = sql_agent.summary(records)
-    return dict({k: found[k] for k in keep}, one_database=found["score"], errors=errors(records),
+    return dict({k: found[k] for k in keep}, one_database=sum(one_database.values()) / len(records), errors=errors(records, one_database),
                 killed_or_timeout=sum(q["status"] in ("timeout", "killed") for r in records for q in r["samples"][0]["queries"]))
+
+
+def more_seeds(rights, seeds):
+    """The seeds with `more`, up to the first gap. Two are needed for an interval."""
+    count = next((i for i, s in enumerate(seeds) if f"s{s}-more" not in rights), len(seeds))
+    return seeds[:count] if count >= 2 else []
 
 
 def compare(rights, databases, seeds, useful):
     """rights: model name -> list of 0 and 1. The main comparison first. The others have no verdict."""
-    table = lambda arm: [rights[f"s{s}-{arm}"] for s in seeds]
-    same = lambda part: [rights[part]] * len(seeds)
-    found = {"grpo minus more": stats.analyze(table("grpo"), table("more"), databases, useful)}
-    others = {"grpo minus sft": (table("grpo"), table("sft")), "more minus sft": (table("more"), table("sft"))}
-    others.update({f"grpo minus {p}": (table("grpo"), same(p)) for p in ("base-0", "base-3", "official-0") if p in rights})
+    table = lambda arm, some=seeds: [rights[f"s{s}-{arm}"] for s in some]
+    fixed = lambda part: [rights[part]] * len(seeds)
+    found = {MAIN: stats.analyze(table("grpo"), table("same"), databases, useful)}
+    others = {"grpo minus sft": (table("grpo"), table("sft")), "same minus sft": (table("same"), table("sft"))}
+    if some := more_seeds(rights, seeds):
+        others[f"grpo minus more, seeds {some}"] = table("grpo", some), table("more", some)
+    others.update({f"grpo minus {p}": (table("grpo"), fixed(p)) for p in ("base-0", "base-3", "official-0") if p in rights})
     for name, pair in others.items():
         found[name] = {k: v for k, v in stats.analyze(*pair, databases, useful).items() if k != "verdict"}
     if "base-0" in rights and "official-0" in rights:
@@ -270,20 +327,56 @@ def compare(rights, databases, seeds, useful):
     return found
 
 
-def compute(folder, seeds):
-    """Seconds on the T4 of both arms, because the control must have had the same."""
-    seconds = {a: sum(s["seconds"] for seed in seeds for s in read(Path(folder) / "adapters" / f"s{seed}-{a}/metrics.json")["steps"]) for a in ("grpo", "more")}
-    ratio = seconds["more"] / seconds["grpo"] if seconds["grpo"] else None
-    return dict(hours={k: v / 3600 for k, v in seconds.items()}, control_to_grpo=ratio, equal=ratio is not None and 0.9 <= ratio <= 1.1)
+def compute(folder, seeds, with_more):
+    """T4 time of the arms. `same` sees the same questions as `grpo` in less time, so only `more` can speak about equal compute."""
+    spent = lambda arm, some: sum(s["seconds"] for seed in some for s in read(Path(folder) / "adapters" / f"s{seed}-{arm}/metrics.json")["steps"]) / 3600
+    found = dict(hours={a: spent(a, seeds) for a in ("grpo", "same")}, equal_compute=False)
+    if with_more:
+        ratio = spent("more", with_more) / spent("grpo", with_more)
+        found.update(more_to_grpo=ratio, equal_compute=0.9 <= ratio <= 1.1)
+    found["note"] = ("`more` had the T4 time of `grpo`, within 10%." if found["equal_compute"] else
+                     "No arm had the T4 time of `grpo`. A gain over `same` is a gain for the same questions, not for equal compute.")
+    return found
+
+
+def number_formats(folder, plan):
+    """Does bfloat16 favor one arm? `grpo` minus `same` of one seed on the same questions, in float32 on a T4 and as scored here.
+    The batches differ too, so a small shift is normal."""
+    folder, rule = Path(folder), plan["float32"]
+    if not (folder / "float32/done.json").exists():
+        return dict(warning="Not done: nobody has compared bfloat16 with float32 for the trained models")
+    scores = {}
+    for arm in ("grpo", "same"):
+        name, there_ = f"s{rule['seed']}-{arm}", folder / "float32" / arm
+        check(read(there_ / "settings.json")["adapter"] == checksum(folder / "adapters" / name / "adapter_model.safetensors"), f"float32 was scored with another {name}")
+        rows = {r["id"]: r["samples"][0]["reward"] for r in records_of(there_, rule["questions"]) or ()}
+        mine = {r["id"]: r["samples"][0]["reward"] for r in records_of(folder / "results/held_out" / name) or ()}
+        check(rows and rows.keys() <= mine.keys(), f"The two formats have different questions for {name}")
+        scores[arm] = dict(float32=sum(rows.values()) / len(rows), bfloat16=sum(mine[i] for i in rows) / len(rows), changed=sum(rows[i] != mine[i] for i in rows))
+    gap = {k: scores["grpo"][k] - scores["same"][k] for k in ("float32", "bfloat16")}
+    shift = gap["bfloat16"] - gap["float32"]
+    found = dict(questions=rule["questions"], scores=scores, grpo_minus_same=gap, shift=shift)
+    if abs(shift) > rule["largest_shift"] + 1e-9:
+        found["warning"] = "The number format changes the difference of the arms by more than the limit of the plan"
+    return found
+
+
+def unchecked_moves(folder, names):
+    """Resumed sessions that could not repeat the last update, because the state before it was lost."""
+    found = {n: read(p) for n in names if (p := Path(folder) / "adapters" / n / "replays.json").exists()}
+    return {n: missing for n, r in found.items() if (missing := sum(x["gap"] is None for x in r))}
+
+
+METRICS = dict(spider_dev="official test suites", bird="official BIRD execution accuracy", held_out="one database, our comparison, weaker than the suites")
 
 
 def report(folder, name, baselines=None):
     folder, plan = Path(folder), read(stats.PLAN)
-    out, final = folder / "results" / name, name in FINAL
-    check(final or name == "held_out", f"Unknown set {name}")
-    seeds = locked(folder)["seeds"] if final else seeds_of(folder, plan)
-    check(len(seeds) >= 2, "Need two complete seeds")
-    parts, wanted = {f"s{s}-{a}": out / f"s{s}-{a}" for s in seeds for a in ARMS}, read(local.CONFIG)
+    check(name in METRICS, f"Unknown set {name}")
+    # The held-out questions are the second test. So they too are reported only when nothing can be chosen any more.
+    out, final, value = folder / "results" / name, name in FINAL, locked(folder)
+    seeds, trained = value["seeds"], list(value["adapters"])
+    parts, wanted = {n: out / n for n in trained}, read(local.CONFIG)
     check(not final or (folder / f"{name}-questions.json").exists(), f"Not finished: {name} has not been scored")
     count = len(read(folder / f"{name}-questions.json")["questions"]) if final else wanted["questions"]
     if final:
@@ -297,23 +390,24 @@ def report(folder, name, baselines=None):
     check(not missing, f"Not finished: {', '.join(missing)}")
     ids, databases = ([r[k] for r in records[f"s{seeds[0]}-grpo"]] for k in ("id", "db_id"))
     check(all([r["id"] for r in rows] == ids for rows in records.values()), "The models have different questions")
-    rights, skipped = {}, {}
+    rights, skipped, unparsed = {}, {}, {}
     for part, rows in records.items():
         if final:
             path = out / part / "official.json"
             if not path.exists():
                 local.durable_json(path, final_scores(folder, name, rows))
             official = read(path)
-            rights[part], skipped[part] = [official[i][0] for i in ids], sum(official[i][1] for i in ids)
+            rights[part], skipped[part], unparsed[part] = [official[i][0] for i in ids], sum(official[i][1] for i in ids), sum(official[i][2] for i in ids)
         else:
             rights[part] = [r["samples"][0]["reward"] for r in rows]
-    failed = {f"s{s}-{a}": read(p)["error"] for s in seeds for a in ARMS if (p := folder / "adapters" / f"s{s}-{a}/failed.json").exists()}
-    found = dict(set=name, metric={"spider_dev": "official test suites", "bird": "official BIRD execution accuracy", "held_out": "one database, our comparison"}[name],
+    failed = {n: read(p)["error"] for n in trained if (p := folder / "adapters" / n / "failed.json").exists()}
+    found = dict(set=name, role=dict(spider_dev="main test", held_out="second test, does not change the first", bird="no verdict")[name], metric=METRICS[name],
                  seeds=seeds, planned_seeds=plan["seeds"], questions=len(ids), comparisons=compare(rights, databases, seeds, plan["decision"]["smallest_useful"]),
-                 scores={p: sum(r) / len(r) for p, r in rights.items()}, compute=compute(folder, seeds), failed_runs=failed, suite_databases_left_out=skipped,
-                 details={p: details(r) for p, r in records.items()})
-    if name != "spider_dev":                           # Only the main number decides.
-        found["comparisons"]["grpo minus more"].pop("verdict")
+                 scores={p: sum(r) / len(r) for p, r in rights.items()}, compute=compute(folder, seeds, more_seeds(rights, seeds)), number_formats=number_formats(folder, plan),
+                 failed_runs=failed, moves_without_a_check=unchecked_moves(folder, trained), suite_databases_left_out=skipped, not_read_by_the_official_parser=unparsed,
+                 details={p: details(r, rights[p]) for p, r in records.items()})
+    if name == "bird":
+        found["comparisons"][MAIN].pop("verdict")
     local.durable_json(folder / f"report-{name}.json", found)
     print(json.dumps({k: v for k, v in found.items() if k != "details"}, indent=1))
     return found

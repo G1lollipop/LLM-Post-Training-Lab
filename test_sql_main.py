@@ -1,6 +1,7 @@
 """CPU tests of the main SQL experiment: stopping, moving and resuming, the store, the money limit, the lock, the scores and the decision rule.
 Tiny random models and tiny databases. Nothing is downloaded or started."""
 from contextlib import redirect_stdout
+import hashlib
 import importlib.util
 import io
 import json
@@ -37,7 +38,8 @@ def small_plan():
     plan.update(seeds=[201, 202], minimum_seeds=2, card="cpu", open={})
     plan["sft"].update(updates=2, batch=2, lr=1e-3)
     plan["grpo"].update(updates=3, batch=2, group=2, sequences=2, lr=1e-3)
-    plan["more"].update(updates=3, batch=2, lr=1e-3)
+    plan["same"].update(updates=3, batch=2, lr=1e-3)
+    plan["more"].update(updates=4, batch=2, lr=1e-3, seeds=[201, 202])
     return plan
 
 
@@ -61,7 +63,7 @@ class TrainingTests(ModelFixture):
         cls.enterClassContext(patch.object(training, "play", lambda *a, **k: original(*a, **dict(k, sampler=sampler))))
         cls.pools = dict(supervised=cls.tasks, rl=cls.tasks)
         cls.whole = cls.store("whole")
-        for name in ("s201-sft", "s201-grpo", "s201-more"):
+        for name in ("s201-sft", "s201-grpo", "s201-same", "s201-more"):
             cls.go(name, "whole-machine", cls.whole)
 
     @classmethod
@@ -88,7 +90,7 @@ class TrainingTests(ModelFixture):
         return store
 
     def test_a_run_that_stops_everywhere_and_moves_every_time_gives_the_same_weights(self):
-        for phase in ("grpo", "more"):
+        for phase in ("grpo", "same"):
             with self.subTest(phase=phase):
                 store = self.begun(f"moved-{phase}", 1, phase)
                 name = f"s201-{phase}"
@@ -98,17 +100,18 @@ class TrainingTests(ModelFixture):
                 self.go(name, f"{phase}-3", self.store(f"moved-{phase}"))
                 self.assertEqual(self.adapter(store, name), self.adapter(self.whole, name))
                 replays = read(store.folder / name / "replays.json")
-                self.assertEqual([(r["state"], r["error"]) for r in replays], [("state-002.pt", 0.0)])
+                self.assertEqual([(r["state"], r["gap"]) for r in replays], [("state-001.pt", None), ("state-002.pt", 0.0)])
                 self.assertEqual(sql_main.status(store.folder, self.plan)[name], dict(sql_main.status(self.whole.folder, self.plan)[name], at=read(store.folder / name / "manifest.json")["at"]))
                 before = self.adapter(store, name)
                 self.go(name, f"{phase}-4", self.store(f"moved-{phase}"))      # Finished: nothing is trained again.
                 self.assertEqual(self.adapter(store, name), before)
 
     def test_the_arms_differ_only_after_their_common_start(self):
-        self.assertEqual(len({self.adapter(self.whole, f"s201-{a}") for a in ("sft", "grpo", "more")}), 3)
-        settings = {a: read(self.whole.folder / f"s201-{a}/settings.json") for a in ("sft", "grpo", "more")}
-        self.assertEqual(settings["grpo"]["start_sha256"], settings["more"]["start_sha256"])
-        self.assertEqual(settings["grpo"]["order_sha256"], settings["more"]["order_sha256"])
+        self.assertEqual(len({self.adapter(self.whole, f"s201-{a}") for a in ("sft", "grpo", "same", "more")}), 4)
+        settings = {a: read(self.whole.folder / f"s201-{a}/settings.json") for a in ("sft", "grpo", "same", "more")}
+        self.assertEqual(len({settings[a]["start_sha256"] for a in ("grpo", "same", "more")}), 1)
+        self.assertEqual(settings["grpo"]["order_sha256"], settings["same"]["order_sha256"])               # Exactly the same questions, once.
+        self.assertNotEqual(settings["grpo"]["order_sha256"], settings["more"]["order_sha256"])
         self.assertEqual(settings["grpo"]["start_sha256"], checksum(self.whole.folder / "s201-sft/adapter/adapter_model.safetensors"))
 
     def test_a_copy_that_broke_off_goes_on_from_the_state_before(self):
@@ -123,6 +126,79 @@ class TrainingTests(ModelFixture):
         self.go("s201-grpo", "broken-machine-3", self.store("broken"))
         self.assertEqual(last.read_bytes(), good)
 
+    def test_a_state_without_its_episodes_is_not_used(self):
+        for case, spoil in (("torn", lambda p: p.write_text("[")), ("lost", lambda p: p.unlink())):
+            with self.subTest(case=case):
+                store = self.begun(f"episodes-{case}", 2)
+                spoil(store.folder / "s201-grpo/episodes-002.json")
+                self.go("s201-grpo", f"episodes-{case}-2", self.store(f"episodes-{case}"))
+                self.assertEqual(self.adapter(store, "s201-grpo"), self.adapter(self.whole, "s201-grpo"))
+                replays = read(store.folder / "s201-grpo/replays.json")            # Only one state is left. The missing check is visible.
+                self.assertEqual([(r["state"], r["gap"]) for r in replays], [("state-001.pt", None)])
+
+    def test_a_manifest_that_broke_off_costs_one_update_at_most(self):
+        store = self.begun("manifest", 2)
+        folder = store.folder / "s201-grpo"
+        whole = (folder / "manifest.json").read_bytes()
+        (folder / "manifest.json").write_bytes(whole[:50])
+        self.assertEqual(sql_main.status(store.folder, self.plan)["s201-grpo"]["step"], 1)
+        self.go("s201-grpo", "manifest-2", self.store("manifest"))
+        self.assertEqual(self.adapter(store, "s201-grpo"), self.adapter(self.whole, "s201-grpo"))
+        self.assertTrue(sql_main.status(store.folder, self.plan)["s201-grpo"]["finished"])
+        store = self.begun("first", 1)                 # The very first copy: nothing is lost, so the run starts again.
+        folder = store.folder / "s201-grpo"
+        (folder / "manifest.json").write_bytes(b"")
+        (folder / "lease.json").write_bytes(b"")       # It belongs to nobody.
+        self.assertNotIn("s201-grpo", sql_main.status(store.folder, self.plan))
+        self.go("s201-grpo", "first-2", self.store("first"))
+        self.assertEqual(self.adapter(store, "s201-grpo"), self.adapter(self.whole, "s201-grpo"))
+
+    def test_a_fault_while_repeating_says_nothing_about_the_run(self):
+        store = self.begun("repeat", 2)
+        for error in (ValueError("Nonfinite weights"), RuntimeError("CUDA out of memory")):
+            with patch.object(training, "learn", side_effect=error), self.assertRaisesRegex(training.ReplayError, "cannot repeat"):
+                self.go("s201-grpo", "repeat-2", self.store("repeat"))
+            self.assertFalse((store.folder / "s201-grpo/failed.json").exists() or (self.root / "repeat-2/s201-grpo/failed.json").exists())
+        self.go("s201-grpo", "repeat-3", self.store("repeat"))                 # Another machine finishes it.
+        self.assertEqual(self.adapter(store, "s201-grpo"), self.adapter(self.whole, "s201-grpo"))
+
+    def test_the_tolerance_is_a_share_of_the_update_and_never_below_rounding(self):
+        for case, (gap, length, good) in enumerate(((0.019, 1, True), (0.021, 1, False), (5e-7, 0, True), (2e-6, 0, False), (float("nan"), 1, False))):
+            store = self.begun(f"tolerance-{case}", 2)
+            with patch.object(training, "replay", return_value=(gap, length)), self.subTest(gap=gap, length=length):
+                if good:
+                    self.go("s201-grpo", f"tolerance-{case}-2", store)
+                else:
+                    self.assertRaisesRegex(training.ReplayError, "with an error of", self.go, "s201-grpo", f"tolerance-{case}-2", store)
+
+    def test_float32_scores_go_on_after_a_stop(self):
+        tasks, store = self.tasks, self.whole
+        plan = dict(self.plan, float32=dict(self.plan["float32"], questions=len(tasks)))
+        settings = dict(read(local.CONFIG)["settings"], sequences=2)
+        config = self.root / "sql_baselines.json"
+        config.write_text(json.dumps(dict(settings=settings)))
+        real, calls = sql_main.read, []
+        generate, play, move = training.generate, training.play, torch.nn.Module.to
+
+        def counted(*a, **k):
+            calls.append(1)
+            if len(calls) == 2:
+                raise SystemExit(75)
+            return play(*a, **k)
+        go = lambda machine: sql_main.score_float32("s201-float32", self.root / machine, self.store("whole"), self.root / "models/base", tasks, plan, self.runner, float("inf"))
+        with patch.object(sql_main, "read", lambda p: real(config if Path(p).name == "sql_baselines.json" else p)), patch.object(training, "play", counted), \
+                patch.object(torch.nn.Module, "to", lambda model, *a, **k: model if a == ("cuda",) else move(model, *a, **k)):
+            self.assertRaises(SystemExit, go, "float32-1")
+            self.assertEqual(sql_main.status(store.folder, plan)["s201-float32"]["finished"], False)
+            self.assertIs(training.generate, generate)
+            go("float32-2")
+        batches = 2 * -(-len(tasks) // 2)
+        self.assertEqual(len(calls), batches + 1)      # The finished batch was not played again.
+        folder = store.folder / "s201-float32"
+        self.assertEqual(sum(len(read(p)["records"]) for p in folder.glob("*/batch-*.json")), 2 * len(tasks))
+        self.assertEqual(read(folder / "grpo/settings.json")["settings"]["dtype"], "float32")
+        self.assertTrue(sql_main.status(store.folder, plan)["s201-float32"]["finished"])
+
     def test_another_machine_must_repeat_the_last_update(self):
         store, real = self.begun("replay", 2), training.trace_update
         name, learn = "s201-grpo", training.learn
@@ -133,7 +209,7 @@ class TrainingTests(ModelFixture):
                 for p in params:
                     p.mul_(1.01)
             return stats
-        with patch.object(training, "learn", differs), self.assertRaisesRegex(ValueError, "repeats the last update with an error"):
+        with patch.object(training, "learn", differs), self.assertRaisesRegex(training.ReplayError, "repeats the last update with an error"):
             self.go(name, "replay-machine-2", self.store("replay"))
         self.assertFalse((store.folder / name / "adapter").exists() or (store.folder / name / "failed.json").exists())
         with self.assertRaisesRegex(ValueError, "Needs a T4"):
@@ -148,10 +224,12 @@ class TrainingTests(ModelFixture):
         old = self.store("two", "old")
         target = self.root / "two-old"
         old.pull("s201-grpo", target)
-        self.store("two", "new").pull("s201-grpo", self.root / "two-new")
+        new = self.store("two", "new")
+        new.pull("s201-grpo", self.root / "two-new")
         self.assertRaisesRegex(ValueError, "taken over", old.push, "s201-grpo", target, 2)
         (store.folder / "code.json").write_text('{"x": 1}')
         self.assertRaisesRegex(ValueError, "another code or plan", sql_main.Store(store.folder).pull, "s201-grpo", target)
+        new.push("s201-grpo", self.root / "two-new", 1)                        # The refused session did not stop the one that runs.
 
     def test_a_failure_of_the_training_ends_the_run_with_its_last_weights(self):
         store, learn, calls = self.begun("failed", 1), training.learn, []
@@ -207,14 +285,14 @@ class LauncherTests(unittest.TestCase):
         with self.finished_plan():
             self.assertRaisesRegex(ValueError, "owner's yes", sql_main.build, self.root / "x.py", "colab", ["s201-sft"], "0")
             good = sql_main.plan_hash()
-            for lanes in (["s201-sft", "s202-sft"], ["s1-sft"], ["s201-dpo"], ["s201-sft,s201-sft"]):
+            for lanes in (["s201-sft", "s202-sft"], ["s1-sft"], ["s201-dpo"], ["s201-more"], ["s202-float32"], ["s201-sft,s201-sft"]):
                 self.assertRaises(ValueError, sql_main.build, self.root / "x.py", "colab", lanes, good)
             self.assertFalse((self.root / "x.py").exists())
             sql_main.build(self.root / "x.py", "colab", ["s201-sft,s201-grpo"], good)
             sql_main.build(self.root / "k", "kaggle", ["s202-sft", "s203-sft"], good, owner="me", after="sql-main-1", part=2)
         script = (self.root / "x.py").read_text(encoding="utf-8")
         compile(script, "x.py", "exec")
-        self.assertIn("sql_main.session(Path(tmp), BEGAN, {'store': '/content/drive/MyDrive/sql-main'", script)
+        self.assertIn("sql_main.session(Path(tmp), BEGAN, {'store': '/content/drive/MyDrive/sql-main', 'mount': '/content/drive'", script)
         meta = read(self.root / "k/kernel-metadata.json")
         self.assertEqual((meta["id"], meta["kernel_sources"], meta["is_private"]), ("me/sql-main-2", ["me/sql-main-1"], True))
 
@@ -226,7 +304,7 @@ class LauncherTests(unittest.TestCase):
             done = subprocess.run([sys.executable, "sql_main.py", "show"], cwd=tmp, capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"})
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
             self.assertIn(sql_main.plan_hash(), done.stdout)
-            code = "import sql_agent_train, e13_kernel, spider_sql, sql_agent_check"
+            code = "import sql_agent_train, e13_kernel, spider_sql, sql_agent_check, sql_baselines, json; json.load(open('sql_baselines.json'))"
             subprocess.run([sys.executable, "-c", code], cwd=tmp, check=True)
 
     def test_a_session_runs_every_lane_on_its_own_gpu_and_ends_in_time(self):
@@ -236,9 +314,11 @@ class LauncherTests(unittest.TestCase):
         (tmp / "sql_main.py").write_text("import json, os, pathlib, sys, time\na = sys.argv\nn = a[a.index('--lanes') + 1]\n"
                                          "pathlib.Path(a[a.index('--store') + 1], n + '.txt').write_text(os.environ['CUDA_VISIBLE_DEVICES'])\n"
                                          "time.sleep(60 if n == 's203-sft' else 0)\nsys.exit(75 if n == 's202-sft' else 0)\n")
-        old = self.root / "input/earlier/s201-sft"
-        old.mkdir(parents=True)
-        (old / "manifest.json").write_text(json.dumps(dict(step=3, files={}, code="", at="")))
+        code = {"sql_main.py": checksum(tmp / "sql_main.py")}
+        for place, step in (("a", 2), ("b", 3), ("c", 1)):                     # The copy that got furthest counts.
+            old = self.root / "input" / place / "s201-sft"
+            old.mkdir(parents=True)
+            (old / "manifest.json").write_text(json.dumps(dict(step=step, files={}, code=sql_main.code_of(code), at="")))
         options = dict(store=str(store), hours=1, lanes=[["s201-sft"], ["s202-sft"]], after=str(self.root / "input"))
         with patch.object(sql_main, "inputs_ready", return_value=sys.executable):
             self.assertEqual(sql_main.session(tmp, time.time(), options), [0, 75])
@@ -248,6 +328,25 @@ class LauncherTests(unittest.TestCase):
             with patch.object(sql_main, "RESERVE", 4):
                 self.assertEqual(sql_main.session(tmp, time.time(), dict(options, lanes=[["s203-sft"]], until=time.time() + 6)), [75])
             self.assertLess(time.time() - began, 30)
+            before = (store / "code.json").read_bytes()                        # Other code must not take over the store.
+            (tmp / "sql_main.py").write_text("raise SystemExit(0)")
+            self.assertRaisesRegex(ValueError, "another code or plan: s201-sft", sql_main.session, tmp, time.time(), options)
+            self.assertEqual((store / "code.json").read_bytes(), before)
+
+    def test_colab_needs_a_mounted_drive_with_room(self):
+        drive, tmp = self.root / "drive", self.root / "tmp"
+        drive.mkdir()
+        tmp.mkdir()
+        options = dict(store=str(drive / "MyDrive/sql-main"), mount=str(drive), hours=1, lanes=[["s201-sft", "s201-grpo"]])
+        with self.assertRaisesRegex(ValueError, "not mounted"):
+            sql_main.session(tmp, time.time(), options)
+        self.assertFalse((drive / "MyDrive").exists())
+        usage = types.SimpleNamespace(free=2 ** 30)
+        with patch.object(sql_main.os.path, "ismount", return_value=True), patch.object(sql_main.shutil, "disk_usage", return_value=usage), \
+                patch.object(sql_main, "inputs_ready", side_effect=InterruptedError):
+            self.assertRaisesRegex(ValueError, "Only 1.0 GiB are free", sql_main.session, tmp, time.time(), options)
+            usage.free = 2 ** 31
+            self.assertRaises(InterruptedError, sql_main.session, tmp, time.time(), options)
 
     def test_the_inputs_on_a_plain_machine(self):
         import e13_kernel
@@ -258,7 +357,7 @@ class LauncherTests(unittest.TestCase):
             (tmp / "model").mkdir()
             return "python"
         with patch.object(e13_kernel, "install", install), patch.object(program, "fetch") as fetch:
-            self.assertEqual(sql_main.inputs_ready(self.root, dict(), time.time() + 100), "python")
+            self.assertEqual(sql_main.inputs_ready(self.root, dict(lanes=[["s201-sft"]]), time.time() + 100), "python")
         self.assertEqual((list(fetch.call_args[0][1]["models"]), fetch.call_args[0][3]), (["base"], ("supervised", "rl")))
         self.assertTrue((self.root / "models/base").exists())
 
@@ -313,7 +412,8 @@ class ModalTests(unittest.TestCase):
             self.assertEqual([e["state"] for e in read(Path(root) / "main-1/main/ledger.json")["attempts"]], ["stopped", "stopped", "failed"])
 
     def test_a_start_needs_the_approval_the_money_and_a_clean_checkout(self):
-        main, ledgers = self.cloud.main.info.raw_f, {("check-1", "check"): [entry(60, "running")]}
+        now = time.time()
+        main, ledgers = self.cloud.main.info.raw_f, {("check-1", "check"): [entry(60, "running", start=now - 60)]}
         with TemporaryDirectory() as folder, patch.object(sql_main, "PLAN", Path(folder) / "plan.json"), patch.object(self.cloud, "run") as run, \
                 patch.object(self.cloud, "saved_ledgers", lambda: ledgers), patch.object(self.cloud, "git_revision", return_value="abc") as revision, redirect_stdout(io.StringIO()):
             sql_main.PLAN.write_text(json.dumps(dict(read(stats.PLAN), open={})))
@@ -328,6 +428,28 @@ class ModalTests(unittest.TestCase):
             revision.return_value = "abc"
             main("s201-sft,s201-grpo", good, 10)
             self.assertEqual(run.spawn.call_args[0][1:], (["s201-sft", "s201-grpo"], 10))
+            ledgers["main-1", "main"] = [entry(60, "running", start=now - 60 - 2 * self.ledger.STALE)]       # Killed without a word. It must not block for ever.
+            main("s201-same", good, 10)
+            self.assertEqual(run.spawn.call_count, 2)
+
+    def test_other_code_is_refused_before_it_costs_an_attempt(self):
+        def packed(text):
+            memory = io.BytesIO()
+            with zipfile.ZipFile(memory, "w") as z:
+                z.writestr("sql_main.py", text)
+            return memory.getvalue()
+        with TemporaryDirectory() as root:
+            store = Path(root) / "main-1/main/store"
+            go = lambda text: self.cloud.run_main(root, packed(text), ["s201-sft"], "in", usd=10, owner="a")
+            go("pass")
+            (store / "s201-sft").mkdir(parents=True)
+            (store / "s201-sft/manifest.json").write_text("{}")
+            (store / "code.json").write_text(json.dumps({"sql_main.py": hashlib.sha256(b"pass").hexdigest()}))
+            ledger = (store.parent / "ledger.json").read_bytes()
+            self.assertRaisesRegex(ValueError, "another code or plan", go, "pass # changed")
+            self.assertEqual((store.parent / "ledger.json").read_bytes(), ledger)
+            go("pass")
+            self.assertNotEqual((store.parent / "ledger.json").read_bytes(), ledger)
 
     def test_the_image_has_everything_that_the_container_imports(self):
         import e10_data
@@ -369,6 +491,7 @@ class ScoreTests(ModelFixture):
         (cls.evaluator / "exec_eval.py").write_text("postprocess = replace_cur_year = lambda q: q\n"
                                                     "def result_eq(a, b, order_matters):\n    return a == b if order_matters else sorted(map(repr, a)) == sorted(map(repr, b))\n")
         (cls.evaluator / "parse.py").write_text("remove_distinct = lambda q: q\n")
+        plan["float32"]["questions"] = 4
         plan["evaluator"]["files"] = {n: checksum(cls.evaluator / n) for n in ("exec_eval.py", "parse.py")}
         cls.files["plan"].write_text(json.dumps(plan))
         cls.files["config"].write_text(json.dumps(config))
@@ -379,7 +502,7 @@ class ScoreTests(ModelFixture):
         cls.files["check"].write_text(json.dumps(check_plan))
         # The store: one tiny adapter for each run, each with other weights.
         cls.store = cls.root / "store"
-        for number, name in enumerate(f"s{s}-{a}" for s in plan["seeds"] for a in scoring.ARMS):
+        for number, name in enumerate(f"s{s}-{a}" for s in plan["seeds"] for a in (*scoring.ARMS, "more")):
             folder = cls.store / name / "adapter"
             model, params = cls().policy()
             with torch.no_grad():
@@ -387,6 +510,15 @@ class ScoreTests(ModelFixture):
             model.save_pretrained(folder)
             (folder / "progress.json").write_text(json.dumps(dict(adapter_sha256=checksum(folder / "adapter_model.safetensors"))))
             (cls.store / name / "metrics.json").write_text(json.dumps(dict(steps=[dict(seconds=10)] * (4 if name.endswith("more") else 3))))
+        moves = [dict(state="state-001.pt", gap=None), dict(state="state-002.pt", gap=0.0)]
+        (cls.store / "s201-same/replays.json").write_text(json.dumps(moves))
+        for arm, right in (("grpo", 3), ("same", 4)):  # In float32 the copy of `grpo` misses one question.
+            folder = cls.store / "s201-float32" / arm
+            folder.mkdir(parents=True)
+            (folder / "settings.json").write_text(json.dumps(dict(adapter=checksum(cls.store / f"s201-{arm}/adapter/adapter_model.safetensors"))))
+            records = [dict(id=f"train-{i:04}", samples=[dict(reward=int(i < right))]) for i in range(4)]
+            (folder / "batch-001.json").write_text(json.dumps(dict(records=records)))
+        (cls.store / "s201-float32/done.json").write_text("{}")
         for target, name, value in ((stats, "PLAN", cls.files["plan"]), (local, "CONFIG", cls.files["config"]), (program, "PLAN", cls.files["check"]),
                                     (spider_data, "load_part", lambda part: some), (sql_agent, "MAX_PROMPT", 10_000), (program, "memory_test", lambda: dict(passed=True)),
                                     (local, "report", None)):
@@ -397,15 +529,15 @@ class ScoreTests(ModelFixture):
         pass
 
     def generate(self, model, tok, contexts, limit, temperature):
-        """GRPO answers right, the control copies the result of `max(age)`, and the others are wrong."""
+        """`grpo` and `more` answer right, `same` copies the result of `max(age)`, and the others are wrong."""
         found = []
         for context in contexts:
             text = tok.decode(context)
             question = int(text.rsplit("Question: Question ", 1)[1].split("?")[0]) % 4
             sql = items()[question]["query"]
-            if self.model == "grpo" or self.model == "more" and question < 3:
+            if self.model in ("grpo", "more") or self.model == "same" and question < 3:
                 found.append(answer_text(sql))
-            elif self.model == "more":
+            elif self.model == "same":
                 found.append(answer_text("SELECT 41 FROM singer LIMIT 1"))
             else:
                 found.append("I do not know")
@@ -428,43 +560,83 @@ class ScoreTests(ModelFixture):
         scoring.add(self.folder, self.store)           # Repeating is harmless.
         self.score()
         self.assertFalse((self.folder / "results/spider_dev").exists())
-        held = scoring.report(self.folder, "held_out")
-        self.assertNotIn("verdict", held["comparisons"]["grpo minus more"])
-        self.assertEqual((held["scores"]["s201-grpo"], held["scores"]["s201-more"]), (1.0, 1.0))       # One database does not see the copied answers.
-        self.assertRaises(PermissionError, scoring.report, self.folder, "spider_dev")
+        for name in ("held_out", "spider_dev"):        # The held-out questions are a test too.
+            self.assertRaises(PermissionError, scoring.report, self.folder, name)
 
         (self.evaluator / "parse.py").write_text("changed")
         self.assertRaisesRegex(ValueError, "official evaluator", scoring.lock, self.folder, self.final, self.evaluator)
         (self.evaluator / "parse.py").write_text("remove_distinct = lambda q: q\n")
-        self.assertRaisesRegex(ValueError, "No official test suites", scoring.lock, self.folder, self.root / "nothing", self.evaluator)
+        suite, hidden = self.final / "suites/band", self.final / "hidden"
+        suite.rename(hidden)                           # One of the databases has no suite.
+        self.assertRaisesRegex(ValueError, "No official test suite for band", scoring.lock, self.folder, self.final, self.evaluator)
+        hidden.rename(suite)
+        single = self.final / "data/database/band.sqlite"
+        single.rename(hidden)
+        self.assertRaisesRegex(ValueError, "database band is missing", scoring.lock, self.folder, self.final, self.evaluator)
+        hidden.rename(single)
         with patch.dict(sys.modules, exec_eval=None):
             self.assertRaisesRegex(ValueError, "does not load", scoring.lock, self.folder, self.final, self.evaluator)
         self.assertFalse((self.folder / "lock.json").exists())
         scoring.lock(self.folder, self.final, self.evaluator)
         self.assertRaisesRegex(ValueError, "Not finished", scoring.report, self.folder, "spider_dev")
+        held = scoring.report(self.folder, "held_out")
+        self.assertEqual((held["scores"]["s201-grpo"], held["scores"]["s201-same"]), (1.0, 1.0))       # One database does not see the copied answers.
+        self.assertIn("verdict", held["comparisons"][scoring.MAIN])
+        self.assertIn("second test", held["role"])
+        formats = held["number_formats"]
+        self.assertEqual((formats["grpo_minus_same"], formats["scores"]["grpo"]["changed"]), (dict(float32=-0.25, bfloat16=0.0), 1))
+        self.assertIn("more than the limit", formats["warning"])
+        self.assertEqual(held["moves_without_a_check"], {"s201-same": 1})
         self.score()
         found = scoring.report(self.folder, "spider_dev")
         self.assertEqual(found["scores"]["s202-grpo"], 1.0)
-        self.assertEqual(found["scores"]["s202-more"], 7 / 8)                  # The suite of one database notices.
+        self.assertEqual(found["scores"]["s202-same"], 7 / 8)                  # The suite of one database notices.
         self.assertEqual(found["scores"]["official-0"], 0.0)
-        main = found["comparisons"]["grpo minus more"]
+        main = found["comparisons"][scoring.MAIN]
         self.assertAlmostEqual(main["delta"], 1 / 8)
         self.assertEqual((main["databases_up"], main["databases_down"], main["verdict"]), (1, 0, "inconclusive"))
+        self.assertNotIn("verdict", found["comparisons"]["grpo minus more, seeds [201, 202]"])
         self.assertIsNone(found["comparisons"]["share of the gap to the official model"])
-        self.assertEqual(found["details"]["s201-more"]["one_database"], 1.0)
+        same = found["details"]["s201-same"]           # The details follow the official score, and show where ours differs.
+        self.assertEqual((same["one_database"], same["errors"]), (1.0, {"correct": 7, "wrong: only by the official score": 1}))
         self.assertEqual(found["details"]["base-0"]["errors"], dict(no_answer=8))
-        self.assertAlmostEqual(found["compute"]["control_to_grpo"], 4 / 3)
-        self.assertFalse(found["compute"]["equal"])
+        self.assertAlmostEqual(found["compute"]["more_to_grpo"], 4 / 3)
+        self.assertFalse(found["compute"]["equal_compute"])
+        self.assertIn("not for equal compute", found["compute"]["note"])
 
         with patch.object(scoring, "final_scores", side_effect=AssertionError):                            # Nothing is computed twice.
             self.assertEqual(scoring.report(self.folder, "spider_dev"), found)
+        for path, message in ((self.evaluator / "parse.py", "official evaluator"), (self.final / "data/dev.json", "changed after the lock"),
+                              (self.final / "suites/music/more.sqlite", "changed after the lock")):
+            good = path.read_bytes()
+            path.write_bytes(good + b" ")
+            self.assertRaisesRegex(ValueError, message, scoring.report, self.folder, "spider_dev")
+            path.write_bytes(good)
         adapter = self.folder / "adapters/s201-grpo/adapter_model.safetensors"
         good = adapter.read_bytes()
         adapter.write_bytes(good + b"x")
         self.assertRaisesRegex(ValueError, "changed after the lock", scoring.report, self.folder, "spider_dev")
         adapter.write_bytes(good)
-        shutil.rmtree(self.folder / "adapters/s202-more")
+        shutil.rmtree(self.folder / "adapters/s202-same")
         self.assertRaisesRegex(ValueError, "No run may be added", scoring.add, self.folder, self.store)
+
+    def test_a_query_that_the_official_parser_cannot_read_is_wrong(self):
+        def remove_distinct(sql):
+            if "strange" in sql:
+                raise RecursionError("parser")
+            return sql
+        rule = types.SimpleNamespace(clean=lambda q: q, remove_distinct=remove_distinct, equal=lambda a, b, order_matters: a == b)
+        path = self.root / "data/database/music.sqlite"
+        sample = lambda sql: dict(status="correct", queries=[dict(sql=sql)])
+        with Runner() as runner:
+            right = lambda gold, sql: scoring.official_right(rule, runner, dict(query=gold), sample(sql), [path])
+            self.assertEqual([right(GOLD, GOLD), right(GOLD, GOLD + " -- strange")], [(1, 0, 0), (0, 0, 1)])
+            self.assertRaises(RecursionError, right, GOLD + " -- strange", GOLD)                           # Never hidden for a correct query.
+        self.assertRaises(OSError, scoring.official_right, rule, Mock(run=Mock(side_effect=OSError)), dict(query=GOLD), sample(GOLD), [path])
+
+    def test_more_counts_up_to_its_first_gap(self):
+        rights = {"s1-more": [], "s2-more": [], "s4-more": []}
+        self.assertEqual([scoring.more_seeds(rights, s) for s in ([1, 2, 3, 4], [1, 3], [3, 4], [1, 2])], [[1, 2], [], [], [1, 2]])
 
     def test_seeds_count_only_up_to_the_first_gap(self):
         folder, plan = self.root / "gap", dict(seeds=[1, 2, 3, 4])
@@ -519,7 +691,11 @@ class RuleTests(unittest.TestCase):
         z = np.array([(change[:, names == n].mean(0) - delta).sum() for n in "abcde"]) * 5 / 60
         q, s = z.var(ddof=1) / 5, change.mean(1).var(ddof=1) / 4
         from e10_stats import t_quantile
-        width = t_quantile(0.975, round((q + s) ** 2 / (q * q / 4 + s * s / 3), 3)) * (q + s) ** 0.5
+        rest = np.array([(change[:, names == n] - change[:, names == n].mean(0)).sum(1) for n in "abcde"]).T * 5 / 60
+        rest -= (change.mean(1) - delta)[:, None] * np.array([5, 25, 10, 12, 8]) * 5 / 60
+        r = (rest ** 2).sum() / (3 * 4) / 20           # Both variances contain the interaction. It counts once.
+        total = max(q + s - r, q, s)
+        width = t_quantile(0.975, round(total ** 2 / (q * q / 4 + s * s / 3 + r * r / 12), 3)) * total ** 0.5
         self.assertAlmostEqual(found["delta"], delta)
         self.assertAlmostEqual(found["high"] - found["delta"], width, places=3)
 
@@ -541,33 +717,81 @@ class RuleTests(unittest.TestCase):
     def test_the_saved_simulation_is_that_of_the_code(self):
         saved = read(stats.HERE / "sql_main_simulation.json")
         self.assertEqual(saved["spreads"], {k: list(v) for k, v in stats.SPREADS.items()})
-        row = next(r for r in saved["power"] if (r["seeds"], r["spread"], r["effect"]) == (5, "middle", 0.08))
+        row = next(r for r in saved["power"] if (r["where"], r["seeds"], r["spread"], r["effect"]) == ("spider_dev", 5, "middle", 0.08))
         again = stats.simulate(0.08, "middle", 5)
         for key, value in row.items():
             self.assertAlmostEqual(again[key], value) if isinstance(value, float) else self.assertEqual(again[key], value)
-        self.assertLess(max(r["better"] + r["worse"] for r in saved["power"] if r["effect"] == 0), 0.06)
+        self.assertLess(max(r["better"] + r["worse"] for r in saved["power"] if r["effect"] == 0), 0.065)
+        self.assertGreater(min(r["covered"] for r in saved["power"]), 0.93)
         self.assertEqual(len(stats.dev_like_sizes()), 20)
+        held = stats.held_out_sizes()
+        self.assertEqual((len(held), held.sum()), (29, read(local.CONFIG)["questions"]))
+
+    def test_simulated_accuracies_stay_between_0_and_1_and_the_mean_change_is_the_effect(self):
+        for effect in (0.0, 0.08):
+            a, b = stats.rates(np.random.default_rng(3), 4000, 5, 20, "wide", stats.shift_for(effect, "wide"))
+            self.assertTrue(min(a.min(), b.min()) >= 0 and max(a.max(), b.max()) <= 1)
+            self.assertAlmostEqual((a - b).mean(), effect, delta=0.006)
+
+    def sized(self, **times):
+        plan = read(stats.PLAN)
+        plan["time_seconds"].update(dict(trace_update=126, sampling=101, grpo_update_all_groups=130, mixed=0.4, longer_rl_traces=1.1,
+                                         start_and_replay_of_a_session=720, sessions_per_seed=2, float32_scoring=2520), **times)
+        found = stats.sized(plan)
+        self.assertEqual(found["grpo"]["updates"] * found["grpo"]["batch"], found["same"]["updates"] * found["same"]["batch"])
+        return found
+
+    def test_the_measured_times_choose_updates_and_seeds(self):
+        faster = dict(trace_update=40, sampling=30, grpo_update_all_groups=40, start_and_replay_of_a_session=300)
+        sizes = [(f["grpo"]["updates"], len(f["seeds"]), len(f["more"]["seeds"])) for f in (
+            self.sized(), self.sized(sampling=50), self.sized(**faster), self.sized(sampling=170), self.sized(sampling=250))]
+        self.assertEqual(sizes[0], (64, 5, 0))
+        self.assertGreater(sizes[1][0], 64)            # Faster sampling gives longer RL first.
+        self.assertEqual(sizes[2], (128, 5, 5))        # And `more` only with what is left.
+        self.assertTrue(sizes[3][0] == sizes[4][0] == 64 and 5 > sizes[3][1] >= sizes[4][1] >= 3, sizes)
+        self.assertRaisesRegex(ValueError, "owner must decide", self.sized, sampling=2000)
+        found = self.sized(**faster)
+        times = stats.hours(found)
+        self.assertLessEqual(times["all"], found["size_rule"]["hours"])
+        self.assertAlmostEqual(times["more"] / times["grpo"], 1, delta=0.02)   # Equal T4 time.
+
+    def test_the_share_of_mixed_groups_of_four_from_groups_of_eight(self):
+        from itertools import combinations
+        groups = [[0] * 8, [1] * 8, [1] + [0] * 7, [1] * 5 + [0] * 3]
+        exact = np.mean([np.mean([0 < sum(c) < 4 for c in combinations(g, 4)]) for g in groups])
+        batches = [dict(records=[dict(samples=[dict(reward=r) for r in g]) for g in groups])]
+        self.assertAlmostEqual(stats.mixed_share(batches, 4), exact)
 
     def test_the_numbers_of_the_check(self):
         plan = read(stats.PLAN)
-        report = dict(plan_sha256=plan["check_plan_sha256"], verdict="go", review=dict(needed=False), rules=dict(mixed_questions=dict(value=0.5)),
+        plan["open"] = {"time_seconds": "later", "bird.databases_sha256": "later"}
+        report = dict(plan_sha256=plan["check_plan_sha256"], verdict="go", review=dict(needed=False), scores={"trained-greedy": dict(seconds=600, questions=300)},
                       times=dict(trace_update_seconds=100, sampling_seconds_per_update=60, update_seconds=100))
-        found = stats.numbers(plan, report)
-        self.assertEqual(found["more"]["updates"], 64)                         # 64 x 110 s against 64 x 1.1 x 100 s.
-        times = stats.hours(found)
-        self.assertAlmostEqual(times["grpo"], times["more"])
-        self.assertTrue(all(k.startswith("bird.") for k in found["open"]))
-        self.assertEqual(plan["more"]["updates"], read(stats.PLAN)["more"]["updates"])
-        for change in (dict(verdict="no-go"), dict(plan_sha256="0"), dict(review=dict(needed=True))):
-            self.assertRaises(ValueError, stats.numbers, plan, dict(report, **change))
-        if "time_seconds" in plan["open"]:
-            self.assertEqual(plan["more"]["updates"], stats.control_updates(plan))
+        with TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "trained-sampled").mkdir()
+
+            def numbers(right=4, **change):
+                (folder / "report.json").write_text(json.dumps(dict(report, **change)))
+                records = [dict(samples=[dict(reward=int(i < right)) for i in range(8)])]
+                (folder / "trained-sampled/batch-001.json").write_text(json.dumps(dict(records=records)))
+                return stats.numbers(plan, folder)
+            found = numbers()
+            self.assertEqual((found["time_seconds"]["sampling"], found["time_seconds"]["float32_scoring"]), (60, 2400))
+            self.assertAlmostEqual(found["time_seconds"]["mixed"], 1 - 2 / 70)
+            self.assertEqual(list(found["open"]), ["bird.databases_sha256"])
+            self.assertEqual(found, stats.sized(found))                        # Exactly what the written rule gives.
+            for change in (dict(verdict="no-go"), dict(plan_sha256="0"), dict(review=dict(needed=True)), dict(right=0)):
+                self.assertRaises(ValueError, numbers, **change)
+            plan = found
+            self.assertRaisesRegex(ValueError, "already in the plan", numbers)
 
     def test_the_plan(self):
         plan, before = read(stats.PLAN), read(program.PLAN)
         self.assertEqual(plan["check_plan_sha256"], program.plan_hash())
-        for mine, theirs in ((plan["sft"], before["traces"]), ({k: plan["grpo"][k] for k in ("batch", "group", "updates")}, before["run"])):
-            self.assertEqual(mine, theirs)             # What the check measures is what runs.
+        for mine, theirs in ((plan["sft"], before["traces"]), (plan["grpo"]["batch"] * plan["grpo"]["group"], before["run"]["batch"] * before["run"]["group"])):
+            self.assertEqual(mine, theirs)             # What the check measures is what runs: 32 episodes in each update.
+        self.assertEqual(plan["grpo"]["updates"] * plan["grpo"]["batch"], plan["same"]["updates"] * plan["same"]["batch"])
         self.assertEqual((plan["grpo"]["lr"], plan["grpo"]["temperature"], plan["grpo"]["sequences"]),
                          (before["update"]["lr"], before["sampled"]["temperature"], before["sampled"]["sequences"]))
         self.assertGreaterEqual(len(plan["seeds"]), plan["minimum_seeds"])

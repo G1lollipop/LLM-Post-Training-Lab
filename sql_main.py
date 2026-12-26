@@ -1,12 +1,12 @@
 """Training of the main multi-turn SQL experiment, the same on Modal, Colab and Kaggle. Rules, sizes and seeds: sql_main_plan.json.
 
     python sql_main.py show                                     Plan hash, hours, open numbers
-    python sql_main.py numbers REPORT                           Put the numbers of the finished check into the plan
-    python sql_main.py build FILE --approve HASH --place colab --lanes s201-sft,s201-grpo,s201-more
+    python sql_main.py numbers FOLDER_OF_THE_CHECK              Put the numbers of the finished check into the plan
+    python sql_main.py build FILE --approve HASH --place colab --lanes s201-sft,s201-grpo,s201-same
     python sql_main.py build FOLDER --approve HASH --place kaggle --owner NAME --lanes s202-sft,s202-grpo s203-sft,s203-grpo [--after KERNEL]
     python sql_main.py status STORE                             Finished updates of every run in a store
 
-A run is `s<seed>-<phase>`: `sft`, then `grpo` or `more` from it. A lane is a list of runs on one GPU. A store is a folder that
+A run is `s<seed>-<phase>`: `sft`, then `grpo`, `same` or `more` from it. `s201-float32` scores two finished runs in float32. A lane is a list of runs on one GPU. A store is a folder that
 outlives the machine: a Modal volume, Google Drive, or the output of a Kaggle session. After every update the run is copied to its
 store. To move a run, copy its folder to the other store. No command here starts a GPU job. sql_main_modal.py is the start on Modal.
 """
@@ -21,7 +21,6 @@ import random
 import shutil
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
 import uuid
 import zipfile
@@ -31,9 +30,11 @@ from evaluate_gsm8k import _atomic_json
 import sql_agent_check as program
 from sql_main_stats import PLAN, hours, numbers
 
-PHASES = dict(sft="traces", grpo="grpo", more="more")
+PHASES = dict(sft="traces", grpo="grpo", same="more", more="more")         # Of sql_agent_train. `same` and `more` differ only in size.
+COMPARED = "float32"            # A run that trains nothing. It scores `grpo` and `same` of one seed in float32.
+GIB_PER_RUN = 0.5              # Two states of 0.1 GiB, their copies while they are written, the adapter and the episodes.
 FAULTS = ("Nonfinite loss", "Nonfinite weights", "Zero gradient")              # Of the training itself. It would fail again.
-DATA = ("sql_main_plan.json",)
+DATA = ("sql_main_plan.json", "sql_baselines.json", "e13_plan.json")
 MODULES = ("sql_main", "sql_main_stats")
 RESERVE = 300                  # Seconds of a session after the last update.
 KERNEL = program.KERNEL.replace("sql_agent_check.py", "sql_main.py").replace("import sql_agent_check\n", "import sql_main\n").replace(
@@ -54,7 +55,8 @@ def approved(value):
 
 def split_name(name, plan):
     seed, _, phase = name.removeprefix("s").partition("-")
-    check(name.startswith("s") and seed.isdigit() and int(seed) in plan["seeds"] and phase in PHASES, f"Unknown run {name}")
+    seeds = plan["more"]["seeds"] if phase == "more" else [plan["float32"]["seed"]] if phase == COMPARED else plan["seeds"] if phase in PHASES else []
+    check(name.startswith("s") and seed.isdigit() and int(seed) in seeds, f"Unknown run {name}")
     return int(seed), phase
 
 
@@ -71,14 +73,46 @@ def lanes_of(values, plan):
 
 def files_of(folder):
     return {p.relative_to(folder).as_posix(): p for p in sorted(folder.rglob("*"))
-            if p.is_file() and p.suffix not in (".tmp", ".part") and p.name not in ("manifest.json", "lease.json")}
+            if p.is_file() and p.suffix not in (".tmp", ".part") and p.name not in ("manifest.json", "manifest-before.json", "lease.json")}
 
 
 def copy(source, target):
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
-    shutil.copyfile(source, part)
+    with open(source, "rb") as data, open(part, "wb") as out:
+        shutil.copyfileobj(data, out, 2 ** 20)
+        out.flush()
+        os.fsync(out.fileno())
     part.replace(target)
+
+
+def manifest_of(folder):
+    """The newest readable manifest of a run, or None. A machine can die while it writes one, so the one before it is kept."""
+    for name in ("manifest.json", "manifest-before.json"):
+        found = readable(folder / name)
+        if found:
+            return found
+        if (folder / name).exists():
+            print("Not readable:", folder.name, name, flush=True)
+    return None
+
+
+def readable(path):
+    try:
+        return read(path)
+    except (OSError, ValueError):
+        return None
+
+
+def code_of(files):
+    """The digest of code.json, which every run remembers. So all of its sessions have the same code and plan, on every machine."""
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+def same_code(store, files):
+    """Refuse a store whose runs were started with other code or another plan."""
+    other = [p.name for p in sorted(Path(store).glob("s*")) if (found := manifest_of(p)) and found["code"] != code_of(files)]
+    check(not other, f"Started with another code or plan: {', '.join(other)}. Continue from that commit, or use a new store")
 
 
 class Store:
@@ -86,23 +120,26 @@ class Store:
 
     def __init__(self, folder, session=None):
         self.folder, self.session = Path(folder), session or uuid.uuid4().hex
-        self.code = checksum(self.folder / "code.json")
+        self.code = code_of(read(self.folder / "code.json"))
 
     def pull(self, name, target, *, take=True):
         """Copy every file that is whole. A machine can die in the middle of a copy, so a broken state is left out, and the run
         goes on from the one before it."""
         source = self.folder / name
-        if take:
+        manifest = manifest_of(source)
+        check(manifest is None or manifest["code"] == self.code, f"{name} was started with another code or plan")
+        if take:                                       # Only now, because a session that is refused must not stop the one that runs.
             source.mkdir(parents=True, exist_ok=True)
             _atomic_json(source / "lease.json", self.session)
         shutil.rmtree(target, ignore_errors=True)
-        if not (source / "manifest.json").exists():
+        if manifest is None:                           # New, or broken in its very first copy. Then nothing worth keeping is lost.
             return
-        manifest = read(source / "manifest.json")
-        check(manifest["code"] == self.code, f"{name} was started with another code or plan")
         whole = {n: (source / n).exists() and checksum(source / n) == sha for n, sha in manifest["files"].items()}
         if not all(ok for n, ok in whole.items() if n.startswith("adapter/")):                             # Made again from the last state.
             whole.update({n: False for n in whole if n.startswith("adapter/")})
+        for n in list(whole):                          # A state is of no use without the episodes of its update, which replay() needs.
+            if n.startswith("state-") and not whole.get(n.replace("state", "episodes").replace(".pt", ".json"), False):
+                whole[n] = False
         for name_, ok in whole.items():
             if ok:
                 copy(source / name_, target / name_)
@@ -113,13 +150,15 @@ class Store:
 
     def push(self, name, source, step):
         target = self.folder / name
-        check(read(target / "lease.json") == self.session, f"Another session has taken over {name}")
+        check(readable(target / "lease.json") == self.session, f"Another session has taken over {name}")
         files, old = files_of(source), target / "manifest.json"
-        known = read(old)["files"] if old.exists() else {}
+        known = (manifest_of(target) or dict(files={}))["files"]
         found = {n: checksum(p) for n, p in files.items()}
         for n, p in files.items():
             if known.get(n) != found[n] or not (target / n).exists():
                 copy(p, target / n)
+        if readable(old):
+            copy(old, target / "manifest-before.json")
         _atomic_json(old, dict(step=step, files=found, code=self.code, at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
         for n, p in files_of(target).items():
             if n not in found:
@@ -129,10 +168,13 @@ class Store:
 def status(folder, plan=None):
     """Finished updates of every run in a store."""
     plan, found = plan or read(PLAN), {}
-    for path in sorted(Path(folder).glob("s*/manifest.json")):
-        saved, (_, phase) = read(path), split_name(path.parent.name, plan)
-        found[path.parent.name] = dict(step=saved["step"], of=plan[phase]["updates"], finished="adapter/progress.json" in saved["files"],
-                                       failed="failed.json" in saved["files"], at=saved["at"])
+    for path in sorted(p for p in Path(folder).glob("s*") if p.is_dir()):
+        saved, (_, phase) = manifest_of(path), split_name(path.name, plan)
+        if saved is None:
+            continue
+        done = "done.json" if phase == COMPARED else "adapter/progress.json"
+        found[path.name] = dict(step=saved["step"], of=None if phase == COMPARED else plan[phase]["updates"], finished=done in saved["files"],
+                                failed="failed.json" in saved["files"], at=saved["at"])
     return found
 
 
@@ -156,20 +198,61 @@ def questions(part, tok, runner):
 
 
 def fault(error):
-    return str(error) in FAULTS or "non-finite" in str(error)
+    """The training itself failed in a new update. A machine that cannot repeat an old one says nothing about the run."""
+    from sql_agent_train import ReplayError
+    return not isinstance(error, ReplayError) and (str(error) in FAULTS or "non-finite" in str(error))
+
+
+def parent_of(name, parent, root, store):
+    """The adapter of a finished run that `name` needs."""
+    folder = root / parent
+    if not (folder / "adapter/progress.json").exists():
+        store.pull(parent, folder, take=False)
+    check((folder / "adapter/progress.json").exists(), f"{name} needs the finished run {parent}")
+    return folder / "adapter"
+
+
+class SavingClock(program.Clock):
+    """Copies every finished batch to the store."""
+
+    def __init__(self, deadline, saved):
+        super().__init__(deadline)
+        self.saved = saved
+
+    def __exit__(self, kind, *rest):
+        super().__exit__(kind, *rest)
+        if kind is None:
+            self.saved()
+
+
+def score_float32(name, root, store, model, tasks, plan, runner, deadline):
+    """`grpo` and `same` of one seed on the 300 held-out questions of the check. Everything but the card and the number format is as on
+    the owner's computer, so that the report can show what the format changes. No number is printed."""
+    import sql_agent_train as training
+    from sql_baselines import bounded
+    seed, _ = split_name(name, plan)
+    settings = dict(read(HERE / "sql_baselines.json")["settings"], dtype="float32")
+    adapters, folder = {a: parent_of(name, f"s{seed}-{a}", root, store) for a in ("grpo", "same")}, root / name
+    store.pull(name, folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    push, original = lambda: store.push(name, folder, len(list(folder.glob("*/batch-*.json")))), training.generate
+    training.generate = bounded(original, settings["tokens_at_once"], settings["alone_from"])
+    try:
+        for arm, adapter in adapters.items():
+            program.play_all(folder / arm, model, adapter, tasks, settings, SavingClock(deadline, push), runner)
+    finally:
+        training.generate = original
+    _atomic_json(folder / "done.json", dict(questions=len(tasks)))
+    push()
 
 
 def train_run(name, root, store, model, tasks, plan, runner):
-    """One run from its last saved update to its end. Both arms of a seed start from the same SFT adapter and share the question order."""
+    """One run from its last saved update to its end. All arms of a seed start from the same SFT adapter and share the question order."""
     import sql_agent_train as training
     seed, phase = split_name(name, plan)
     recipe, folder, start = plan[phase], root / name, None
     if phase != "sft":
-        parent = root / f"s{seed}-sft"
-        if not (parent / "adapter/progress.json").exists():
-            store.pull(parent.name, parent, take=False)
-        check((parent / "adapter/progress.json").exists(), f"{name} needs the finished run {parent.name}")
-        start = parent / "adapter"
+        start = parent_of(name, f"s{seed}-sft", root, store)
     store.pull(name, folder)
     if (folder / "adapter/progress.json").exists():
         return
@@ -196,16 +279,22 @@ def work(root, store, models, names, deadline):
     check(memory["passed"], f"The memory limit of the query process does not hold here: {memory}")
     with Runner() as runner:
         tok = load_tokenizer(models / "base")
-        needed = {"supervised" if n.endswith("-sft") else "rl" for n in names}
-        tasks = {part: questions(part, tok, runner) for part in sorted(needed)}
+        phases = {split_name(n, plan)[1] for n in names}
+        tasks = {part: questions(part, tok, runner) for part, wanted in (("supervised", {"sft"}), ("rl", {"grpo", "same", "more"})) if phases & wanted}
         for name in names:
-            train_run(name, root, Store(store), models / "base", tasks, plan, runner)
+            if split_name(name, plan)[1] == COMPARED:
+                score_float32(name, root, Store(store), models / "base", program.load_tasks(read(program.PLAN), tok, runner)["held_out"], plan, runner,
+                              deadline - plan["stop_margin_seconds"])
+            else:
+                train_run(name, root, Store(store), models / "base", tasks, plan, runner)
             print("Finished", name, flush=True)
 
 
 def inputs_ready(tmp, options, deadline):
     """Packages, the pinned base model and the training part of Spider. Returns the Python to use."""
     pins, parts = read(program.PLAN), ("supervised", "rl")
+    if any(n.endswith(f"-{COMPARED}") for lane in options["lanes"] for n in lane):
+        parts += ("held_out",)
     pins["models"] = dict(base=pins["models"]["base"])
     (tmp / "models").mkdir()
     if options.get("inputs"):                          # On Modal the image has the packages, and the check has left the files on its volume.
@@ -225,16 +314,29 @@ def inputs_ready(tmp, options, deadline):
     return python
 
 
+def room_for(store, runs):
+    """Google Drive reports its own free space here, but nobody has tested that with a full Drive."""
+    free, needed = shutil.disk_usage(store).free / 2 ** 30, GIB_PER_RUN * (runs + 1)
+    check(free >= needed, f"Only {free:.1f} GiB are free in {store}, and {needed:.1f} are needed")
+
+
 def session(tmp, began, options):
     """One session on any machine: one process for each lane, each on its own GPU. Returns the exit codes."""
     tmp, store = Path(tmp).resolve(), Path(options["store"])
     deadline = min(options.get("until", float("inf")), began + options["hours"] * 3600) - RESERVE
+    check(not options.get("mount") or os.path.ismount(options["mount"]), f"{options.get('mount')} is not mounted, so everything would be lost with this machine")
     store.mkdir(parents=True, exist_ok=True)
-    for path in Path(options["after"]).rglob("manifest.json") if options.get("after") else ():             # The output of an earlier Kaggle session.
-        if not (store / path.parent.name).exists():
-            shutil.copytree(path.parent, store / path.parent.name)
-    # Every run remembers this file. So all sessions of a run have the same code and plan, on every machine.
-    _atomic_json(store / "code.json", {p.name: checksum(p) for p in sorted(tmp.iterdir()) if p.suffix in (".py", ".json")})
+    code, copies = {p.name: checksum(p) for p in sorted(tmp.iterdir()) if p.suffix in (".py", ".json")}, {}
+    for path in Path(options["after"]).rglob("manifest*.json") if options.get("after") else ():            # The output of earlier Kaggle sessions.
+        copies.setdefault(path.parent.name, set()).add(path.parent)
+    for name, folders in copies.items():               # The copy that got furthest.
+        best = max((f for f in sorted(folders) if manifest_of(f)), key=lambda f: manifest_of(f)["step"], default=None)
+        if best and not (store / name).exists():
+            shutil.copytree(best, store / name)
+    same_code(store, code)
+    _atomic_json(store / "code.json", code)
+    if options.get("mount"):
+        room_for(store, sum(map(len, options["lanes"])))
     python = inputs_ready(tmp, options, deadline)
     lanes, running = options["lanes"], []
     for gpu, names in enumerate(lanes):
@@ -267,7 +369,6 @@ def bundle(*more):
     with zipfile.ZipFile(memory, "a", zipfile.ZIP_LZMA) as archive:
         for name in DATA:
             archive.writestr(zipfile.ZipInfo(name), (HERE / name).read_text(encoding="utf-8").replace("\r\n", "\n"))
-        archive.writestr(zipfile.ZipInfo("e13_plan.json"), (HERE / "e13_plan.json").read_text(encoding="utf-8").replace("\r\n", "\n"))
     return memory.getvalue()
 
 
@@ -276,7 +377,7 @@ def build(target, place, lanes, approve, owner=None, after=None, part=1):
     approved(approve)
     lanes, target = lanes_of(lanes, read(PLAN)), Path(target)
     check(place in ("colab", "kaggle") and len(lanes) <= (2 if place == "kaggle" else 1), "Colab has one GPU, Kaggle two")
-    options = dict(colab=dict(store="/content/drive/MyDrive/sql-main", hours=11.5),
+    options = dict(colab=dict(store="/content/drive/MyDrive/sql-main", mount="/content/drive", hours=11.5),
                    kaggle=dict(store="/kaggle/working/sql-main", hours=11, after="/kaggle/input"))[place]
     packed = bundle()
     script = (KERNEL.replace("@BUNDLE@", base64.b85encode(packed).decode()).replace("@DIGEST@", hashlib.sha256(packed).hexdigest())
@@ -315,7 +416,7 @@ if __name__ == "__main__":
     if args.action == "show":
         print(json.dumps(dict(hours=hours(read(PLAN)), open=read(PLAN)["open"]), indent=1), "\nPlan hash:", plan_hash())
     elif args.action == "numbers":
-        _atomic_json(PLAN, numbers(read(PLAN), read(args.path)))
+        _atomic_json(PLAN, numbers(read(PLAN), args.path))
         print("Written. Read the change, commit it, and ask the owner for the approval of", plan_hash())
     elif args.action == "build":
         build(args.path, args.place, args.lanes, args.approve, args.owner, args.after, args.part)

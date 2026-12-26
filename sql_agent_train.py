@@ -22,6 +22,7 @@ from sql_train import distance, load_policy, pause_point, peak, step_seed
 from train_grpo import TEMP, advantages, surrogate
 from train_gsm8k import completion_loss
 
+REPLAY_ROUNDING = 1e-6 # A distance of all weights together that never matters. A usual update is thousands of times longer.
 PASS_TOKENS = 3_072    # Padded tokens in one training pass. A longer sequence gets a pass of its own.
 
 
@@ -211,17 +212,20 @@ def learn(model, opt, params, phase, sequences, weights, pad):
             else trace_update(model, opt, params, sequences, pad))
 
 
+class ReplayError(RuntimeError):
+    """This machine cannot repeat a finished update. That says nothing about the run, which may go on elsewhere."""
+
+
 def replay(folder, states, state, params, opt, update):
-    """Repeat the last finished update with its saved episodes, on this machine. Its error is the distance to the saved weights,
-    as a share of the length of that update. Leaves the optimizer to the caller, who restores the last state."""
+    """Repeat the last finished update with its saved episodes, on this machine. Returns the distance to the saved weights and the
+    length of that update. Leaves the optimizer to the caller, who restores the last state."""
     restore(states[-2], state, params, opt)
     before = [p.detach().clone() for p in params]
     saved = read(folder / states[-1].name.replace("state", "episodes").replace(".pt", ".json"))
     update(saved["sequences"], saved["weights"])
     after = [p.detach().clone() for p in params]
     restore(states[-1], state, params, opt)
-    length, gap = distance(params, before), distance(params, after)
-    return gap / length if length else gap
+    return distance(params, after), distance(params, before)
 
 
 def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None, *, move=None):
@@ -257,11 +261,16 @@ def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None, *,
     opt = torch.optim.AdamW(params, lr=recipe["lr"], weight_decay=0.)
     state, states = dict(config, names=names), sorted(folder.glob("state-*.pt"))
     pad = tok.pad_token_id
-    if move and len(states) > 1:
-        error = replay(folder, states, state, params, opt, lambda s, w: learn(model, opt, params, phase, s, w, pad))
-        path = folder / "replays.json"
-        _atomic_json(path, (read(path) if path.exists() else []) + [dict(state=states[-1].name, error=error, gpu_memory=machine["gpu_memory"], system=machine["system"])])
-        check(error <= move["tolerance"], f"This machine repeats the last update with an error of {error:.4f}, above {move['tolerance']}")
+    if move and states:
+        path, entry = folder / "replays.json", dict(state=states[-1].name, gap=None, length=None, gpu_memory=machine["gpu_memory"], system=machine["system"])
+        if len(states) > 1:                            # Otherwise the state before is lost or never existed. The entry then shows that nothing was checked.
+            try:
+                entry["gap"], entry["length"] = replay(folder, states, state, params, opt, lambda s, w: learn(model, opt, params, phase, s, w, pad))
+            except (ValueError, RuntimeError) as error:
+                raise ReplayError(f"This machine cannot repeat the last update: {error}") from error
+        _atomic_json(path, (read(path) if path.exists() else []) + [entry])
+        if entry["gap"] is not None and not entry["gap"] <= max(REPLAY_ROUNDING, move["tolerance"] * entry["length"]):
+            raise ReplayError(f"This machine repeats the last update with an error of {entry['gap']:.3g} for a length of {entry['length']:.3g}, above {move['tolerance']}")
     steps = restore(states[-1], state, params, opt) if states else []
     if move and (folder / "failed.json").exists():
         last = len(steps)

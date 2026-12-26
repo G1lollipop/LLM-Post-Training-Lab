@@ -1,17 +1,20 @@
 """Modal start of the main SQL experiment, on one T4 at a time. Importing it contacts nothing. Every run needs the owner's yes.
 
-    modal run --detach sql_main_modal.py::main --approve PLAN_HASH --approve-usd USD --runs s201-sft,s201-grpo
+    modal run --detach sql_main_modal.py::main --approve PLAN_HASH --approve-usd USD --runs s201-sft,s201-grpo,s201-same
 
 The money limit, the ledgers and the claims are those of the check, on the same volume. So `total_usd` in sql_main_modal.json counts
 the check too. The training is sql_main.py, from the same bundle as on Colab and Kaggle.
 """
+import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import time
+import zipfile
 
 import modal
 
@@ -43,9 +46,18 @@ runs = modal.Volume.from_name("llm-lab-sql-agent-runs", create_if_missing=False,
 claims = modal.Dict.from_name("llm-lab-sql-agent-claims", create_if_missing=False)
 
 
+def refuse_other_code(store, files):
+    """Runs that were started with another bundle must go on with that one."""
+    seen, ours = store / "code.json", zipfile.ZipFile(io.BytesIO(files))
+    if seen.exists():
+        code = {n: hashlib.sha256(ours.read(n)).hexdigest() for n in sorted(ours.namelist()) if n.endswith((".py", ".json"))}
+        check(read(seen) == code or not any(store.glob("s*/manifest*.json")), "Not started. The runs on the volume belong to another code or plan")
+
+
 def run_main(root, files, lane, inputs_folder, *, usd, owner, commit=lambda: None, claim=lambda key: True, release=lambda key: None):
     """One paid attempt. It works on the lane until it is finished, or until the money or the time ends."""
     folder = Path(root) / read(ledger.CONFIG)["run_id"] / "main"
+    refuse_other_code(folder / "store", files)         # Before it uses an attempt.
     with ledger.Watchdog(commit) as watchdog:
         entry, state = ledger.open_ledger(root, "main", usd, owner, ledger.firm(commit), claim, release), "failed"
         entry.commit, watchdog.saved = watchdog.save, time.time()
@@ -94,7 +106,9 @@ def main(runs: str, approve: str = "", approve_usd: float = 0.0):
     lane, = sql_main.lanes_of([runs], read(sql_main.PLAN))
     check(not git_revision().endswith("-dirty"), "Not started. Commit or discard local changes first")
     ledgers = saved_ledgers()
-    check(all(e[-1]["state"] != "running" for e in ledgers.values() if e), "Not started. An attempt is still running")
+    # A silent one is dead. open_ledger closes it and charges it, and `approve` counts it until then.
+    alive = [name for name, e in ledgers.items() if e and e[-1]["state"] == "running" and time.time() - e[-1]["beat"] <= ledger.STALE]
+    check(not alive, "Not started. An attempt is still running")
     left = ledger.approve(ledgers, "main", approve_usd)
     print(f"${ledger.charged(ledgers):.2f} are charged so far, the check included. This attempt may run {left / 3600:.1f} h")
     run.spawn(sql_main.bundle(), lane, approve_usd)
