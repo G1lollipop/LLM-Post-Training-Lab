@@ -1,0 +1,29 @@
+{
+ "experiment": "Greedy scores of untrained models on all fitting held-out questions, on the owner's computer",
+ "gpu": "RTX 5060",
+ "questions": 1057,
+ "questions_sha256": "70e3f8e4d09bae579381e32dbf38fcca057cd8d4f6af845fbdd68a6ca5f0643b",
+ "settings": {
+  "sequences": 8,
+  "dtype": "bfloat16",
+  "seed": 1,
+  "tokens_at_once": 7000,
+  "alone_from": 2500
+ },
+ "parts": {
+  "base-0": {
+   "model": "base",
+   "examples": false
+  },
+  "base-3": {
+   "model": "base",
+   "examples": true
+  },
+  "official-0": {
+   "model": "official",
+   "examples": false
+  }
+ },
+ "gpu_gib": 5.2,
+ "gpu_gib_free": 5.5
+}
