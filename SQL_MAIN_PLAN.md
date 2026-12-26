@@ -1,5 +1,11 @@
 # Main SQL experiment | What does RL with a database tool add on the same questions?
 
+> **Out of date. Do not approve this version.** The first check stopped after its supervised part. The model repeated a failed query in 76% of the cases and repaired 1.5% of its episodes, so RL would have trained almost nothing about the tool.
+> - **Proposed (option B):** half of the last 8 supervised updates, and `same`, show the model's own failed query, the real error and then the public correct query. This **needs the owner's explicit yes**, because the model writes the failed queries. No question and no database is generated.
+> - **First a second check:** [SQL_REPAIR_CHECK.md](SQL_REPAIR_CHECK.md). Its numbers replace those marked **[check]**, and this page is then written again.
+> - **With a no (option C):** `python sql_repair_check.py switch off`. The same experiment without corrections, and nothing is claimed about the tool.
+> - **100 to 300 of the held-out questions shaped this change.** The second test now has only the 528 that nobody had scored a trained model on.
+
 25 December 2026. **Proposal. Nothing was started.** **[check]** marks estimates that tonight's check replaces. Sizes: [`sql_main_plan.json`](sql_main_plan.json). Environment and reward: [SQL_AGENT.md](SQL_AGENT.md).
 
 - **Five seeds with three runs each, about 26 T4 hours [check].** Three seeds are the minimum.
@@ -10,10 +16,10 @@
 
 | Arm | Training, float32 on a T4 | T4 hours per seed [check] |
 |---|---|---:|
-| `sft` | 32 updates of 32 public Spider traces, learning rate 1e-4 | 1.1 |
-| `grpo` | From `sft`: **64 [check]** updates of 8 questions with 4 episodes each, 1e-5 | 2.7 |
-| `same` (control) | From `sft`: supervised training on exactly the questions of `grpo`, once, in the same order, 1e-4 | 0.6 |
-| `more` (optional) | From `sft`: supervised training for the T4 time of `grpo`, on more questions | 2.7 |
+| `sft` | 16 updates of 32 public Spider traces, learning rate 1e-4. With B, half of the last 8 show a correction | 0.4 |
+| `grpo` | From `sft`: **64 [check]** updates of 8 questions with 4 episodes each, 1e-5 | 3.1 |
+| `same` (control) | From `sft`: supervised training on exactly the questions of `grpo`, once, in the same order, 1e-4. With B, `sft` tries each question first, and its failed attempts are shown | 1.0 |
+| `more` (optional) | From `sft`: supervised training for the T4 time of `grpo`, on more questions | 1.8 |
 | Scored only | 2B-Base with 0 and 3 examples, official 2B without thinking | 0 |
 
 **Why 8 x 4:** the same 32 episodes as in the check, but 512 different questions instead of 256. In E14 variety helped and quantity did not. **Not measured:** the check trains with groups of 8. The verdict is about these settings only.
@@ -28,8 +34,8 @@ The share of questions with both right and wrong answers in groups of 4 is compu
 ## Rules, fixed now
 
 - **Main test:** all 1,034 questions of Spider dev by the official test suites, `grpo` minus `same`, one greedy episode each.
-- **Second test:** the 1,057 held-out Spider train questions, 29 databases that no arm trains on. The same comparison and rule, always reported separately, and it never changes the first verdict. **Its scorer is weaker:** our comparison on one database, which accepted about 14% of simple wrong edits in [SPIDER_CHECK.md](SPIDER_CHECK.md).
-- **What was already seen of the second test:** the check scores 300 of these questions for its go limits, and samples episodes on some of them for the times above. The baselines score all of them. After the approval nothing is chosen by them: the code shows no accuracy before `lock`.
+- **Second test:** 528 of the 1,057 held-out Spider train questions, 29 databases that no arm trains on. The same comparison and rule, always reported separately, and it never changes the first verdict. **Its scorer is weaker:** our comparison on one database, which accepted about 14% of simple wrong edits in [SPIDER_CHECK.md](SPIDER_CHECK.md).
+- **What was already seen of the second test:** no trained model was scored on these 528. The other 529 are the 300 of the first check and other wordings of the same queries. The baselines score all 1,057 with untrained models. After the approval nothing is chosen by them: the code shows no accuracy before `lock`.
 - **Verdict:** better or worse if the 95% interval over databases and seeds excludes 0. Otherwise practically equal if the 90% interval is inside ±3 points. Otherwise inconclusive, which does not mean equal.
 - **Without a verdict:** `grpo` minus `sft` and minus `more`, the gaps to the untrained base and the official 2B, BIRD, tool use, repaired, broken and copied results, error types and T4 time.
 - **Exclusions on dev:** none. An answer without a valid final query, or with one that reads no table, is wrong. So is a query that the official parser cannot read, and the report counts these.
@@ -47,8 +53,8 @@ Chance to find a true gain, 4,000 simulated trials each ([`sql_main_simulation.j
 | Spider dev | 3 | 3.4 / 8.1 | 45% / 10% | 84% / 23% | 99% / 52% | 100% / 83% | 5 / 12 |
 | **Spider dev** | **5** | **2.4 / 6.0** | **71% / 16%** | **98% / 38%** | **100% / 74%** | **100% / 96%** | **3.5 / 9** |
 | Spider dev | 8 | 2.0 / 5.3 | 82% / 20% | 100% / 46% | 100% / 82% | 100% / 99% | 3 / 8 |
-| Held-out | 3 | 3.1 / 6.9 | 53% / 14% | 89% / 32% | 99% / 64% | 100% / 91% | 4.5 / 10.5 |
-| **Held-out** | **5** | **2.1 / 5.1** | **81% / 21%** | **100% / 49%** | **100% / 87%** | **100% / 100%** | **3 / 7.5** |
+| Held-out, 528 | 3 | 4.0 / 7.2 | 35% / 13% | 73% / 29% | 96% / 62% | 100% / 88% | 6 / 10.5 |
+| **Held-out, 528** | **5** | **2.6 / 5.3** | **63% / 20%** | **98% / 46%** | **100% / 86%** | **100% / 100%** | **4 / 8** |
 
 **The spreads are assumptions**, nobody has measured them on Spider. Narrow: seeds as on the fresh questions of E10 (0.5 points, but 1.25 on its official test), databases 3 points. Middle: half the spreads of GRPO minus traces in E12. With the full spreads of E12, five seeds give ±15 points on dev. **More than five seeds help little.**
 

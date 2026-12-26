@@ -1,0 +1,102 @@
+{
+ "experiment": "SQL repair check",
+ "status": "Proposal. It counts as approved only when the owner approves its hash. Never edited after that",
+ "question": "Does 2B-Base repair a failed query after half of its second training shows its own failed attempts, the real errors and the correct queries of Spider?",
+ "corrections": {
+  "on": true,
+  "note": "With false, the second training is ordinary and there are no attempts. The rules marked `tool` are then left out, and nothing is claimed about the tool"
+ },
+ "seed": 1,
+ "card": "T4",
+ "replay_tolerance": 0.02,
+ "questions": {
+  "source": "Those of sql_agent_plan.json, in its order",
+  "ordinary": [0, 256],
+  "attempts": [256, 640],
+  "held_out": 100,
+  "sha256": {
+   "ordinary": "4c76662a49f5352bb0bc7e55d411682cd8b6b7542449d047a32d0e1c9da64cbd",
+   "attempts": "0ea4880be6d306f77180c92f4ed8dffe525e33623b175d0193b7fa2bc22cd729",
+   "held_out": "1a1d74c9294b7f51857ce9fd33c68f9bc35fd7b0d0d6dff16e51ec33771e81da"
+  }
+ },
+ "training": {
+  "updates": 8,
+  "batch": 32,
+  "lr": 0.0001,
+  "dtype": "float32"
+ },
+ "scores": {
+  "sequences": 16,
+  "dtype": "float32"
+ },
+ "attempts": {
+  "temperature": 0.8,
+  "sequences": 32,
+  "dtype": "float32"
+ },
+ "sampled": {
+  "group": 4,
+  "temperature": 0.8,
+  "sequences": 32,
+  "dtype": "float32"
+ },
+ "update": {
+  "batch": 8,
+  "lr": 1e-05,
+  "dtype": "float32"
+ },
+ "go": {
+  "memory_limit": {
+   "is": true,
+   "otherwise": "No training. The query runner does not hold its limit here"
+  },
+  "failed_attempts": {
+   "min": 64,
+   "tool": true,
+   "otherwise": "Too few failed attempts to learn from. The check stops there"
+  },
+  "another_query_after_a_failure": {
+   "min": 0.6,
+   "tool": true,
+   "before": 0.24,
+   "otherwise": "The model still repeats failed queries. RL without a claim about the tool"
+  },
+  "repaired": {
+   "min": 0.04,
+   "tool": true,
+   "before": 0.015,
+   "otherwise": "No further variant. RL without a claim about the tool"
+  },
+  "later_query_changes_result": {
+   "min": 0.1,
+   "tool": true,
+   "before": 0.037,
+   "otherwise": "RL without a claim about the tool"
+  },
+  "greedy_score": {
+   "min": 0.4,
+   "before": 0.44,
+   "otherwise": "The corrections harm the ordinary answers"
+  },
+  "mixed_questions": {
+   "min": 0.25,
+   "otherwise": "Too little signal for GRPO"
+  },
+  "reserved_gib": {
+   "max": 13.0,
+   "otherwise": "Too close to the 14.6 GiB of the card"
+  }
+ },
+ "review": {
+  "right_copied": {
+   "max": 0.05,
+   "otherwise": "Decide on a further reward rule before a long run"
+  }
+ },
+ "limits": {
+  "session_hours": 4,
+  "sessions": 2
+ },
+ "stop_margin_seconds": 480
+}

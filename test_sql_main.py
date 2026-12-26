@@ -38,6 +38,8 @@ def small_plan():
     plan = read(stats.PLAN)
     plan.update(seeds=[201, 202], minimum_seeds=2, card="cpu", open={})
     plan["sft"].update(updates=2, batch=2, lr=1e-3)
+    plan["corrections"].update(sft_updates=1, sequences=2)
+    plan["held_out"].update(questions=4)
     plan["grpo"].update(updates=3, batch=2, group=2, sequences=2, lr=1e-3)
     plan["same"].update(updates=3, batch=2, lr=1e-3)
     plan["more"].update(updates=4, batch=2, lr=1e-3, seeds=[201, 202])
@@ -53,16 +55,21 @@ class TrainingTests(ModelFixture):
         # The memory of the card differs from machine to machine.
         cls.enterClassContext(patch.object(training, "environment", lambda: dict(real(), gpu_memory=int(time.time() * 1000) % 1000)))
         cls.enterClassContext(patch.dict(os.environ, E13_STOP_AT="inf"))
-        texts = [call_text(GOLD), answer_text(GOLD), answer_text("SELECT 1")]
+        texts = [call_text(GOLD), answer_text(GOLD), answer_text("SELECT 1"), call_text("SELECT nothing FROM singer"), answer_text(GOLD), call_text("SELECT nothing FROM singer")]
         original = training.play
 
         def sampler(model, tok, contexts, limit, temperature):
             """Random texts that depend on the random state and on the weights, so that any difference would grow."""
             weight = sum(p.detach().double().sum() for n, p in model.named_parameters() if "lora_B" in n).item()
-            turn = torch.randint(3, (len(contexts),)).tolist()
-            return [(tok.encode(texts[(t + int(abs(weight) * 1e9)) % 3] + END, add_special_tokens=False), True) for t in turn]
+            turn = (torch.randint(6, ()) + torch.arange(len(contexts))).tolist()                         # Neighbours differ, so GRPO has a signal.
+            return [(tok.encode(texts[(t + int(abs(weight) * 1e9)) % 6] + END, add_special_tokens=False), True) for t in turn]
         cls.enterClassContext(patch.object(training, "play", lambda *a, **k: original(*a, **dict(k, sampler=sampler))))
         cls.pools = dict(supervised=cls.tasks, rl=cls.tasks)
+        cls.corrections = cls.root / "sql_corrections.json"
+        ids = [t["id"] for t in cls.tasks]
+        cls.corrections.write_text(json.dumps(dict(questions=ids[2:], failed=[dict(id=ids[2], sql="SELECT nothing FROM singer")])))
+        cls.plan["corrections"]["sha256"] = checksum(cls.corrections)
+        cls.enterClassContext(patch.object(sql_main, "CORRECTIONS", cls.corrections))
         cls.whole = cls.store("whole")
         for name in ("s201-sft", "s201-grpo", "s201-same", "s201-more"):
             cls.go(name, "whole-machine", cls.whole)
@@ -114,6 +121,74 @@ class TrainingTests(ModelFixture):
         self.assertEqual(settings["grpo"]["order_sha256"], settings["same"]["order_sha256"])               # Exactly the same questions, once.
         self.assertNotEqual(settings["grpo"]["order_sha256"], settings["more"]["order_sha256"])
         self.assertEqual(settings["grpo"]["start_sha256"], checksum(self.whole.folder / "s201-sft/adapter/adapter_model.safetensors"))
+
+    def test_the_corrections_reach_sft_and_same_and_can_be_switched_off(self):
+        settings = {a: read(self.whole.folder / f"s201-{a}/settings.json") for a in ("sft", "grpo", "same", "more")}
+        found = read(self.whole.folder / "s201-same/attempts.json")
+        self.assertTrue(found["failed"] and found["questions"] == len(self.tasks) and found["seconds"] > 0)
+        self.assertEqual({a for a, s in settings.items() if "attempts_sha256" in s}, {"sft", "same"})
+        self.assertEqual(read(self.whole.folder / "s201-same/attempts/settings.json")["adapter"], settings["same"]["start_sha256"])
+        off = json.loads(json.dumps(self.plan))
+        off["corrections"].update(on=False, sha256=None)
+        store = self.store("off")
+        with patch.object(sql_main, "CORRECTIONS", self.root / "missing.json"), patch.object(program, "play_all", side_effect=AssertionError):
+            for name in ("s201-sft", "s201-same"):
+                self.go(name, "off-machine", store, off)
+        plain = {a: read(store.folder / f"s201-{a}/settings.json") for a in ("sft", "same")}
+        self.assertFalse(any("attempts_sha256" in s for s in plain.values()) or (store.folder / "s201-same/attempts.json").exists())
+        self.assertEqual(plain["same"]["order_sha256"], settings["grpo"]["order_sha256"])
+        self.assertNotEqual(self.adapter(store, "s201-sft"), self.adapter(self.whole, "s201-sft"))
+        changed = json.loads(json.dumps(self.plan))
+        changed["corrections"]["sha256"] = "0"
+        self.assertRaisesRegex(ValueError, "not the file of the plan", self.go, "s201-sft", "other-file", self.store("other-file"), changed)
+
+    def test_own_attempts_go_on_after_a_stop(self):
+        store, play, calls = self.store("tries"), training.play, []
+        shutil.copytree(self.whole.folder / "s201-sft", store.folder / "s201-sft")
+
+        def counted(*a, **k):
+            calls.append(1)
+            if len(calls) == 2:
+                raise SystemExit(75)
+            return play(*a, **k)
+        with patch.object(training, "play", counted):
+            self.assertRaises(SystemExit, self.go, "s201-same", "tries-1", store)
+            self.assertEqual(sql_main.status(store.folder, self.plan)["s201-same"]["step"], 0)
+            self.go("s201-same", "tries-2", self.store("tries"))
+        self.assertEqual(len(calls), len(self.tasks) // 2 + 1)                 # Batches of 2, and the one that stopped.
+        self.assertEqual(self.adapter(store, "s201-same"), self.adapter(self.whole, "s201-same"))
+
+    def test_half_of_the_questions_show_a_failed_attempt(self):
+        tasks = [dict(self.tasks[0], id=f"q{i}") for i in range(12)]
+        make = lambda bad, count: sql_main.correction_tasks(tasks, dict(questions=[t["id"] for t in tasks[:10]], failed=[dict(id=f"q{i}", sql="SELECT nothing FROM singer") for i in range(bad)]),
+                                                            self.runner, 1, count)
+        for bad, wanted in ((2, 2), (4, 3), (8, 4)):   # All if there are few, half, and more if there are too few others.
+            found = make(bad, 6)
+            self.assertEqual((len({t["id"] for t in found}), sum("attempt" in t for t in found)), (6, wanted))
+            self.assertFalse({t["id"] for t in found} & {"q10", "q11"})        # Those were not attempted.
+        self.assertRaisesRegex(ValueError, "Too few", make, 2, 11)
+        saved = dict(questions=["q0", "q1"], failed=[dict(id="q0", sql=GOLD)])
+        self.assertRaisesRegex(ValueError, "does not fail any more", sql_main.correction_tasks, tasks, saved, self.runner, 1, 2)
+
+    def test_no_model_stays_in_memory(self):
+        """Two of 2B in float32 do not fit on a T4. After a failure the traceback must not hold the first one either."""
+        import gc
+        import weakref
+        store, load, models, alive = self.begun("memory", 1), training.load_policy, [], []
+
+        def watched(*a):
+            gc.collect()
+            alive.append(sum(m() is not None for m in models))
+            found = load(*a)
+            models.append(weakref.ref(found[1]))
+            return found
+
+        def fails(*_):                                 # A Mock would keep the model itself.
+            raise ValueError("Nonfinite weights")
+        with patch.object(training, "load_policy", watched), patch.object(training, "learn", fails):
+            self.go("s201-grpo", "memory-2", self.store("memory"))
+        training.release()
+        self.assertEqual((alive, [m() for m in models]), ([0, 0], [None, None]))
 
     def test_a_copy_that_broke_off_goes_on_from_the_state_before(self):
         store = self.begun("broken", 2)
@@ -735,11 +810,14 @@ class ScoreTests(ModelFixture):
         (cls.evaluator / "parse.py").write_text("remove_distinct = lambda q: q\n")
         plan["float32"]["questions"] = 4
         plan["evaluator"]["files"] = {n: checksum(cls.evaluator / n) for n in ("exec_eval.py", "parse.py")}
-        cls.files["plan"].write_text(json.dumps(plan))
         cls.files["config"].write_text(json.dumps(config))
         shutil.copytree(cls.root / "models", cls.folder / "models")
         check_plan = read(program.PLAN)
         check_plan["examples"] = ["train-0000"]
+        check_plan["scores"]["questions"] = 4          # The others are the second test.
+        cls.seen = {x["id"] for x in program.hashed(some, check_plan["salt"])[:4]}
+        plan["held_out"]["sha256"] = program.ids_hash([x for x in some if x["id"] not in cls.seen])
+        cls.files["plan"].write_text(json.dumps(plan))
         cls.files["check"] = cls.root / "check.json"
         cls.files["check"].write_text(json.dumps(check_plan))
         # The store: one tiny adapter for each run, each with other weights.
@@ -800,7 +878,12 @@ class ScoreTests(ModelFixture):
         self.assertRaisesRegex(ValueError, "Only 0 complete seeds", scoring.lock, self.folder, self.final, self.evaluator)
         scoring.add(self.folder, self.store)
         scoring.add(self.folder, self.store)           # Repeating is harmless.
-        self.score()
+        printed = io.StringIO()
+        with redirect_stdout(printed):                 # Nobody sees a score of a trained model before the lock.
+            self.score()
+        self.assertRegex(printed.getvalue(), "s201-grpo")
+        self.assertNotRegex(printed.getvalue().lower(), "scor|right|reward|accura|%")
+        self.assertFalse(list(self.folder.glob("report*")))
         self.assertFalse((self.folder / "results/spider_dev").exists())
         for name in ("held_out", "spider_dev"):        # The held-out questions are a test too.
             self.assertRaises(PermissionError, scoring.report, self.folder, name)
@@ -823,7 +906,10 @@ class ScoreTests(ModelFixture):
         self.assertRaisesRegex(ValueError, "Not finished", scoring.report, self.folder, "spider_dev")
         held = scoring.report(self.folder, "held_out")
         self.assertEqual((held["scores"]["s201-grpo"], held["scores"]["s201-same"]), (1.0, 1.0))       # One database does not see the copied answers.
+        self.assertEqual(held["questions"], 4)
+        self.assertFalse(self.seen & set(read(self.folder / "held_out-questions.json")["questions"]))
         self.assertIn("verdict", held["comparisons"][scoring.MAIN])
+        self.assertNotIn("verdict", held["tool_use"]["then_right_grpo_minus_same"])
         self.assertIn("second test", held["role"])
         formats = held["number_formats"]
         self.assertEqual((formats["grpo_minus_same"], formats["scores"]["grpo"]["changed"]), (dict(float32=-0.25, bfloat16=0.0), 1))
@@ -967,7 +1053,7 @@ class RuleTests(unittest.TestCase):
         self.assertGreater(min(r["covered"] for r in saved["power"]), 0.93)
         self.assertEqual(len(stats.dev_like_sizes()), 20)
         held = stats.held_out_sizes()
-        self.assertEqual((len(held), held.sum()), (29, read(local.CONFIG)["questions"]))
+        self.assertEqual((len(held), held.sum()), (29, read(stats.PLAN)["held_out"]["questions"]))
 
     def test_simulated_accuracies_stay_between_0_and_1_and_the_mean_change_is_the_effect(self):
         for effect in (0.0, 0.08):
@@ -1012,6 +1098,7 @@ class RuleTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             folder = Path(folder)
             (folder / "trained-sampled").mkdir()
+            (folder / "corrections.json").write_text("{}")
 
             def numbers(right=4, **change):
                 (folder / "report.json").write_text(json.dumps(dict(report, **change)))
@@ -1021,6 +1108,7 @@ class RuleTests(unittest.TestCase):
             found = numbers()
             self.assertEqual((found["time_seconds"]["sampling"], found["time_seconds"]["float32_scoring"]), (60, 2400))
             self.assertAlmostEqual(found["time_seconds"]["mixed"], 1 - 2 / 70)
+            self.assertEqual(found["corrections"]["sha256"], checksum(folder / "corrections.json"))
             self.assertEqual(list(found["open"]), ["bird.databases_sha256"])
             self.assertEqual(found, stats.sized(found))                        # Exactly what the written rule gives.
             for change in (dict(verdict="no-go"), dict(plan_sha256="0"), dict(review=dict(needed=True)), dict(right=0)):
@@ -1029,10 +1117,14 @@ class RuleTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "already in the plan", numbers)
 
     def test_the_plan(self):
-        plan, before = read(stats.PLAN), read(program.PLAN)
-        self.assertEqual(plan["check_plan_sha256"], program.plan_hash())
-        for mine, theirs in ((plan["sft"], before["traces"]), (plan["grpo"]["batch"] * plan["grpo"]["group"], before["run"]["batch"] * before["run"]["group"])):
-            self.assertEqual(mine, theirs)             # What the check measures is what runs: 32 episodes in each update.
+        import sql_repair_check
+        plan, before = read(stats.PLAN), read(sql_repair_check.PLAN)
+        self.assertEqual((plan["check_plan_sha256"], plan["corrections"]["on"]), (sql_repair_check.plan_hash(), before["corrections"]["on"]))
+        for mine, theirs in ((plan["sft"], dict(before["training"], updates=2 * before["training"]["updates"])), (plan["corrections"]["sft_updates"], before["training"]["updates"]),
+                             (plan["grpo"]["batch"], before["update"]["batch"]), (plan["grpo"]["group"], before["sampled"]["group"]),
+                             ({k: plan["corrections"][k] for k in ("temperature", "sequences")}, {k: before["attempts"][k] for k in ("temperature", "sequences")})):
+            self.assertEqual(mine, theirs)             # What the check measures is what runs.
+        self.assertEqual(sum(plan["held_out"]["sizes"]), plan["held_out"]["questions"])
         self.assertEqual(plan["grpo"]["updates"] * plan["grpo"]["batch"], plan["same"]["updates"] * plan["same"]["batch"])
         self.assertEqual((plan["grpo"]["lr"], plan["grpo"]["temperature"], plan["grpo"]["sequences"]),
                          (before["update"]["lr"], before["sampled"]["temperature"], before["sampled"]["sequences"]))

@@ -3,6 +3,7 @@
 Phases of train(): `traces` starts a new LoRA on supervised traces. `grpo` and `more` continue from such an adapter on the RL
 questions: `grpo` learns from its own episodes, `more` is the control with as many further supervised updates.
 """
+import gc
 import json
 import math
 from pathlib import Path
@@ -223,6 +224,13 @@ def learn(model, opt, params, phase, sequences, weights, pad):
             else trace_update(model, opt, params, sequences, pad))
 
 
+def release():
+    """Free the memory of a model that nobody uses any more. Two of 2B in float32 do not fit on a T4, and parts of a model refer to each other."""
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
 class ReplayError(RuntimeError):
     """This machine cannot repeat a finished update. That says nothing about the run, which may go on elsewhere."""
 
@@ -257,6 +265,8 @@ def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None, *,
                   limits=[sql_agent.MAX_CALLS, MAX_NEW], order_sha256=order_hash([t["id"] for t in tasks[:last * size]]),
                   model_sha256=checksum(Path(model_path) / "config.json"),
                   start_sha256=checksum(Path(start) / "adapter_model.safetensors") if start else None)
+    if any("attempt" in t for t in tasks[:last * size]):
+        config["attempts_sha256"] = order_hash([json.dumps([t["id"], t.get("attempt")]) for t in tasks[:last * size]])
     freeze(folder / "settings.json", config)
     machine = environment()
     if move:

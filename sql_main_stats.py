@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from e10_data import HERE, check, read
+from e10_data import HERE, check, checksum, read
 from e13_stats import exact, quantiles
 from evaluate_gsm8k import _atomic_json
 
@@ -29,7 +29,6 @@ SPREADS = dict(
 FLIP = 0.16                          # Share of questions on which two arms differ (0.14 in E10).
 START = (3, 2.5)                     # Beta distribution of the accuracy of a database, mean 55%. Assumed.
 QUESTIONS, DATABASES = 1034, 20      # Of Spider dev, from SPIDER_CHECK.md.
-NOT_FITTING = "baseball_1"           # The held-out database whose prompts are too long. 29 databases with 1,057 questions are left.
 
 
 def bounds(change, sizes):
@@ -79,8 +78,8 @@ def analyze(arm, other, databases, useful):
 # ---- Simulation ----
 
 def held_out_sizes():
-    databases = read(HERE / "spider_split.json")["parts"]["held_out"]["databases"]
-    return np.array(sorted(len(ids) for name, ids in databases.items() if name != NOT_FITTING))
+    """The 528 questions in 29 databases that the first check has not used, also not in other words."""
+    return np.array(read(PLAN)["held_out"]["sizes"])
 
 
 def dev_like_sizes():
@@ -155,7 +154,8 @@ def hours(plan):
     time = plan["time_seconds"]
     trace = time["trace_update"] * time["longer_rl_traces"]
     found = dict(sft=plan["sft"]["updates"] * time["trace_update"], grpo=plan["grpo"]["updates"] * grpo_seconds(time),
-                 same=plan["same"]["updates"] * trace, sessions=time["sessions_per_seed"] * time["start_and_replay_of_a_session"])
+                 same=plan["same"]["updates"] * trace + (plan["grpo"]["updates"] * plan["grpo"]["batch"] / plan["corrections"]["sequences"] * time["sampling"]
+                                                         if plan["corrections"]["on"] else 0), sessions=time["sessions_per_seed"] * time["start_and_replay_of_a_session"])
     found = {k: v / 3600 for k, v in found.items()}
     seed, more, once = sum(found.values()), plan["more"]["updates"] * trace / 3600, time["float32_scoring"] / 3600
     return dict(found, seed=seed, more=more, float32=once,
@@ -220,6 +220,8 @@ def numbers(plan, folder):
     greedy = report["scores"]["trained-greedy"]
     # Twice as long for batches of 8 instead of 16.
     plan["time_seconds"]["float32_scoring"] = 2 * plan["float32"]["questions"] * 2 * greedy["seconds"] / greedy["questions"]
+    if plan["corrections"]["on"]:                      # The attempts of the check become a file of the experiment.
+        plan["corrections"]["sha256"] = checksum(Path(folder) / "corrections.json")
     plan["open"] = {k: v for k, v in plan["open"].items() if k.startswith("bird.")}
     return sized(plan)
 

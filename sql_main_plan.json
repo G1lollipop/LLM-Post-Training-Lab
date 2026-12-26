@@ -1,30 +1,19 @@
 {
  "experiment": "Main multi-turn SQL experiment",
- "status": "Proposal. Needs the numbers of the check, then the owner's approval of the hash. Never edited after that",
+ "status": "Out of date draft. The first check changed the design, and the second one (sql_repair_plan.json) must give its numbers. Do not approve this",
  "question": "Does RL with a real database tool improve Qwen3.5-2B-Base beyond supervised training on the same questions, and how close does it come to the official Qwen3.5-2B?",
  "open": {
+  "corrections": "The owner's yes to training with failed attempts that the model wrote. With a no: on = false, and no claim about the tool",
   "time_seconds": "Measured by the check. `python sql_main.py numbers FOLDER_OF_THE_CHECK` fills them in",
   "updates and seeds": "Follow from the times by `sized` in sql_main_stats.py",
   "right_copied_rule": "If the check finds more than 5% copied results among the rewarded episodes, a further reward rule must be decided first",
   "bird.databases_sha256": "The hash of the database package, taken when the owner allows the download"
  },
- "check_plan_sha256": "b3694cf0c2acc31335168094f51420f4d32681b96d8da021fa3b8f36fe538c5b",
- "seeds": [
-  201,
-  202,
-  203,
-  204,
-  205
- ],
+ "check_plan_sha256": "64142e2b563f49956cf7bb165b93051f0f5dd00aa2dc1db42e434d8e369d2a29",
+ "seeds": [201, 202, 203, 204, 205],
  "minimum_seeds": 3,
  "size_rule": {
-  "seeds": [
-   201,
-   202,
-   203,
-   204,
-   205
-  ],
+  "seeds": [201, 202, 203, 204, 205],
   "hours": 25,
   "hours_at_minimum": 28,
   "updates_min": 64,
@@ -32,13 +21,26 @@
   "updates_step": 16
  },
  "minimum_mixed": 0.2,
+ "held_out": {
+  "questions": 528,
+  "sha256": "046234efff170e6caaca9bc22f7cb8b6b4fa519c22b7995babc24429f39266be",
+  "note": "Of 1,057. Without the 300 of the first check and other wordings of the same queries",
+  "sizes": [3, 8, 10, 10, 11, 11, 12, 12, 12, 12, 14, 14, 14, 14, 14, 16, 18, 18, 18, 20, 20, 22, 24, 24, 24, 25, 36, 40, 52]
+ },
  "card": "T4",
  "replay_tolerance": 0.02,
  "sft": {
-  "updates": 32,
+  "updates": 16,
   "batch": 32,
   "lr": 0.0001,
   "dtype": "float32"
+ },
+ "corrections": {
+  "on": true,
+  "sft_updates": 8,
+  "temperature": 0.8,
+  "sequences": 32,
+  "sha256": null
  },
  "grpo": {
   "updates": 64,
@@ -86,15 +88,15 @@
   }
  },
  "time_seconds": {
-  "source": "Estimates of sql_agent_plan.json. The share of mixed groups of four is assumed",
-  "trace_update": 126,
-  "sampling": 101,
-  "grpo_update_all_groups": 130,
-  "mixed": 0.4,
+  "source": "Supervised updates and float32_scoring from the first check. Its sampling took 96 s, a third is added for longer episodes. The GRPO update is assumed",
+  "trace_update": 82,
+  "sampling": 130,
+  "grpo_update_all_groups": 90,
+  "mixed": 0.5,
   "longer_rl_traces": 1.1,
   "start_and_replay_of_a_session": 720,
   "sessions_per_seed": 2,
-  "float32_scoring": 5040
+  "float32_scoring": 5500
  },
  "stop_margin_seconds": 480
 }

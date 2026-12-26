@@ -34,7 +34,8 @@ PHASES = dict(sft="traces", grpo="grpo", same="more", more="more")         # Of 
 COMPARED = "float32"            # A run that trains nothing. It scores `grpo` and `same` of one seed in float32.
 GIB_PER_RUN = 0.5              # Two states of 0.1 GiB, their copies while they are written, the adapter and the episodes.
 FAULTS = ("Nonfinite loss", "Nonfinite weights", "Zero gradient")              # Of the training itself. It would fail again.
-DATA = ("sql_main_plan.json", "sql_baselines.json", "e13_plan.json")
+DATA = ("sql_main_plan.json", "sql_baselines.json", "e13_plan.json", "sql_repair_plan.json")
+CORRECTIONS = HERE / "sql_corrections.json"            # Made by sql_repair_check.py. Only there after it.
 MODULES = ("sql_main", "sql_main_stats")
 COLAB_STORE, COLAB_INPUT = "/content/sql-main", "/content/sql-main-input"       # On the disk of the runtime. sql_main_colab.py copies them.
 RESERVE = 300                  # Seconds of a session after the last update.
@@ -199,6 +200,53 @@ def questions(part, tok, runner):
     return program.fitting(sql_agent.prepare(spider_data.load_part(part), runner), tok)
 
 
+def correction_tasks(pool, saved, runner, seed, count):
+    """`count` questions for supervised training from those that a model has attempted once: half of them with its failed attempt, less if
+    too few failed, more if too few others are there. saved: dict(questions=IDs of all attempted ones, failed=[dict(id, sql)])."""
+    asked, attempts = set(saved["questions"]), {x["id"]: x["sql"] for x in saved["failed"]}
+    pool = [t for t in pool if t["id"] in asked]
+    check(len(pool) == len(asked), "Some of the attempted questions are missing")
+    mixed = order(pool, seed, len(pool))
+    failed, others = ([t for t in mixed if (t["id"] in attempts) == wanted] for wanted in (True, False))
+    failed = [with_attempt(t, attempts, runner) for t in failed[:max(count // 2, count - len(others))]]
+    others = others[:count - len(failed)]
+    check(len(failed) + len(others) == count, "Too few attempted questions")
+    return order(failed + others, seed, count)
+
+
+def with_attempt(task, attempts, runner):
+    """The task with its failed attempt, if it has one. The error is made again, and must still be one."""
+    import sql_agent
+    if task["id"] not in attempts:
+        return task
+    found = sql_agent.corrected(task, attempts[task["id"]], runner)
+    check(found, f"The attempt at {task['id']} does not fail any more")
+    return found
+
+
+def failed_attempts(records, tasks, runner):
+    """The attempts of a model whose first query failed with a visible error, in the order of the questions."""
+    import sql_agent
+    known, found = {r["id"]: r["samples"][0] for r in records}, []
+    for task in tasks:
+        sample = known[task["id"]]
+        if sample["turns"][0][2] == "call" and sample["queries"] and sql_agent.corrected(task, sample["queries"][0]["sql"], runner):
+            found.append(dict(id=task["id"], sql=sample["queries"][0]["sql"]))
+    return found
+
+
+def own_attempts(folder, model, adapter, tasks, plan, seed, runner, push):
+    """`same` learns from its own mistakes too: the SFT model tries each question of `grpo` once, before the training."""
+    how = plan["corrections"]
+    settings = dict(sequences=how["sequences"], dtype=plan["same"]["dtype"], seed=seed)
+    once = list({t["id"]: t for t in tasks}.values())  # A small pool repeats questions.
+    program.play_all(folder / "attempts", model, adapter, once, settings, SavingClock(float(os.environ["E13_STOP_AT"]), push), runner, temperature=how["temperature"])
+    parts = [read(p) for p in sorted((folder / "attempts").glob("batch-*.json"))]
+    failed = failed_attempts([r for p in parts for r in p["records"]], once, runner)
+    freeze(folder / "attempts.json", dict(questions=len(once), failed=failed, seconds=sum(p["seconds"] for p in parts)))
+    return [with_attempt(t, {x["id"]: x["sql"] for x in failed}, runner) for t in tasks]
+
+
 def fault(error):
     """The training itself failed in a new update. A machine that cannot repeat an old one says nothing about the run."""
     from sql_agent_train import ReplayError
@@ -242,6 +290,7 @@ def score_float32(name, root, store, model, tasks, plan, runner, deadline):
     try:
         for arm, adapter in adapters.items():
             program.play_all(folder / arm, model, adapter, tasks, settings, SavingClock(deadline, push), runner)
+            training.release()
     finally:
         training.generate = original
     _atomic_json(folder / "done.json", dict(questions=len(tasks)))
@@ -259,7 +308,19 @@ def train_run(name, root, store, model, tasks, plan, runner):
     if (folder / "adapter/progress.json").exists():
         return
     move = dict(card=plan["card"], tolerance=plan["replay_tolerance"], saved=lambda step: store.push(name, folder, step))
-    chosen = order(tasks["supervised" if phase == "sft" else "rl"], seed, recipe["updates"] * recipe["batch"])
+    count, how = recipe["updates"] * recipe["batch"], plan["corrections"]
+    if phase == "sft" and how["on"]:                   # First ordinary traces, then those with corrections, from other questions.
+        saved, late = read(CORRECTIONS), how["sft_updates"] * recipe["batch"]
+        check(checksum(CORRECTIONS) == how["sha256"], "sql_corrections.json is not the file of the plan")
+        asked = set(saved["questions"])
+        chosen = (order([t for t in tasks["supervised"] if t["id"] not in asked], seed, count - late)
+                  + correction_tasks(tasks["supervised"], saved, runner, seed, late))
+    else:
+        chosen = order(tasks["supervised" if phase == "sft" else "rl"], seed, count)
+    if phase == "same" and how["on"]:
+        folder.mkdir(parents=True, exist_ok=True)
+        chosen = own_attempts(folder, model, start, chosen, plan, seed, runner, lambda: store.push(name, folder, 0))
+        training.release()
     go = lambda: training.train(folder, PHASES[phase], model, seed, chosen, recipe, runner, start, move=move)
     try:
         go()
@@ -267,6 +328,8 @@ def train_run(name, root, store, model, tasks, plan, runner):
         if not fault(error):                           # A crash from outside: the next session goes on.
             raise
         freeze(folder / "failed.json", dict(error=str(error)))
+    if (folder / "failed.json").exists() and not (folder / "adapter/progress.json").exists():              # Here the error no longer holds the model.
+        training.release()
         go()                                           # Exports the last saved weights. They count as the result of this run.
     store.push(name, folder, len(read(folder / "metrics.json")["steps"]))
 
@@ -274,6 +337,7 @@ def train_run(name, root, store, model, tasks, plan, runner):
 def work(root, store, models, names, deadline):
     """One lane. Exit code 75 means that the time is over."""
     from spider_sql import Runner
+    import sql_agent_train
     from sql_train import load_tokenizer
     plan, root = read(PLAN), Path(root)
     os.environ["E13_STOP_AT"] = str(deadline - plan["stop_margin_seconds"])    # Read by pause_point before every update.
@@ -289,12 +353,13 @@ def work(root, store, models, names, deadline):
                               deadline - plan["stop_margin_seconds"])
             else:
                 train_run(name, root, Store(store), models / "base", tasks, plan, runner)
+            sql_agent_train.release()
             print("Finished", name, flush=True)
 
 
 def inputs_ready(tmp, options, deadline):
     """Packages, the pinned base model and the training part of Spider. Returns the Python to use."""
-    pins, parts = read(program.PLAN), ("supervised", "rl")
+    pins, parts = read(program.PLAN), tuple(options.get("parts", ("supervised", "rl")))
     if any(n.endswith(f"-{COMPARED}") for lane in options["lanes"] for n in lane):
         parts += ("held_out",)
     pins["models"] = dict(base=pins["models"]["base"])
@@ -357,7 +422,7 @@ def session(tmp, began, options):
         env = dict(os.environ, PYTHONPATH=str(tmp), SPIDER_DIR=str(tmp / "spider"), HF_HUB_OFFLINE="1", TOKENIZERS_PARALLELISM="false",
                    CUDA_VISIBLE_DEVICES=str(gpu), PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
         log = open(store / f"lane-{gpu}.log", "a")
-        running.append((log, subprocess.Popen([str(python), "-u", "sql_main.py", "work", str(tmp / f"runs-{gpu}"), "--store", str(store), "--models", str(tmp / "models"),
+        running.append((log, subprocess.Popen([str(python), "-u", options.get("program", "sql_main.py"), "work", str(tmp / f"runs-{gpu}"), "--store", str(store), "--models", str(tmp / "models"),
                                                "--lanes", ",".join(names), "--deadline", str(deadline)], cwd=tmp, env=env, stdout=log, stderr=subprocess.STDOUT)))
     codes = []
     try:
@@ -372,18 +437,29 @@ def session(tmp, began, options):
                 process.kill()
                 process.wait()
             log.close()
-    print(json.dumps(dict(codes=codes, runs=status(store))), flush=True)
+    print(json.dumps(dict(codes=codes, runs=None if options.get("program") else status(store))), flush=True)
     return codes
 
 
 # ---- On the owner's computer ----
 
 def bundle(*more):
+    """All code and data of a session. `more` names further programs."""
     memory = io.BytesIO(program.bundle(*MODULES, *more))
     with zipfile.ZipFile(memory, "a", zipfile.ZIP_LZMA) as archive:
-        for name in DATA:
+        for name in DATA + ((CORRECTIONS.name,) if CORRECTIONS.exists() else ()):
             archive.writestr(zipfile.ZipInfo(name), (HERE / name).read_text(encoding="utf-8").replace("\r\n", "\n"))
     return memory.getvalue()
+
+
+def script_of(options, packed, place):
+    """One self-contained file that runs a session with these options."""
+    script = (KERNEL.replace("@BUNDLE@", base64.b85encode(packed).decode()).replace("@DIGEST@", hashlib.sha256(packed).hexdigest())
+              .replace("@OPTIONS@", repr(options)))
+    if place == "colab":                               # `colab exec` passes the code on, so that a pause (75) is not taken for the end.
+        script = script.replace("    sql_main.session(", "    CODES = sql_main.session(") + "sys.exit(max(CODES, key=abs))\n"
+    check(len(script) < 800_000, "The script is too large for Kaggle")
+    return script
 
 
 def build(target, place, lanes, approve, owner=None, after=None, part=1):
@@ -394,12 +470,7 @@ def build(target, place, lanes, approve, owner=None, after=None, part=1):
     options = dict(colab=dict(store=COLAB_STORE, hours=11.5, after=COLAB_INPUT),
                    drive=dict(store="/content/drive/MyDrive/sql-main", mount="/content/drive", hours=11.5),
                    kaggle=dict(store="/kaggle/working/sql-main", hours=11, after="/kaggle/input"))[place]
-    packed = bundle()
-    script = (KERNEL.replace("@BUNDLE@", base64.b85encode(packed).decode()).replace("@DIGEST@", hashlib.sha256(packed).hexdigest())
-              .replace("@OPTIONS@", repr(dict(options, lanes=lanes))))
-    check(len(script) < 800_000, "The script is too large for Kaggle")
-    if place == "colab":                               # `colab exec` passes the code on, so that a pause (75) is not taken for the end.
-        script = script.replace("    sql_main.session(", "    CODES = sql_main.session(") + "sys.exit(max(CODES, key=abs))\n"
+    script = script_of(dict(options, lanes=lanes), bundle(), place)
     if place != "kaggle":
         target.write_text(script, encoding="utf-8", newline="\n")
         print("Nothing was started.", f"Start: python sql_main_colab.py {target} FOLDER_FOR_THE_RUNS" if place == "colab" else
@@ -434,7 +505,10 @@ if __name__ == "__main__":
     if args.action == "show":
         print(json.dumps(dict(hours=hours(read(PLAN)), open=read(PLAN)["open"]), indent=1), "\nPlan hash:", plan_hash())
     elif args.action == "numbers":
-        _atomic_json(PLAN, numbers(read(PLAN), args.path))
+        found = numbers(read(PLAN), args.path)
+        if found["corrections"]["on"]:
+            shutil.copyfile(args.path / "corrections.json", CORRECTIONS)
+        _atomic_json(PLAN, found)
         print("Written. Read the change, commit it, and ask the owner for the approval of", plan_hash())
     elif args.action == "build":
         build(args.path, args.place, args.lanes, args.approve, args.owner, args.after, args.part)

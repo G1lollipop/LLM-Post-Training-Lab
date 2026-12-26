@@ -259,6 +259,32 @@ def question_text(task):
     return f"{task['schema']}\n\nQuestion: {task['question']}"
 
 
+VISIBLE = ("missing_schema", "syntax_error", "runtime_error", "multiple_statements")                      # Errors that depend only on the query.
+
+
+def corrected(task, sql, runner):
+    """The task with a failed attempt of the model, for a trace that shows how to correct it. None if the attempt has no visible error:
+    the model must not learn to doubt a result that looks fine."""
+    result = runner.run(task["path"], sql)
+    return dict(task, attempt=dict(sql=sql, observation=observe(result, MAX_CALLS - 1))) if result.status in VISIBLE else None
+
+
+def failed_first(sample):
+    return bool(sample["queries"]) and sample["queries"][0]["status"] != "ok"
+
+
+def repair(records):
+    """What follows a failed first query, as counts of episodes."""
+    failed = [s for r in records for s in r["samples"] if failed_first(s)]
+    return dict(failed=len(failed), then_tried_another=sum(map(tried_another, failed)), then_right=sum(s["reward"] for s in failed))
+
+
+def tried_another(sample):
+    """After a failed first query, was a different one run later? Spaces, case and a last semicolon make no difference."""
+    first, *later = [" ".join(q["sql"].lower().split()).rstrip("; ") for q in sample["queries"]]
+    return any(sql != first for sql in later)
+
+
 def trace_turns(task):
     """The correct query as a call, its real output, and the same query as the final answer."""
     return [call_text(task["query"]), observe(task["gold"], MAX_CALLS - 1), answer_text(task["query"])]
@@ -284,8 +310,14 @@ def prompt_ids(tok, task, examples=()):
 
 
 def trace(tok, task):
-    """(tokens, flags). Flag 1 marks what the model must learn: the call, the answer and the end token of each."""
+    """(tokens, flags). Flag 1 marks what the model must learn: the call, the answer and the end token of each.
+
+    A task from corrected() starts with the failed attempt and its real error. Both have flag 0, so the model never learns to fail."""
     call, observation, answer = trace_turns(task)
-    parts = [(prompt_ids(tok, task), 0), (encode(tok, call + END), 1), (encode(tok, observation_text(observation)), 0),
+    before = []
+    if "attempt" in task:
+        before = [(encode(tok, call_text(task["attempt"]["sql"]) + END), 0), (encode(tok, observation_text(task["attempt"]["observation"])), 0)]
+        observation = observe(task["gold"], MAX_CALLS - 2)
+    parts = [(prompt_ids(tok, task), 0), *before, (encode(tok, call + END), 1), (encode(tok, observation_text(observation)), 0),
              (encode(tok, answer + END), 1)]
     return [t for ids, _ in parts for t in ids], [flag for ids, flag in parts for _ in ids]

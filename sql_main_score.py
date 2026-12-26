@@ -20,6 +20,7 @@ import sys
 from unittest.mock import patch
 
 from e10_data import HERE, SOURCES, check, checksum, freeze, read
+from sql_agent_check import ids_hash
 import sql_baselines as local
 import sql_main_stats as stats
 
@@ -68,7 +69,7 @@ def add(folder, store):
             part = target.with_suffix(".part")
             shutil.rmtree(part, ignore_errors=True)
             shutil.copytree(source / "adapter", part)
-            for name in ("metrics.json", "failed.json", "replays.json"):
+            for name in ("metrics.json", "failed.json", "replays.json", "attempts.json"):
                 if (source / name).exists():
                     shutil.copyfile(source / name, part / name)
             part.replace(target)
@@ -193,6 +194,15 @@ def final_tasks(folder, name, runner):
     return tasks
 
 
+def unseen(plan, tasks, seen):
+    """The second test: held-out questions that the first check has not scored, also not in other words. The others have shaped the design,
+    and only the comparison with float32 uses them."""
+    known = {(t["db_id"], t["query"]) for t in seen}
+    left = [t for t in tasks if (t["db_id"], t["query"]) not in known]
+    check(len(left) == plan["held_out"]["questions"] and ids_hash(left) == plan["held_out"]["sha256"], "The unseen held-out questions differ from the plan")
+    return dict(questions=[t["id"] for t in left], left_out=[t["id"] for t in tasks if (t["db_id"], t["query"]) in known])
+
+
 # ---- Scoring ----
 
 def score(folder, need_gpu=True):
@@ -202,7 +212,9 @@ def score(folder, need_gpu=True):
     plan, final = read(stats.PLAN), (Path(folder) / "lock.json").exists()
     with local.setting(folder, need_gpu) as (config, out):
         with Runner() as runner:
-            tasks, examples = local.questions(program, config, load_tokenizer(folder / "models/base"), runner)
+            tok = load_tokenizer(folder / "models/base")
+            tasks, examples = local.questions(program, config, tok, runner)
+            freeze(Path(folder) / "held_out-questions.json", unseen(plan, tasks, program.seen_held_out(read(program.PLAN), tok, runner)))
             for seed in plan["seeds"]:
                 for arm in arms_of(plan, seed):
                     adapter = folder / "adapters" / f"s{seed}-{arm}"
@@ -303,6 +315,20 @@ def details(records, rights):
                 killed_or_timeout=sum(q["status"] in ("timeout", "killed") for r in records for q in r["samples"][0]["queries"]))
 
 
+def tool_use(records, rights, databases, seeds, useful):
+    """The second number: does a model get to the right result after a first query that fails? The share is of all questions, because the arms
+    fail on different ones, and the share of failures stands beside it. No verdict."""
+    import sql_agent
+    failed = {p: [int(sql_agent.failed_first(r["samples"][0])) for r in rows] for p, rows in records.items()}
+    repaired = {p: [f * right for f, right in zip(failed[p], rights[p])] for p in records}
+    another = {p: [int(f and sql_agent.tried_another(r["samples"][0])) for f, r in zip(failed[p], rows)] for p, rows in records.items()}
+    table = lambda arm: [repaired[f"s{s}-{arm}"] for s in seeds]
+    share = lambda rows: {p: sum(r) / len(r) for p, r in rows.items()}
+    found = stats.analyze(table("grpo"), table("same"), databases, useful)
+    found.pop("verdict")
+    return dict(first_query_failed=share(failed), then_tried_another=share(another), then_right=share(repaired), then_right_grpo_minus_same=found)
+
+
 def more_seeds(rights, seeds):
     """The seeds with `more`, up to the first gap. Two are needed for an interval."""
     count = next((i for i, s in enumerate(seeds) if f"s{s}-more" not in rights), len(seeds))
@@ -331,6 +357,8 @@ def compute(folder, seeds, with_more):
     """T4 time of the arms. `same` sees the same questions as `grpo` in less time, so only `more` can speak about equal compute."""
     spent = lambda arm, some: sum(s["seconds"] for seed in some for s in read(Path(folder) / "adapters" / f"s{seed}-{arm}/metrics.json")["steps"]) / 3600
     found = dict(hours={a: spent(a, seeds) for a in ("grpo", "same")}, equal_compute=False)
+    tries = [read(p) for s in seeds if (p := Path(folder) / "adapters" / f"s{s}-same/attempts.json").exists()]
+    found["hours"]["same"] += sum(t["seconds"] for t in tries) / 3600          # Its own attempts at the questions.
     if with_more:
         ratio = spent("more", with_more) / spent("grpo", with_more)
         found.update(more_to_grpo=ratio, equal_compute=0.9 <= ratio <= 1.1)
@@ -377,8 +405,9 @@ def report(folder, name, baselines=None):
     out, final, value = folder / "results" / name, name in FINAL, locked(folder)
     seeds, trained = value["seeds"], list(value["adapters"])
     parts, wanted = {n: out / n for n in trained}, read(local.CONFIG)
-    check(not final or (folder / f"{name}-questions.json").exists(), f"Not finished: {name} has not been scored")
-    count = len(read(folder / f"{name}-questions.json")["questions"]) if final else wanted["questions"]
+    check((folder / f"{name}-questions.json").exists(), f"Not finished: {name} has not been scored")
+    asked = set(read(folder / f"{name}-questions.json")["questions"])
+    count = len(asked) if final else wanted["questions"]
     if final:
         parts.update({p: out / p for p in wanted["parts"]})
     elif baselines:                                    # The held-out scores of the untrained models, if they come from the same setting.
@@ -388,6 +417,7 @@ def report(folder, name, baselines=None):
     records = {p: records_of(f, count) for p, f in parts.items()}
     missing = [p for p, r in records.items() if r is None]
     check(not missing, f"Not finished: {', '.join(missing)}")
+    records = {p: [r for r in rows if r["id"] in asked] for p, rows in records.items()}
     ids, databases = ([r[k] for r in records[f"s{seeds[0]}-grpo"]] for k in ("id", "db_id"))
     check(all([r["id"] for r in rows] == ids for rows in records.values()), "The models have different questions")
     rights, skipped, unparsed = {}, {}, {}
@@ -404,7 +434,7 @@ def report(folder, name, baselines=None):
     found = dict(set=name, role=dict(spider_dev="main test", held_out="second test, does not change the first", bird="no verdict")[name], metric=METRICS[name],
                  seeds=seeds, planned_seeds=plan["seeds"], questions=len(ids), comparisons=compare(rights, databases, seeds, plan["decision"]["smallest_useful"]),
                  scores={p: sum(r) / len(r) for p, r in rights.items()}, compute=compute(folder, seeds, more_seeds(rights, seeds)), number_formats=number_formats(folder, plan),
-                 failed_runs=failed, moves_without_a_check=unchecked_moves(folder, trained), suite_databases_left_out=skipped, not_read_by_the_official_parser=unparsed,
+                 tool_use=tool_use(records, rights, databases, seeds, plan["decision"]["smallest_useful"]), failed_runs=failed, moves_without_a_check=unchecked_moves(folder, trained), suite_databases_left_out=skipped, not_read_by_the_official_parser=unparsed,
                  details={p: details(r, rights[p]) for p, r in records.items()})
     if name == "bird":
         found["comparisons"][MAIN].pop("verdict")
