@@ -82,7 +82,7 @@ python sql_agent_check.py report FOLDER/sql-agent-check                    # aft
 
 ### The same check on Modal
 
-Written on 25 December 2026. **Nothing was started.** Steps, sizes, seeds, float32, pins, go limits and the plan hash `d7cf7189…` are unchanged, and the Kaggle way still works. The same bundle runs. Only these things differ: the packages are in the image, the pinned models and the Spider archive are on a volume, and a ledger counts the time.
+Written on 25 December 2026. **The first start stopped after 22 seconds in `prepare`, on the CPU.** One pin of the plan was wrong: the hash of `model.safetensors.index.json` of 2B-Base was that of a redirect message, because it was downloaded without following the redirect. Only this value was changed, and the plan hash is now `b3694cf0…`. All 16 pins were then compared with Hugging Face. `sql_agent_check.py pins` does this without downloading the weights, and a start on Modal now does it first. Steps, sizes, seeds, float32, pins and go limits are those of the plan, and the Kaggle way still works. The same bundle runs. Only these things differ: the packages are in the image, the pinned models and the Spider archive are on a volume, and a ledger counts the time.
 
 | | Expected | Most |
 |---|---|---|
@@ -104,10 +104,11 @@ Rates from [modal.com/pricing](https://modal.com/pricing), read on 25 December 2
 - **Not proven:** anything on a real T4, the time, that 20 GiB of host memory are enough. By calculation: 7.6 GiB for the weights in float32, about 2 for the libraries, and 8.5 if gVisor keeps both model files in memory and counts them, so 18 at most, and that Modal restarts a moved call as described.
 
 ```text
+python sql_agent_check.py pins                                             # compares all pins with Hugging Face, about 20 MB
 python sql_agent_modal.py                                                  # rates and limits, contacts nothing
 uvx --python 3.12 modal@1.7.1 run --detach sql_agent_modal_app.py::main --approve PLAN_HASH --approve-usd 5
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-sql-agent-runs check-1/check results/sql-agent-check
 python sql_agent_check.py report results/sql-agent-check/check/sql-agent-check
 ```
 
-**Only the owner decides about the second command.** It needs a clean checkout of the merged commit. App `llm-lab-sql-agent`, volumes `llm-lab-sql-agent-inputs` and `llm-lab-sql-agent-runs`, Dict `llm-lab-sql-agent-claims`: all new, and nothing else in the account is touched. Uploaded: this repository's code. The models and Spider go from Hugging Face directly to Modal.
+`uvx` is part of [uv](https://docs.astral.sh/uv/), which must be installed and on the PATH. **Only the owner decides about the start with `modal run`.** It needs a clean checkout of the merged commit. App `llm-lab-sql-agent`, volumes `llm-lab-sql-agent-inputs` and `llm-lab-sql-agent-runs`, Dict `llm-lab-sql-agent-claims`: all new, and nothing else in the account is touched. Uploaded: this repository's code. The models and Spider go from Hugging Face directly to Modal.
