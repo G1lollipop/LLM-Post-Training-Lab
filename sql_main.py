@@ -7,7 +7,7 @@
     python sql_main.py status STORE                             Finished updates of every run in a store
 
 A run is `s<seed>-<phase>`: `sft`, then `grpo`, `same` or `more` from it. `s201-float32` scores two finished runs in float32. A lane is a list of runs on one GPU. A store is a folder that
-outlives the machine: a Modal volume, Google Drive, or the output of a Kaggle session. After every update the run is copied to its
+outlives the machine: a Modal volume, this computer (Colab), Google Drive, or the output of a Kaggle session. After every update the run is copied to its
 store. To move a run, copy its folder to the other store. No command here starts a GPU job. sql_main_modal.py is the start on Modal.
 """
 import argparse
@@ -36,6 +36,7 @@ GIB_PER_RUN = 0.5              # Two states of 0.1 GiB, their copies while they 
 FAULTS = ("Nonfinite loss", "Nonfinite weights", "Zero gradient")              # Of the training itself. It would fail again.
 DATA = ("sql_main_plan.json", "sql_baselines.json", "e13_plan.json")
 MODULES = ("sql_main", "sql_main_stats")
+COLAB_STORE, COLAB_INPUT = "/content/sql-main", "/content/sql-main-input"       # On the disk of the runtime. sql_main_colab.py copies them.
 RESERVE = 300                  # Seconds of a session after the last update.
 KERNEL = program.KERNEL.replace("sql_agent_check.py", "sql_main.py").replace("import sql_agent_check\n", "import sql_main\n").replace(
     "sql_agent_check.session(Path(tmp), BEGAN)", "sql_main.session(Path(tmp), BEGAN, @OPTIONS@)")
@@ -72,8 +73,9 @@ def lanes_of(values, plan):
 # ---- Store: runs that outlive a machine ----
 
 def files_of(folder):
+    """What belongs to a run. Without the README.md that peft writes: `colab download` changes its Windows line ends, so its hash is never right."""
     return {p.relative_to(folder).as_posix(): p for p in sorted(folder.rglob("*"))
-            if p.is_file() and p.suffix not in (".tmp", ".part") and p.name not in ("manifest.json", "manifest-before.json", "lease.json")}
+            if p.is_file() and p.suffix not in (".tmp", ".part") and p.name not in ("manifest.json", "manifest-before.json", "lease.json", "README.md")}
 
 
 def copy(source, target):
@@ -320,6 +322,16 @@ def room_for(store, runs):
     check(free >= needed, f"Only {free:.1f} GiB are free in {store}, and {needed:.1f} are needed")
 
 
+def unpack_parts(folder):
+    """Runs that sql_main_colab.py has uploaded in parts."""
+    parts = sorted(Path(folder).parent.glob(Path(folder).name + ".zip.*"))
+    if parts:
+        with open(f"{folder}.zip", "wb") as whole:
+            for part in parts:
+                whole.write(part.read_bytes())
+        zipfile.ZipFile(f"{folder}.zip").extractall(folder)
+
+
 def session(tmp, began, options):
     """One session on any machine: one process for each lane, each on its own GPU. Returns the exit codes."""
     tmp, store = Path(tmp).resolve(), Path(options["store"])
@@ -327,7 +339,9 @@ def session(tmp, began, options):
     check(not options.get("mount") or os.path.ismount(options["mount"]), f"{options.get('mount')} is not mounted, so everything would be lost with this machine")
     store.mkdir(parents=True, exist_ok=True)
     code, copies = {p.name: checksum(p) for p in sorted(tmp.iterdir()) if p.suffix in (".py", ".json")}, {}
-    for path in Path(options["after"]).rglob("manifest*.json") if options.get("after") else ():            # The output of earlier Kaggle sessions.
+    if options.get("after"):
+        unpack_parts(options["after"])
+    for path in Path(options["after"]).rglob("manifest*.json") if options.get("after") else ():            # Those, or the output of earlier Kaggle sessions.
         copies.setdefault(path.parent.name, set()).add(path.parent)
     for name, folders in copies.items():               # The copy that got furthest.
         best = max((f for f in sorted(folders) if manifest_of(f)), key=lambda f: manifest_of(f)["step"], default=None)
@@ -376,16 +390,18 @@ def build(target, place, lanes, approve, owner=None, after=None, part=1):
     """Write one self-contained script. This uploads and starts nothing."""
     approved(approve)
     lanes, target = lanes_of(lanes, read(PLAN)), Path(target)
-    check(place in ("colab", "kaggle") and len(lanes) <= (2 if place == "kaggle" else 1), "Colab has one GPU, Kaggle two")
-    options = dict(colab=dict(store="/content/drive/MyDrive/sql-main", mount="/content/drive", hours=11.5),
+    check(place in ("colab", "drive", "kaggle") and len(lanes) <= (2 if place == "kaggle" else 1), "Colab has one GPU, Kaggle two")
+    options = dict(colab=dict(store=COLAB_STORE, hours=11.5, after=COLAB_INPUT),
+                   drive=dict(store="/content/drive/MyDrive/sql-main", mount="/content/drive", hours=11.5),
                    kaggle=dict(store="/kaggle/working/sql-main", hours=11, after="/kaggle/input"))[place]
     packed = bundle()
     script = (KERNEL.replace("@BUNDLE@", base64.b85encode(packed).decode()).replace("@DIGEST@", hashlib.sha256(packed).hexdigest())
               .replace("@OPTIONS@", repr(dict(options, lanes=lanes))))
     check(len(script) < 800_000, "The script is too large for Kaggle")
-    if place == "colab":
+    if place != "kaggle":
         target.write_text(script, encoding="utf-8", newline="\n")
-        print("Nothing was started. In Colab: choose a T4, mount Google Drive, upload this file and run it with `!python FILE`")
+        print("Nothing was started.", f"Start: python sql_main_colab.py {target} FOLDER_FOR_THE_RUNS" if place == "colab" else
+              "In Colab: choose a T4, mount Google Drive, upload this file and run it with `!python FILE`")
         return
     check(owner, "Kaggle needs --owner")
     target.mkdir(parents=True)
@@ -404,7 +420,7 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=("show", "numbers", "build", "status", "work", "session"))
     parser.add_argument("path", type=Path, nargs="?")
     parser.add_argument("--approve", metavar="PLAN_HASH")
-    parser.add_argument("--place", choices=("colab", "kaggle"))
+    parser.add_argument("--place", choices=("colab", "drive", "kaggle"))
     parser.add_argument("--lanes", nargs="+", default=[])
     parser.add_argument("--owner")
     parser.add_argument("--after", help="The Kaggle kernel whose output goes on")

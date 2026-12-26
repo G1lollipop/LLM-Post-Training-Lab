@@ -28,6 +28,7 @@ import sql_agent_check as program
 import sql_agent_train as training
 import sql_baselines as local
 import sql_main
+import sql_main_colab
 import sql_main_score as scoring
 import sql_main_stats as stats
 from test_sql_agent import END, GOLD, ModelFixture, answer_text, call_text, database, items
@@ -288,11 +289,13 @@ class LauncherTests(unittest.TestCase):
             for lanes in (["s201-sft", "s202-sft"], ["s1-sft"], ["s201-dpo"], ["s201-more"], ["s202-float32"], ["s201-sft,s201-sft"]):
                 self.assertRaises(ValueError, sql_main.build, self.root / "x.py", "colab", lanes, good)
             self.assertFalse((self.root / "x.py").exists())
-            sql_main.build(self.root / "x.py", "colab", ["s201-sft,s201-grpo"], good)
+            sql_main.build(self.root / "x.py", "drive", ["s201-sft,s201-grpo"], good)
+            sql_main.build(self.root / "y.py", "colab", ["s201-sft"], good)
             sql_main.build(self.root / "k", "kaggle", ["s202-sft", "s203-sft"], good, owner="me", after="sql-main-1", part=2)
         script = (self.root / "x.py").read_text(encoding="utf-8")
         compile(script, "x.py", "exec")
         self.assertIn("sql_main.session(Path(tmp), BEGAN, {'store': '/content/drive/MyDrive/sql-main', 'mount': '/content/drive'", script)
+        self.assertIn("{'store': '/content/sql-main', 'hours': 11.5, 'after': '/content/sql-main-input'", (self.root / "y.py").read_text(encoding="utf-8"))
         meta = read(self.root / "k/kernel-metadata.json")
         self.assertEqual((meta["id"], meta["kernel_sources"], meta["is_private"]), ("me/sql-main-2", ["me/sql-main-1"], True))
 
@@ -369,6 +372,156 @@ class LauncherTests(unittest.TestCase):
         program.unpack_spider(archive, self.root / "s", ("supervised", "rl"))
         self.assertEqual({p.stem for p in (self.root / "s/data/database").iterdir()}, {d for n in ("supervised", "rl") for d in parts[n]["databases"]})
         self.assertEqual([p.name for p in (self.root / "s/data").glob("*.json")], ["train_spider.json"])
+
+
+class FakeColab:
+    """The `colab` command with a folder in the place of the runtime."""
+
+    def __init__(self, root, job=lambda look: None):
+        self.root, self.job, self.log, self.broken = Path(root), job, [], set()
+
+    def at(self, remote):
+        return self.root / str(remote).removeprefix("/content/")
+
+    def run(self, args, **_):
+        name, _, _, *rest = args[1:]                   # colab NAME -s SESSION ...
+        self.log.append(name)
+        code, text = 0, ""
+        if name in self.broken:
+            code, text = 1, "gone"
+        elif name == "ls":
+            folder = self.at(rest[0])
+            code, text = (0, "\n".join(p.name + "/" for p in folder.iterdir())) if folder.exists() else (1, f"File or directory not found: {rest[0]}")
+        elif name in ("download", "upload"):
+            source, target = (self.at(rest[0]), Path(rest[1])) if name == "download" else (Path(rest[0]), self.at(rest[1]))
+            if source.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+            else:
+                code, text = 1, f"File or directory not found: {rest[0]}"
+        return types.SimpleNamespace(returncode=code, stdout=text, stderr="")
+
+
+class ColabTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.fake = FakeColab(self.root / "runtime")
+        for target, name, value in ((sql_main_colab.subprocess, "run", self.fake.run), (sql_main_colab, "command", lambda *a: ["colab", *map(str, a)]),
+                                    (sql_main_colab, "there", str), (sql_main_colab, "EVERY", 0)):
+            self.enterContext(patch.object(target, name, value))
+        remote = self.fake.at(sql_main.COLAB_STORE)
+        remote.mkdir(parents=True)
+        (remote / "code.json").write_text("{}")
+        self.remote, self.run_folder, self.here = sql_main.Store(remote, "there"), self.root / "work", self.root / "here"
+        self.remote.pull("s201-grpo", self.run_folder)
+        self.run_folder.mkdir()
+        self.colab = sql_main_colab.Colab("x")
+
+    def push(self, step):
+        (self.run_folder / f"state-{step:03}.pt").write_bytes(b"%d" % step * 100)
+        (self.run_folder / f"episodes-{step:03}.json").write_text(str(step))
+        for old in self.run_folder.glob("*"):
+            if int(old.stem.split("-")[1]) < step - 1:
+                old.unlink()
+        self.remote.push("s201-grpo", self.run_folder, step)
+
+    def test_every_update_is_copied_and_goes_on_in_another_runtime(self):
+        copied = lambda: sql_main_colab.mirror(self.colab, "s201-grpo", self.here)
+        self.push(1)
+        self.assertEqual([copied(), copied()], [1, None])
+        self.push(2)
+        self.push(3)
+        self.assertEqual(copied(), 3)
+        self.assertEqual(sorted(sql_main.files_of(self.here / "s201-grpo")), sorted(sql_main.files_of(self.run_folder)))
+        self.assertEqual(sql_main_colab.pack(self.here, self.root / "runs.zip"), ["s201-grpo"])
+        with zipfile.ZipFile(self.root / "runs.zip") as z:
+            z.extractall(self.root / "next")
+        self.assertEqual(sql_main.manifest_of(self.root / "next/s201-grpo")["step"], 3)
+
+    def test_a_session_starts_from_the_uploaded_runs(self):
+        tmp, given = self.root / "tmp", self.root / "input"
+        tmp.mkdir()
+        (self.remote.folder / "code.json").write_text("{}")
+        self.push(1)
+        sql_main_colab.mirror(self.colab, "s201-grpo", self.here)
+        sql_main_colab.pack(self.here, self.root / "runs.zip")
+        with patch.object(sql_main_colab, "PART", 100), patch.object(self.colab, "upload", side_effect=[ValueError("timeout")] + [None] * 99) as upload:
+            sql_main_colab.give(self.colab, self.root / "runs.zip")            # A part that fails is sent again.
+            size = (self.root / "runs.zip").stat().st_size
+            self.assertEqual(upload.call_count, -(-size // 100) + 1)
+            upload.side_effect = lambda local, remote: shutil.copyfile(local, self.root / Path(remote).name.replace("sql-main-input", "input"))
+            sql_main_colab.give(self.colab, self.root / "runs.zip")
+        with patch.object(sql_main, "inputs_ready", side_effect=InterruptedError):
+            self.assertRaises(InterruptedError, sql_main.session, tmp, time.time(), dict(store=str(self.root / "new"), hours=1, lanes=[["s201-grpo"]], after=str(given)))
+        self.assertEqual(sql_main.manifest_of(self.root / "new/s201-grpo")["step"], 1)
+
+    def test_only_the_needed_files_are_uploaded(self):
+        script = self.root / "job.py"
+        for lanes, names in (([["s201-grpo", "s201-same"]], {"s201-sft", "s201-grpo", "s201-same"}), ([["s201-float32"]], {"s201-float32", "s201-grpo", "s201-same"})):
+            script.write_text(f"session(tmp, {dict(lanes=lanes)!r})")
+            self.assertEqual(sql_main_colab.needed(script), names)
+        (self.run_folder / "adapter").mkdir()
+        (self.run_folder / "adapter/progress.json").write_text("{}")
+        (self.run_folder / "state-001.pt").write_text("x")
+        self.remote.push("s201-grpo", self.run_folder, 1)
+        sql_main_colab.mirror(self.colab, "s201-grpo", self.here)
+        self.assertEqual(sql_main_colab.pack(self.here, self.root / "a.zip", {"s202-grpo"}), [])
+        sql_main_colab.pack(self.here, self.root / "a.zip")
+        self.assertEqual(sorted(zipfile.ZipFile(self.root / "a.zip").namelist()), ["s201-grpo/adapter/progress.json", "s201-grpo/manifest.json"])
+
+    def test_a_broken_download_leaves_the_last_good_copy(self):
+        self.push(1)
+        sql_main_colab.mirror(self.colab, "s201-grpo", self.here)
+        self.push(2)
+        state = self.remote.folder / "s201-grpo/state-002.pt"
+        good = state.read_bytes()
+        for spoil in (lambda: state.write_bytes(good[:10]), state.unlink):
+            spoil()
+            self.assertEqual(sql_main_colab.look(self.colab, self.here), 1)
+            self.assertEqual(sql_main.manifest_of(self.here / "s201-grpo")["step"], 1)
+        state.write_bytes(good)
+        (self.here / ".copying").mkdir(exist_ok=True)  # This computer stopped between the two renames.
+        (self.here / "s201-grpo").rename(self.here / ".copying/s201-grpo.old")
+        self.assertEqual(sql_main_colab.look(self.colab, self.here), 0)
+        self.assertEqual(sql_main.manifest_of(self.here / "s201-grpo")["step"], 2)
+
+    def test_an_older_or_other_run_never_replaces_the_copy(self):
+        self.push(1)
+        self.push(2)
+        sql_main_colab.mirror(self.colab, "s201-grpo", self.here)
+        path = self.remote.folder / "s201-grpo/manifest.json"
+        good = read(path)
+        for change, message in ((dict(step=1, at="x"), "at update 1 there and at 2 here"), (dict(code="other", at="x"), "another code")):
+            path.write_text(json.dumps(dict(good, **change)))
+            self.assertRaisesRegex(ValueError, message, sql_main_colab.mirror, self.colab, "s201-grpo", self.here)
+        self.assertEqual(read(self.here / "s201-grpo/manifest.json"), good)
+
+    def test_a_job_from_start_to_stop(self):
+        steps = iter((1, 2, 3))
+
+        def poll():
+            step = next(steps, None)
+            if step is None:
+                return 75
+            self.push(step)
+        job = Mock(poll=poll, returncode=75)
+        script = self.root / "job.py"
+        script.write_text("pass")
+        with patch.object(sql_main_colab.subprocess, "Popen", return_value=job):
+            self.assertEqual(sql_main_colab.run(script, self.here, "x"), 75)
+        self.assertEqual((self.fake.log[0], self.fake.log[-1]), ("new", "stop"))
+        self.assertEqual(sql_main.manifest_of(self.here / "s201-grpo")["step"], 3)
+        self.assertFalse(self.fake.at(sql_main.COLAB_INPUT + ".zip.000").exists())
+        self.fake.broken = {"ls"}                      # Lost: it gives up, keeps the copy, and still stops the runtime.
+        job = Mock(poll=lambda: None)
+        with patch.object(sql_main_colab.subprocess, "Popen", return_value=job), patch.object(sql_main_colab, "FAILURES", 2):
+            self.assertRaisesRegex(ValueError, "The runtime is lost", sql_main_colab.run, script, self.here, "x")
+        self.assertTrue(self.fake.at(sql_main.COLAB_INPUT + ".zip.000").exists())      # This time there was a copy to go on from.
+        self.assertEqual((self.fake.log[-1], sql_main.manifest_of(self.here / "s201-grpo")["step"]), ("stop", 3))
+        job.kill.assert_called_once()
 
 
 def entry(seconds, state="done", owner="a", start=0.0):

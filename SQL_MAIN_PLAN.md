@@ -2,7 +2,7 @@
 
 25 December 2026. **Proposal. Nothing was started.** **[check]** marks estimates that tonight's check replaces. Sizes: [`sql_main_plan.json`](sql_main_plan.json). Environment and reward: [SQL_AGENT.md](SQL_AGENT.md).
 
-- **Five seeds with three runs each, about 25 T4 hours [check].** Three seeds are the minimum.
+- **Five seeds with three runs each, about 26 T4 hours [check].** Three seeds are the minimum.
 - **Only a large gain can be proven on Spider dev:** about 9 points with five seeds, in the middle case. Published gains of RL after SFT are often 0 to 2 points, so **"inconclusive" is a likely result.**
 - **A gain here is a gain for the same questions, not for equal compute,** because `same` trains for less time than `grpo`.
 
@@ -20,8 +20,8 @@
 
 **Size rule, written before the numbers of the check were seen** (`sized` in `sql_main_stats.py`):
 1. The most GRPO updates from 64 to 128, in steps of 16, for which five seeds fit in 25 hours.
-2. If not even 64 fit: 64 updates, and as many seeds as fit in 28 hours, at least three. Otherwise the owner decides.
-3. `same` always gets the questions of `grpo`. `more` runs only if the hours left are enough for three seeds or more.
+2. If not even 64 fit: 64 updates, and as many seeds as fit in 28 hours, at least three. So five seeds may take up to 28 hours. Otherwise the owner decides.
+3. `same` always gets the questions of `grpo`. `more` runs only in case 1, on the first seeds, if the hours left are enough for three or more.
 
 The share of questions with both right and wrong answers in groups of 4 is computed from the check's groups of 8. Below 20% the code stops.
 
@@ -32,7 +32,7 @@ The share of questions with both right and wrong answers in groups of 4 is compu
 - **What was already seen of the second test:** the check scores 300 of these questions for its go limits, and samples episodes on some of them for the times above. The baselines score all of them. After the approval nothing is chosen by them: the code shows no accuracy before `lock`.
 - **Verdict:** better or worse if the 95% interval over databases and seeds excludes 0. Otherwise practically equal if the 90% interval is inside ±3 points. Otherwise inconclusive, which does not mean equal.
 - **Without a verdict:** `grpo` minus `sft` and minus `more`, the gaps to the untrained base and the official 2B, BIRD, tool use, repaired, broken and copied results, error types and T4 time.
-- **Exclusions on dev:** none. An answer without a valid final query is wrong. So is a query that the official parser cannot read, and the report counts these.
+- **Exclusions on dev:** none. An answer without a valid final query, or with one that reads no table, is wrong. So is a query that the official parser cannot read, and the report counts these.
 - **Failed runs:** after a crash a run continues. If the training itself fails, its last saved weights count, and the report names it.
 - **Seeds** 201 to 205 in this order. Those before the first gap count.
 - **Dev opens once,** after `lock` has fixed models, plan, evaluator, questions and suites. Every report checks them again.
@@ -58,7 +58,7 @@ The interval covers the true value in 94% to 98% of the simulated cases. Without
 
 All models are scored on the local RTX 5060 in bfloat16, in the setting of the [baselines](SQL_BASELINES.md). About 30 hours, assumed.
 
-**Is bfloat16 fair to both arms?** `grpo` and `same` of seed 201 are also scored in float32 on a T4, on the 300 questions of the check (0.7 hours [check]). If their difference shifts by more than 3 points, the report warns. One pair with 300 questions finds only a large shift.
+**Is bfloat16 fair to both arms?** `grpo` and `same` of seed 201 are also scored in float32 on a T4, on the 300 questions of the check (1.4 hours [check]). If their difference shifts by more than 3 points, the report warns. One pair with 300 questions finds only a large shift.
 
 **BIRD, no verdict:** Mini-Dev of 25 October 2026, 500 SQLite questions, commit `5b256b5`, CC BY-SA 4.0. [Jin et al.](https://arxiv.org/abs/2601.08778) found errors in 52.8% of an older version. **Open:** the hash of its database package.
 
@@ -66,15 +66,17 @@ All models are scored on the local RTX 5060 in bfloat16, in the setting of the [
 
 ## Compute
 
-With 64 updates and without `more`, three, five and eight seeds need **15, 25 and 40 T4 hours [check]**.
+With 64 updates and without `more`, three, five and eight seeds need **16, 26 and 40 T4 hours [check]**.
 
 Modal gives **6 to 8 hours [check]** this week, up to $10 with the check. Colab guarantees none. Kaggle gives 60 a week with two T4s, but only after E13. **So three seeds need Colab or Kaggle too.** If the check is much faster than assumed, the size rule makes RL longer first.
 
 ## Moving a run
 
-After every update a run is copied to its store: a Modal volume, Google Drive or the Kaggle output. A stop loses at most one update, and one more if its copy broke off. Another card, code, plan or package version is refused. Of two sessions with the same run the older one stops.
+After every update a run is copied to its store: a Modal volume, the Kaggle output, or for Colab this computer. A stop loses at most one or two updates. Another card, code, plan or package version is refused. Of two sessions with the same store the older one stops. Never start one run in two places.
 
-**Tolerance:** every resumed session first repeats the last update, and stops if the weights differ by more than 2% of that update's length. If the state before is lost, it cannot, and the report says so. **Not tested:** a real T4, the installation on Colab, and Google Drive, which may show a new file late to a second session. So never start one run twice at the same time.
+**Tolerance:** every resumed session first repeats the last update, and stops if the weights differ by more than 2% of that update's length (and by more than a rounding limit of 1e-6). If the state before is lost, it cannot, and the report says so.
+
+**Tested on free Colab T4s, 25 December:** the pinned packages install in about 1.5 minutes and match. A tiny model that stopped twice and moved to a second runtime gave identical weights. 2B-Base in float32 needs 7.6 to 9.6 of 12.7 GiB main memory while it loads, then 7.0 GiB on the card. `sql_main_colab.py` copies every update to this computer, about 40 seconds for 150 MB, so **this computer must stay awake.** Google Drive is not needed. **Not tested:** a real update on a T4, a session of many hours, and Drive.
 
 ## Next
 

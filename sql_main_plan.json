@@ -94,7 +94,7 @@
   "longer_rl_traces": 1.1,
   "start_and_replay_of_a_session": 720,
   "sessions_per_seed": 2,
-  "float32_scoring": 2520
+  "float32_scoring": 5040
  },
  "stop_margin_seconds": 480
 }
