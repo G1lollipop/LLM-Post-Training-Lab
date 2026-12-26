@@ -33,7 +33,7 @@ The raw answers of the first check, judged again. The official model ran the rig
 
 **Ways to use the rule without solving the task:**
 - **Several guesses:** only the last one counts, and the model must choose without knowing which is right. The old rule allowed 4 queries, this one 3.
-- **An exploring query at the end** earns 0. The prompt says so to every model. In the first check this cost the official model 6 of 300 questions.
+- **An exploring query at the end** earns 0. The prompt says so to every model. In the first check 6 of 300 episodes of the official model began with the right query and ended with a wrong one.
 - **Copying a shown value** into a last query is still possible, as before, and is still counted (`right_copied`).
 - **Never finishing:** a fourth call or a reply without an end earns 0. This is the one point where format still matters, and mostly for 2B-Base without examples. So the reports also show `last_query_right`, which ignores how the episode ended, and `block_right`, the old rule. The old rule says nothing about trained models, because their traces end with "Done."
 
