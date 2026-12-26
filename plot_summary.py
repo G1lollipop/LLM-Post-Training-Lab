@@ -1,4 +1,4 @@
-"""Render the README score chart from the recorded result files with the standard library."""
+"""Render the score chart of EXPERIMENTS.md from the recorded result files with the standard library."""
 import json
 from pathlib import Path
 import sys
