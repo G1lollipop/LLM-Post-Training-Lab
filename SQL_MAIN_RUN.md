@@ -2,13 +2,15 @@
 
 Only after the owner has approved the hash of [SQL_MAIN_PLAN.md](SQL_MAIN_PLAN.md). `HASH` is what `python sql_main.py show` prints. All commands use the same commit from the first start to the last run, because a store refuses other code.
 
+**To start again after a change of the code:** a new checkout of `main` and a new, empty folder, here `D:\Workspace\sql-main-2`. Never point it at the old folder. The new code has its own kernel names, so the old kernels can stay. The approved hash is still valid as long as `sql_main.py show` prints it.
+
 ```powershell
 # With a separate Python that has requirements-kaggle.txt, numpy and filelock
-python sql_main_kaggle.py start D:\Workspace\sql-main --approve HASH --e13-done
-python sql_main_kaggle.py download D:\Workspace\sql-main     # After its end. `status` shows it. Then `start` again goes on
+python sql_main_kaggle.py start D:\Workspace\sql-main-2 --approve HASH --e13-done
+python sql_main_kaggle.py download D:\Workspace\sql-main-2     # After its end. `status` shows it. Then `start` again goes on
 # With the usual Python: seed 205 on Colab, and the baselines
 python sql_main.py build s205.py --approve HASH --place colab --lanes s205-sft,s205-grpo,s205-same
-python sql_main_colab.py s205.py D:\Workspace\sql-main\store
+python sql_main_colab.py s205.py D:\Workspace\sql-main-2\store
 python sql_baselines.py setup D:\Workspace\sql-baselines-2 --from D:\Workspace\sql-baselines
 ```
 

@@ -114,8 +114,9 @@ def start(api, folder, approve, lanes, hours=11, e13_done=False, never_started=N
     check(hours >= LEAST, f"Only {left:.1f} GPU hours are left this week")
     number = int(parts[-1].name.split("-")[1]) + 1 if parts else 1
     part = folder / f"part-{number}"
-    check(shared.absent(api, f"{owner}/sql-main-{number}", owner), "This account has another kernel with this name")
     code = hashlib.sha256(sql_main.bundle()).hexdigest()
+    slug = f"sql-main-{code[:8]}-{number}"             # New code gets new kernels, so an older store never stands in the way.
+    check(shared.absent(api, f"{owner}/{slug}", owner), "This account has another kernel with this name")
     check(all(read(p / "claim.json")["code"] == code for p in parts), "The code or the plan changed since the first session. Go on from that commit")
     folder.mkdir(parents=True, exist_ok=True)
     local = {n: s["step"] for n, s in sql_main.status(store, plan).items() if n in needed}
@@ -123,7 +124,7 @@ def start(api, folder, approve, lanes, hours=11, e13_done=False, never_started=N
     ours = [n for n, step in local.items() if step > known.get(n, -1)]         # From Colab, or lost at Kaggle.
     datasets = [attach(api, folder, owner, ours)] if ours else []
     try:
-        sql_main.build(part, "kaggle", lanes, approve, owner, [kernel_of(p).split("/")[1] for p in parts], number, hours, datasets, local)
+        sql_main.build(part, "kaggle", lanes, approve, owner, [kernel_of(p).split("/")[1] for p in parts], slug, hours, datasets, local)
         freeze(part / "claim.json", dict(code=code, hours=hours, lanes=lanes, datasets=datasets, at=time.time()))
     except BaseException:
         shutil.rmtree(part, ignore_errors=True)

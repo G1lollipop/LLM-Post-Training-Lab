@@ -192,10 +192,10 @@ class TrainingTests(ModelFixture):
         with patch.object(training, "generate", short):
             go(dict(self.plan, grpo=dict(self.plan["grpo"], sequences=32)))
             go()                                       # Only once.
-        self.assertEqual([a[0] for a in asked], [32, 8])
-        self.assertTrue(all(0.95 * training.INPUT_TOKENS < a[1] <= training.INPUT_TOKENS and a[2] == sql_agent.MAX_NEW for a in asked))
         found = read(store / "worst.json")
-        self.assertEqual([s["what"] for s in found["steps"]], ["sampling 32", "sampling 8", "update 1", "update 2"])
+        shapes = training.largest_batches(32, found["longest"])
+        self.assertEqual(asked, [(n, n * width, sql_agent.MAX_NEW) for n, width in shapes])
+        self.assertEqual([s["what"] for s in found["steps"]], ["update 1", *(f"sampling {n} x {width}" for n, width in shapes), "update 2"])
         self.assertGreater(found["longest"], 4000)
         self.assertFalse((store / "size.json").exists())
         with patch.object(training, "pause_point", side_effect=[None, None]), self.assertRaises(SystemExit) as stop:                    # The other lane trains `sft` then.
@@ -412,7 +412,7 @@ class LauncherTests(unittest.TestCase):
             self.assertFalse((self.root / "x.py").exists())
             sql_main.build(self.root / "x.py", "drive", ["s201-sft,s201-grpo"], good)
             sql_main.build(self.root / "y.py", "colab", ["s201-sft"], good)
-            sql_main.build(self.root / "k", "kaggle", ["s202-sft", "s203-sft"], good, owner="me", after=["sql-main-1"], part=2)
+            sql_main.build(self.root / "k", "kaggle", ["s202-sft", "s203-sft"], good, owner="me", after=["sql-main-1"], slug="sql-main-2")
         script = (self.root / "x.py").read_text(encoding="utf-8")
         compile(script, "x.py", "exec")
         self.assertIn("sql_main.session(Path(tmp), BEGAN, {'store': '/content/drive/MyDrive/sql-main', 'mount': '/content/drive'", script)
