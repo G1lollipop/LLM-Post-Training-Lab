@@ -1,0 +1,37 @@
+{
+ "run_id": "main-1",
+ "limits": {
+  "total_usd": 10.0,
+  "outside_usd": 0.5,
+  "startup_seconds": 120,
+  "slack_seconds": 60,
+  "attempts": {
+   "main": 12
+  },
+  "least_seconds": {
+   "main": 2400
+  },
+  "prepare_seconds": 1200,
+  "check_seconds": 21600,
+  "main_seconds": 43200,
+  "gpu": "T4",
+  "cpu": [
+   2.0,
+   2.0
+  ],
+  "memory_mib": [
+   8192,
+   20480
+  ]
+ },
+ "prices_usd_per_second": {
+  "source": "https://modal.com/pricing",
+  "read_on": "2026-12-25",
+  "gpu": {
+   "T4": 0.00015,
+   "none": 0
+  },
+  "cpu_core": 1.31e-05,
+  "memory_gib": 2.22e-06
+ }
+}

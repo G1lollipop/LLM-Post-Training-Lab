@@ -8,6 +8,7 @@
 Nothing here starts by itself. The prompts, episode rules and scorer are those of sql_agent_check.py.
 """
 import argparse
+from contextlib import contextmanager
 import ctypes
 import json
 import os
@@ -245,14 +246,14 @@ def questions(program, config, tok, runner):
     return tasks, sql_agent.prepare([supervised[i] for i in plan["examples"]], runner)
 
 
-def score(folder, need_gpu=True):
+@contextmanager
+def setting(folder, need_gpu=True):
+    """The fixed setting of every score on this computer. Gives the configuration and the folder of the results."""
     from importlib.metadata import version
     import torch
     import e10_data
     import sql_agent_check as program
     import sql_agent_train as training
-    from spider_sql import Runner
-    from sql_train import load_tokenizer
     config, out = read(CONFIG), folder / "results"
     settings, name = config["settings"], None
     if need_gpu:
@@ -280,18 +281,30 @@ def score(folder, need_gpu=True):
     original = training.generate
     training.generate = bounded(original, settings["tokens_at_once"], settings["alone_from"])
     try:
-        with Runner() as runner:
-            tasks, examples = questions(program, config, load_tokenizer(folder / "models/base"), runner)
-            ordered, size = sorted(tasks, key=lambda t: len(t["schema"])), settings["sequences"]           # As in play_all.
-            ids = [[t["id"] for t in ordered[at:at + size]] for at in range(0, len(ordered), size)]
-            for part, how in config["parts"].items():
-                good = drop_broken(out / part, ids)
-                if good < len(ids):
-                    print(f"{part}: {good} of {len(ids)} batches are finished", flush=True)
-                    program.play_all(out / part, folder / "models" / how["model"], None, tasks, settings, Progress(part, len(ids) - good), runner,
-                                     examples=examples if how["examples"] else ())
+        yield config, out
     finally:
         training.generate = original
+
+
+def score_part(folder, name, model, adapter, tasks, settings, runner, examples=()):
+    """One model on all tasks, without the batches that are already there."""
+    import sql_agent_check as program
+    ordered, size = sorted(tasks, key=lambda t: len(t["schema"])), settings["sequences"]                   # As in play_all.
+    ids = [[t["id"] for t in ordered[at:at + size]] for at in range(0, len(ordered), size)]
+    good = drop_broken(folder, ids)
+    if good < len(ids):
+        print(f"{name}: {good} of {len(ids)} batches are finished", flush=True)
+        program.play_all(folder, model, adapter, tasks, settings, Progress(name, len(ids) - good), runner, examples=examples)
+
+
+def score(folder, need_gpu=True):
+    import sql_agent_check as program
+    from spider_sql import Runner
+    from sql_train import load_tokenizer
+    with setting(folder, need_gpu) as (config, out), Runner() as runner:
+        tasks, examples = questions(program, config, load_tokenizer(folder / "models/base"), runner)
+        for part, how in config["parts"].items():
+            score_part(out / part, part, folder / "models" / how["model"], None, tasks, config["settings"], runner, examples if how["examples"] else ())
     report(folder)
 
 

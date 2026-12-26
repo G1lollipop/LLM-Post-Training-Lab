@@ -1,0 +1,46 @@
+{
+ "experiment": "Main multi-turn SQL experiment",
+ "status": "Proposal. Needs the numbers of the check, then the owner's approval of the hash. Never edited after that",
+ "question": "Does RL with a real database tool improve Qwen3.5-2B-Base beyond supervised training with equal compute, and how close does it come to the official Qwen3.5-2B?",
+ "open": {
+  "more.updates": "Equal T4 time. Set by `python sql_main.py numbers REPORT`",
+  "time_seconds": "Replaced by the check in the same way",
+  "right_copied_rule": "If the check finds more than 5% copied results among the rewarded episodes, a further reward rule must be decided first",
+  "bird.databases_sha256": "The hash of the database package, taken when the owner allows the download"
+ },
+ "check_plan_sha256": "b3694cf0c2acc31335168094f51420f4d32681b96d8da021fa3b8f36fe538c5b",
+ "seeds": [201, 202, 203, 204, 205],
+ "minimum_seeds": 3,
+ "card": "T4",
+ "replay_tolerance": 0.02,
+ "sft": {"updates": 32, "batch": 32, "lr": 0.0001, "dtype": "float32"},
+ "grpo": {"updates": 64, "batch": 4, "group": 8, "lr": 1e-05, "temperature": 0.8, "sequences": 32, "dtype": "float32"},
+ "more": {"updates": 71, "batch": 32, "lr": 0.0001, "dtype": "float32"},
+ "decision": {"smallest_useful": 0.03},
+ "bird": {
+  "source": "https://huggingface.co/datasets/birdsql/bird_mini_dev/resolve/5b256b5a9c17478f06ed6912612e9a14d17065c8/data/mini_dev_sqlite.jsonl",
+  "sha256": "926af2a0d1b47e5d0d15a7aa8a34d4721007f4550a881555b6a89496b54a2606",
+  "databases_sha256": null,
+  "questions": 500,
+  "license": "CC BY-SA 4.0"
+ },
+ "evaluator": {
+  "repository": "https://github.com/taoyds/test-suite-sql-eval",
+  "commit": "e97acc546ecbee8fa27fa8dbf025ef61493a876c",
+  "files": {
+   "exec_eval.py": "29d034db28904490c28037537a14fbb0150b6e86cef0049076c0511d6b6b77f7",
+   "parse.py": "ef04211a6e1c1e142571157f5c1999613e3451084c044083b2de1977f1f622c5"
+  }
+ },
+ "time_seconds": {
+  "source": "Estimates of sql_agent_plan.json. The share of mixed questions is assumed",
+  "trace_update": 126,
+  "sampling": 101,
+  "grpo_update_all_groups": 130,
+  "mixed": 0.4,
+  "longer_rl_traces": 1.1,
+  "start_and_replay_of_a_session": 720,
+  "sessions_per_seed": 2
+ },
+ "stop_margin_seconds": 480
+}

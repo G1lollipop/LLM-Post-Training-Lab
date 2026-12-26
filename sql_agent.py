@@ -125,13 +125,16 @@ def answer_text(sql):
 
 # ---- Questions and episodes ----
 
-def prepare(items, runner):
-    """Tasks: the items with the text of their tables and the result of their correct query. Refuses dev and test items."""
+def prepare(items, runner, *, final=False):
+    """Tasks: the items with the text of their tables and the result of their correct query. Refuses dev and test items.
+
+    `final` is only for sql_main_score.py, after everything is locked. Its items may bring their own `path`.
+    """
     schemas, tasks = {}, []
     for item in items:
-        if not item["id"].startswith("train-"):
+        if not item["id"].startswith("train-") and final is not True:
             raise PermissionError("Only training questions may be used here")
-        path = spider_data.database(item["db_id"])
+        path = item.get("path") or spider_data.database(item["db_id"])
         if path not in schemas:
             schemas[path] = runner.schema(path)
         gold = runner.run(path, item["query"])

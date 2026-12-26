@@ -338,7 +338,7 @@ def report(root, plan=None):
 
 # ---- Inside the kernel ----
 
-def fetch(tmp, plan, deadline):
+def fetch(tmp, plan, deadline, parts=("supervised", "held_out")):
     """Pinned public files: both models, and the Spider archive. Only the training questions and the needed databases are unpacked."""
     def curl(url, path, sha256):
         if not path.exists():
@@ -351,13 +351,13 @@ def fetch(tmp, plan, deadline):
             curl(f"https://huggingface.co/{model['repository']}/resolve/{model['revision']}/{file}", folder / file, sha256)
     archive = tmp / "spider.zip"
     curl(plan["data"]["url"], archive, plan["data"]["sha256"])
-    unpack_spider(archive, tmp / "spider")
+    unpack_spider(archive, tmp / "spider", parts)
 
 
-def unpack_spider(archive, target):
+def unpack_spider(archive, target, parts=("supervised", "held_out")):
     """Never unpacks a file of dev or test."""
-    parts = read(spider_data.SPLIT)["parts"]
-    names = {db for part in ("supervised", "held_out") for db in parts[part]["databases"]}
+    split = read(spider_data.SPLIT)["parts"]
+    names = {db for part in parts for db in split[part]["databases"]}
     (target / "data/database").mkdir(parents=True)
     with zipfile.ZipFile(archive) as source:
         for member, path in [("train_spider.json", "train_spider.json")] + [
