@@ -436,6 +436,10 @@ class ScoreTests(ModelFixture):
         (self.evaluator / "parse.py").write_text("changed")
         self.assertRaisesRegex(ValueError, "official evaluator", scoring.lock, self.folder, self.final, self.evaluator)
         (self.evaluator / "parse.py").write_text("remove_distinct = lambda q: q\n")
+        self.assertRaisesRegex(ValueError, "No official test suites", scoring.lock, self.folder, self.root / "nothing", self.evaluator)
+        with patch.dict(sys.modules, exec_eval=None):
+            self.assertRaisesRegex(ValueError, "does not load", scoring.lock, self.folder, self.final, self.evaluator)
+        self.assertFalse((self.folder / "lock.json").exists())
         scoring.lock(self.folder, self.final, self.evaluator)
         self.assertRaisesRegex(ValueError, "Not finished", scoring.report, self.folder, "spider_dev")
         self.score()

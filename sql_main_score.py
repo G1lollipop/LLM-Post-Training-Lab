@@ -91,6 +91,12 @@ def lock(folder, spider, evaluator, bird=None):
     check(not [k for k in plan["open"] if bird or not k.startswith("bird.")], "The plan still has open numbers")
     for name, sha256 in plan["evaluator"]["files"].items():
         check(checksum(Path(evaluator) / name) == sha256, f"{name} is not the pinned file of the official evaluator")
+    try:                                               # Now, and not after dev was opened. The evaluator needs the package sqlparse.
+        from spider_check import official
+        official(Path(evaluator).resolve())
+    except ImportError as error:
+        raise ValueError(f"The official evaluator does not load: {error}") from error
+    check(any((Path(spider) / "suites").glob("*/*.sqlite")), "No official test suites. Run spider_data.py --suites first")
     if bird:
         check(checksum(Path(bird) / "questions.jsonl") == plan["bird"]["sha256"], "Not the pinned BIRD questions")
         check(checksum(Path(bird) / "databases.zip") == plan["bird"]["databases_sha256"], "Not the pinned BIRD databases")

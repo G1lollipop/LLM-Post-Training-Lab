@@ -47,6 +47,8 @@ Chance to find a true gain, 4,000 simulated trials per row ([`sql_main_simulatio
 
 **BIRD: Mini-Dev of 25 October 2026**, 500 SQLite questions, commit `5b256b5`, CC BY-SA 4.0. [Jin et al.](https://arxiv.org/abs/2601.08778) found errors in 52.8% of the older Mini-Dev, an earlier review 32%. The full dev set was corrected in November 2025, Mini-Dev again after that. I know no error rate for either new version. The two databases shared with Spider train are not in our training. Questions whose correct query breaks our limits are left out before any model runs. **Open:** the hash of the database package.
 
+**Before `lock`:** the official evaluator needs the package `sqlparse`, which the shared Python environment does not have. It can be installed only after the baselines have finished.
+
 ## Compute
 
 One seed **[check]**: `sft` 1.1 h, `grpo` 2.7 h, `more` 2.7 h, starts 0.4 h, together **7 T4 hours** (4.5 to 10).
