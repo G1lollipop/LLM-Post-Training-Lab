@@ -76,7 +76,7 @@ After every update a run is copied to its store: a Modal volume, the Kaggle outp
 
 **Tolerance:** every resumed session first repeats the last update, and stops if the weights differ by more than 2% of that update's length (and by more than a rounding limit of 1e-6). If the state before is lost, it cannot, and the report says so.
 
-**Tested on free Colab T4s, 25 December:** the pinned packages install in about 1.5 minutes and match. A tiny model that stopped twice and moved to a second runtime gave identical weights. 2B-Base in float32 needs 7.6 to 9.6 of 12.7 GiB main memory while it loads, then 7.0 GiB on the card. `sql_main_colab.py` copies every update to this computer, about 40 seconds for 150 MB, so **this computer must stay awake.** Google Drive is not needed. **Not tested:** a real update on a T4, a session of many hours, and Drive.
+**Tested on free Colab T4s, 25 December:** the pinned packages install in about 1.5 minutes and match. A tiny model that stopped twice and moved to a second runtime gave identical weights. 2B-Base in float32 needs 7.6 to 9.6 of 12.7 GiB main memory while it loads, then 7.0 GiB on the card. `sql_main_colab.py` copies every update to this computer, about 40 seconds for 150 MB, so **this computer must stay awake.** The session ends if no answer comes for 10 minutes or no new update for 45. Google Drive is not needed. **Not tested:** a real update on a T4, a session of many hours, and Drive.
 
 ## Next
 

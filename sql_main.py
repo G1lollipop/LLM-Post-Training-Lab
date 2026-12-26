@@ -398,6 +398,8 @@ def build(target, place, lanes, approve, owner=None, after=None, part=1):
     script = (KERNEL.replace("@BUNDLE@", base64.b85encode(packed).decode()).replace("@DIGEST@", hashlib.sha256(packed).hexdigest())
               .replace("@OPTIONS@", repr(dict(options, lanes=lanes))))
     check(len(script) < 800_000, "The script is too large for Kaggle")
+    if place == "colab":                               # `colab exec` passes the code on, so that a pause (75) is not taken for the end.
+        script = script.replace("    sql_main.session(", "    CODES = sql_main.session(") + "sys.exit(max(CODES, key=abs))\n"
     if place != "kaggle":
         target.write_text(script, encoding="utf-8", newline="\n")
         print("Nothing was started.", f"Start: python sql_main_colab.py {target} FOLDER_FOR_THE_RUNS" if place == "colab" else

@@ -296,6 +296,10 @@ class LauncherTests(unittest.TestCase):
         compile(script, "x.py", "exec")
         self.assertIn("sql_main.session(Path(tmp), BEGAN, {'store': '/content/drive/MyDrive/sql-main', 'mount': '/content/drive'", script)
         self.assertIn("{'store': '/content/sql-main', 'hours': 11.5, 'after': '/content/sql-main-input'", (self.root / "y.py").read_text(encoding="utf-8"))
+        script = (self.root / "y.py").read_text(encoding="utf-8")
+        with patch.object(sql_main, "session", return_value=[75]), patch.dict(sys.modules), patch.object(sys, "path", list(sys.path)), self.assertRaises(SystemExit) as stop:
+            exec(compile(script, "y.py", "exec"), {})  # A pause must reach `colab exec` as code 75.
+        self.assertEqual(stop.exception.code, 75)
         meta = read(self.root / "k/kernel-metadata.json")
         self.assertEqual((meta["id"], meta["kernel_sources"], meta["is_private"]), ("me/sql-main-2", ["me/sql-main-1"], True))
 
@@ -480,12 +484,12 @@ class ColabTests(unittest.TestCase):
         good = state.read_bytes()
         for spoil in (lambda: state.write_bytes(good[:10]), state.unlink):
             spoil()
-            self.assertEqual(sql_main_colab.look(self.colab, self.here), 1)
+            self.assertEqual(sql_main_colab.look(self.colab, self.here), (1, 0))
             self.assertEqual(sql_main.manifest_of(self.here / "s201-grpo")["step"], 1)
         state.write_bytes(good)
         (self.here / ".copying").mkdir(exist_ok=True)  # This computer stopped between the two renames.
         (self.here / "s201-grpo").rename(self.here / ".copying/s201-grpo.old")
-        self.assertEqual(sql_main_colab.look(self.colab, self.here), 0)
+        self.assertEqual(sql_main_colab.look(self.colab, self.here), (0, 1))
         self.assertEqual(sql_main.manifest_of(self.here / "s201-grpo")["step"], 2)
 
     def test_an_older_or_other_run_never_replaces_the_copy(self):
@@ -499,29 +503,114 @@ class ColabTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, message, sql_main_colab.mirror, self.colab, "s201-grpo", self.here)
         self.assertEqual(read(self.here / "s201-grpo/manifest.json"), good)
 
-    def test_a_job_from_start_to_stop(self):
-        steps = iter((1, 2, 3))
+    def job(self, poll, code=0):
+        """run() with a stand-in for `colab exec`. Returns its exit code and its text."""
+        script, job, text = self.root / "job.py", Mock(poll=poll, returncode=code), io.StringIO()
+        script.write_text("pass")
+        with patch.object(sql_main_colab.subprocess, "Popen", return_value=job) as start, redirect_stdout(text):
+            found = sql_main_colab.run(script, self.here, "x")
+        self.assertIs(start.call_args[1]["stdin"], subprocess.DEVNULL)         # It must never wait for an answer.
+        self.killed = job.kill.called
+        return found, text.getvalue()
+
+    def poll_of(self, *steps, code=75):
+        steps = iter(steps)
 
         def poll():
             step = next(steps, None)
-            if step is None:
-                return 75
-            self.push(step)
-        job = Mock(poll=poll, returncode=75)
-        script = self.root / "job.py"
-        script.write_text("pass")
-        with patch.object(sql_main_colab.subprocess, "Popen", return_value=job):
-            self.assertEqual(sql_main_colab.run(script, self.here, "x"), 75)
+            return code if step is None else self.push(step)
+        return poll
+
+    def test_a_job_from_start_to_stop(self):
+        self.assertEqual(self.job(self.poll_of(1, 2, 3), 75)[0], 75)
         self.assertEqual((self.fake.log[0], self.fake.log[-1]), ("new", "stop"))
         self.assertEqual(sql_main.manifest_of(self.here / "s201-grpo")["step"], 3)
         self.assertFalse(self.fake.at(sql_main.COLAB_INPUT + ".zip.000").exists())
-        self.fake.broken = {"ls"}                      # Lost: it gives up, keeps the copy, and still stops the runtime.
-        job = Mock(poll=lambda: None)
-        with patch.object(sql_main_colab.subprocess, "Popen", return_value=job), patch.object(sql_main_colab, "FAILURES", 2):
-            self.assertRaisesRegex(ValueError, "The runtime is lost", sql_main_colab.run, script, self.here, "x")
-        self.assertTrue(self.fake.at(sql_main.COLAB_INPUT + ".zip.000").exists())      # This time there was a copy to go on from.
-        self.assertEqual((self.fake.log[-1], sql_main.manifest_of(self.here / "s201-grpo")["step"]), ("stop", 3))
-        job.kill.assert_called_once()
+
+    def test_a_runtime_without_an_answer_is_given_up(self):
+        self.push(1)
+        sql_main_colab.mirror(self.colab, "s201-grpo", self.here)
+        self.fake.broken = {"ls"}
+        with patch.object(sql_main_colab, "LOST", 0):
+            code, text = self.job(lambda: None)
+        self.assertEqual((code, self.killed, self.fake.log[-1]), (1, True, "stop"))
+        self.assertIn("The runtime gave no answer for", text)
+        self.assertTrue(self.fake.at(sql_main.COLAB_INPUT + ".zip.000").exists())                          # There was a copy to go on from.
+        self.assertEqual(sql_main.manifest_of(self.here / "s201-grpo")["step"], 1)
+
+    def test_a_job_without_a_new_update_is_ended_with_its_log(self):
+        self.push(1)
+        (self.remote.folder / "lane-0.log").write_text("waiting")
+        clock = iter(range(0, 10 ** 9, 600))           # Ten minutes for each look at the clock.
+        with patch.object(sql_main_colab.time, "time", lambda: next(clock)):
+            code, text = self.job(lambda: None)
+        self.assertEqual((code, self.killed, self.fake.log[-1]), (1, True, "stop"))
+        self.assertRegex(text, r"No new update for \d+ minutes. The session ends at 45")
+        self.assertRegex(text, r"No new update came for \d+ minutes. This session ends")
+        self.assertEqual((self.here / "x-lane-0.log").read_text(), "waiting")
+        self.assertEqual(sql_main.manifest_of(self.here / "s201-grpo")["step"], 1)
+
+    def test_one_failed_look_after_a_long_sleep_does_not_end_a_healthy_job(self):
+        self.push(1)
+        looks = iter((None, None, (0, 1)))
+        with patch.object(sql_main_colab, "look", lambda *_: next(looks)), patch.object(sql_main_colab, "LOST", 0):
+            polls = iter((None, None, None, 0))
+            self.assertIsNone(sql_main_colab.follow(self.colab, self.here, Mock(poll=lambda: next(polls))))
+
+    def test_a_run_without_its_first_update_does_not_hide_the_pause(self):
+        (self.remote.folder / "lane-0.log").write_text("paused")
+        self.remote.pull("s202-sft", self.root / "other")                      # Only lease.json is there.
+        code, text = self.job(self.poll_of(1), 75)
+        self.assertEqual((code, (self.here / "x-lane-0.log").read_text()), (75, "paused"))
+        self.assertNotIn("Not copied", text)
+        self.assertFalse((self.here / "s202-sft").exists())
+        (self.remote.folder / "s201-grpo/state-001.pt").unlink()               # A real failure is said, and keeps the code too.
+        shutil.rmtree(self.here / "s201-grpo")
+        code, text = self.job(self.poll_of(), 75)
+        self.assertEqual(code, 75)
+        self.assertIn("The last files could not be copied", text)
+        self.assertEqual(self.job(self.poll_of(code=0))[0], 1)
+
+    def test_only_one_loop_uses_a_store(self):
+        self.push(1)
+        sql_main_colab.mirror(self.colab, "s201-grpo", self.here)
+        self.fake.log.clear()
+        # The other loop is another process, as in reality. It holds the lock until its input ends.
+        code = "import sys, sql_main_colab\nwith sql_main_colab.Lock(sys.argv[1]):\n    print('has it', flush=True)\n    sys.stdin.read()"
+        with subprocess.Popen([sys.executable, "-c", code, str(self.here)], cwd=stats.HERE, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as other:
+            self.assertEqual(other.stdout.readline().strip(), "has it")
+            self.assertRaisesRegex(ValueError, "Another loop is using", sql_main_colab.run, "job.py", self.here, "y")
+            self.assertEqual(self.fake.log, [])        # No runtime was started, and nothing was touched.
+            self.assertEqual(sql_main.manifest_of(self.here / "s201-grpo")["step"], 1)
+            other.kill()                               # A crash frees it.
+        self.assertEqual(self.job(self.poll_of(code=0))[0], 0)
+
+    def test_a_half_renamed_copy_is_restored_before_the_upload(self):
+        self.push(1)
+        sql_main_colab.mirror(self.colab, "s201-grpo", self.here)
+        (self.here / ".copying").mkdir(exist_ok=True)
+        (self.here / "s201-grpo").rename(self.here / ".copying/s201-grpo.old")
+        self.assertIn("Gave it s201-grpo", self.job(self.poll_of(code=0))[1])
+
+    def test_the_session_is_stopped_or_the_owner_is_told(self):
+        self.fake.broken = {"new"}                     # The name may belong to another session. That one is not stopped.
+        self.assertRaisesRegex(ValueError, "colab new failed", self.job, lambda: 0)
+        self.assertNotIn("stop", self.fake.log)
+        self.fake.broken = {"stop"}
+        code, text = self.job(self.poll_of(code=0))
+        self.assertEqual((code, self.fake.log.count("stop")), (1, 3))
+        self.assertIn("LOOK YOURSELF", text)
+        self.fake.broken, real = set(), self.fake.run
+
+        def slow(args, **more):
+            if args[1] == "new":
+                raise subprocess.TimeoutExpired(args, 300)
+            self.assertIs(more["stdin"], subprocess.DEVNULL)
+            return real(args, **more)
+        self.fake.log.clear()
+        with patch.object(sql_main_colab.subprocess, "run", slow):             # Maybe there is a runtime now.
+            self.assertRaises(subprocess.TimeoutExpired, self.job, lambda: 0)
+        self.assertEqual(self.fake.log, ["stop"])
 
 
 def entry(seconds, state="done", owner="a", start=0.0):
