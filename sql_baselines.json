@@ -1,8 +1,8 @@
 {
- "experiment": "Greedy scores of untrained models on all fitting held-out questions, on the owner's computer",
+ "experiment": "Greedy scores of untrained models on the held-out questions that the first check has not scored, on the owner's computer",
  "gpu": "RTX 5060",
- "questions": 1057,
- "questions_sha256": "70e3f8e4d09bae579381e32dbf38fcca057cd8d4f6af845fbdd68a6ca5f0643b",
+ "questions": 528,
+ "questions_sha256": "046234efff170e6caaca9bc22f7cb8b6b4fa519c22b7995babc24429f39266be",
  "settings": {
   "sequences": 8,
   "dtype": "bfloat16",

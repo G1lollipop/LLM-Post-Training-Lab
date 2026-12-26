@@ -238,7 +238,7 @@ def summary(records):
     share = lambda some, all_: len(some) / len(all_) if all_ else None
     good = lambda query: query["verdict"] == "same" and query.get("reads_table", True)                             # As for the reward.
     return dict(
-        episodes=len(samples), score=share(right, samples),
+        episodes=len(samples), score=share(right, samples), right=len(right), copied_right=sum(bool(s["copied"]) for s in right),
         # Two other rules, only to compare: the last query of every episode, however it ended, and the query in the last reply.
         last_query_right=share([s for s in samples if s["queries"] and good(s["queries"][-1])], samples),
         block_right=share([s for s in samples if s.get("block_right")], samples),

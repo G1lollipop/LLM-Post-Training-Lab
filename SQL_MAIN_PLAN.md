@@ -57,15 +57,15 @@ Nobody has measured a GRPO update on a T4 or trained with the new prompt. So see
 
 ## Where and when
 
-Kaggle first: about 26 session hours until 2 January 00:00 UTC, two T4s side by side. **Seeds 201 to 204 and the float32 comparison need about 17.5 of them,** each seed on one card. Seed 205 runs on free Colab T4s, which guarantee nothing. If Colab fails, it fits into the Kaggle hours that are left, in about 7. Modal stays a reserve and needs a new yes.
+Kaggle first: about 26 session hours until 2 January 00:00 UTC, two T4s side by side. **Seeds 201 to 204 and the float32 comparison need about 17.5 of them,** each seed on one card. Seed 205 runs on free Colab T4s, which guarantee nothing. If Colab fails, it goes on from its last update and fits into the Kaggle hours that are left, in about 7. Modal stays a reserve and needs a new yes.
 
 | 2026, UTC, if approved on 26 December | |
 |---|---|
-| 26 Dec | Download E13's final answers, then the first Kaggle session (11 h). Local card: new baselines, about 12 h |
+| 26 Dec | Download E13's final answers, then the first Kaggle session (11 h). Local card: new baselines, about 6 h |
 | 27 Dec | Second Kaggle session (about 7 h). Seed 205 on Colab, which needs `size.json` of the first session |
-| 28 to 29 Dec | Local card: held-out questions with the trained models, about 14 h |
+| 28 to 29 Dec | Local card: the 528 held-out questions with the trained models, about 8 h |
 | 30 to 31 Dec | `lock`, then dev: about 25 h with the four baselines |
-| **1 January, at the latest about 4 January** | **Final numbers** |
+| **31 December or 1 January, at the latest about 4 January** | **Final numbers** |
 
 The local hours are estimates. Only 2B-Base with 0 examples is measured, 6.3 s per question.
 

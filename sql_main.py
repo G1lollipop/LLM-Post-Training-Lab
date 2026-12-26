@@ -75,6 +75,12 @@ def lanes_of(values, plan):
 
 # ---- Store: runs that outlive a machine ----
 
+def needs(names):
+    """These runs and those they start from."""
+    names = set(names)
+    return names | {f"{n.split('-')[0]}-{arm}" for n in names for arm in (("grpo", "same") if n.endswith(f"-{COMPARED}") else ("sft",))}
+
+
 def files_of(folder):
     """What belongs to a run. Without the README.md that peft writes: `colab download` changes its Windows line ends, so its hash is never right."""
     return {p.relative_to(folder).as_posix(): p for p in sorted(folder.rglob("*"))
@@ -300,7 +306,7 @@ def limit_for(name, store, plan, deadline=float("inf")):
             updates = found["updates"]
         return plan[phase]["updates"] * updates // plan["grpo"]["updates"]     # `same` keeps exactly the questions of `grpo`.
     if phase == "sft":
-        return None
+        return lambda steps: (size_of(folder), plan["sft"]["updates"])[1]      # It needs no result, but stops after a failed test.
     if name != rule["run"]:
         end = min(time.time() + rule["wait_seconds"], deadline)
         while size_of(folder) is None:                 # Only while the other lane still tests.
@@ -505,6 +511,9 @@ def session(tmp, began, options):
     if options.get("size"):                            # The result of a first test on another machine.
         freeze(store / SIZE, options["size"])
     same_code(store, code)
+    for name, step in options.get("expect", {}).items():                       # A missing input must not start a run again.
+        found = manifest_of(store / name)
+        check(found and found["step"] >= step, f"{name} should be here with update {step}")
     _atomic_json(store / "code.json", code)
     if options.get("mount"):
         room_for(store, sum(map(len, options["lanes"])))
@@ -558,15 +567,15 @@ def script_of(options, packed, place):
     return script
 
 
-def build(target, place, lanes, approve, owner=None, after=(), part=1, hours=11):
+def build(target, place, lanes, approve, owner=None, after=(), part=1, hours=11, datasets=(), expect=None):
     """Write one self-contained script. This uploads and starts nothing. Kaggle: only for sql_main_kaggle.py. `after`: the kernels whose
-    output goes on."""
+    output goes on. `datasets`: runs from the local store. `expect`: the update that a run must have there at least."""
     approved(approve)
     lanes, target = lanes_of(lanes, read(PLAN)), Path(target)
     check(place in ("colab", "drive", "kaggle") and len(lanes) <= (2 if place == "kaggle" else 1), "Colab has one GPU, Kaggle two")
     options = dict(colab=dict(store=COLAB_STORE, hours=11.5, after=COLAB_INPUT),
                    drive=dict(store="/content/drive/MyDrive/sql-main", mount="/content/drive", hours=11.5),
-                   kaggle=dict(store="/kaggle/tmp/sql-main", hours=hours, after="/kaggle/input", pack="/kaggle/working"))[place]
+                   kaggle=dict(store="/kaggle/tmp/sql-main", hours=hours, after="/kaggle/input", pack="/kaggle/working", expect=expect or {}))[place]
     script = script_of(dict(options, lanes=lanes), bundle(), place)
     if place != "kaggle":
         target.write_text(script, encoding="utf-8", newline="\n")
@@ -579,7 +588,7 @@ def build(target, place, lanes, approve, owner=None, after=(), part=1, hours=11)
     (target / "kernel.py").write_text(script, encoding="utf-8", newline="\n")
     (target / "kernel-metadata.json").write_text(json.dumps(dict(
         id=f"{owner}/{slug}", title=slug, code_file="kernel.py", language="python", kernel_type="script", is_private=True, enable_gpu=True,
-        enable_internet=True, machine_shape="NvidiaTeslaT4", dataset_sources=[], competition_sources=[], model_sources=[],
+        enable_internet=True, machine_shape="NvidiaTeslaT4", dataset_sources=[f"{owner}/{name}" for name in datasets], competition_sources=[], model_sources=[],
         kernel_sources=[f"{owner}/{name}" for name in after]), indent=1))
 
 

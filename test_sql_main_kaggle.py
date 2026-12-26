@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+import zipfile
 
 from e10_data import read
 import kaggle_stub
@@ -69,20 +70,105 @@ class KaggleTests(unittest.TestCase):
         self.assertNotIn("secretname", self.printed.getvalue())
         self.assertNotIn("0" * 32, self.printed.getvalue())
 
-    def test_a_start_that_never_arrived_is_repeated_and_a_lost_answer_is_not(self):
-        self.service.fault = lambda method, stage: (429, dict(error=dict(code=429, message="busy"))) if method == "SaveKernel" and stage == "before" else None
+    def fault(self, name=None, status=500, stage="before"):
+        self.service.fault = lambda method, now: (status, dict(error=dict(code=status, message="Permission 'kernels.get' was denied"))) if method == name and now == stage else None
+
+    def test_a_refused_start_is_repeated(self):
+        self.fault("SaveKernel", 429)
         self.assertRaisesRegex(ValueError, "refused the session", self.start)
-        self.service.fault = lambda method, stage: None
+        self.fault()
         self.start()
         self.assertEqual((self.service.pushes, len(list(self.folder.glob("part-*")))), (1, 1))
+
+    def test_an_unclear_start_is_never_repeated_by_itself(self):
+        """Kaggle accepts the session, the answer is lost, and then Kaggle denies the status of a kernel that exists."""
+        self.fault("SaveKernel", 500, "after")
+        self.assertRaisesRegex(ValueError, "did not confirm", self.start)
+        self.fault()
+        self.assertRaisesRegex(ValueError, "part-1 is QUEUED", self.start)
+        claim = self.folder / "part-1/claim.json"
+        for status in (403, 404):
+            self.fault("GetKernelSessionStatus", status)
+            self.assertRaisesRegex(ValueError, "Nobody knows whether part-1 runs", self.start)
+            self.assertRaisesRegex(ValueError, "Wait until an hour", self.start, never_started="part-1")
+            late = dict(read(claim), at=0)
+            before = claim.read_bytes()
+            claim.write_text(json.dumps(late))         # Even with the owner's word, the list of kernels still shows it.
+            self.assertRaises(ValueError, self.start, never_started="part-1")
+            claim.write_bytes(before)
+            self.assertRaisesRegex(ValueError, "denied by Kaggle now", cloud.download, self.api, self.folder)
+        self.assertEqual((self.service.pushes, claim.exists()), (1, True))
+        self.fault()
         self.end(1, 5)
+        cloud.download(self.api, self.folder)          # It ran, and nothing is lost.
+        self.assertEqual(sql_main.status(self.store)["s201-grpo"]["step"], 5)
+
+    def test_a_confirmed_session_with_a_denied_status_stays(self):
+        self.start()
+        self.fault("GetKernelSessionStatus", 403)
+        for word in (None, "part-1"):
+            self.assertRaisesRegex(ValueError, "denies its status now", self.start, never_started=word)
+        self.assertIsNone(cloud.show(self.api, self.folder))
+        self.assertEqual(self.service.pushes, 1)
+
+    def test_a_start_that_never_arrived_needs_the_owners_word(self):
+        self.fault("SaveKernel", 500)
+        self.assertRaisesRegex(ValueError, "did not confirm", self.start)
+        self.fault()
+        self.assertRaisesRegex(ValueError, "--never-started part-1", self.start)
+        claim = self.folder / "part-1/claim.json"
+        (self.folder / "part-1/push.json").unlink()    # The computer stopped before the answer. Just as unclear.
+        self.assertRaisesRegex(ValueError, "--never-started part-1", self.start)
+        claim.write_text(json.dumps(dict(read(claim), at=0)))
+        self.start(never_started="part-1")
+        self.assertEqual(self.service.pushes, 1)
+
+    def test_runs_from_colab_go_along(self):
+        self.start()
+        self.end(1, 8, passed=True, updates=128)
         cloud.download(self.api, self.folder)
-        self.service.fault = lambda method, stage: (500, dict(error="lost")) if method == "SaveKernel" and stage == "after" else None
-        self.assertRaisesRegex(ValueError, "did not confirm", self.start)      # Kaggle has it, but the answer was lost.
-        self.service.fault = lambda method, stage: None
-        pushes = self.service.pushes
-        self.assertRaisesRegex(ValueError, "part-2 is QUEUED", self.start)
-        self.assertEqual(self.service.pushes, pushes)
+        run = self.store / "s205-sft"                  # Colab has copied it here.
+        run.mkdir()
+        (run / "state-003.pt").write_bytes(b"colab")
+        (run / "manifest.json").write_text(json.dumps(dict(step=3, code="c", at="", files={"state-003.pt": hashlib.sha256(b"colab").hexdigest()})))
+        self.start()                                   # The lanes of the plan do not need seed 205.
+        self.assertFalse(self.service.datasets)
+        self.end(2, 9)
+        cloud.download(self.api, self.folder)
+        with patch.object(cloud, "DATASET_LOOKS", 0):
+            self.fault("GetDatasetMetadata", 500)      # Not ready, or not surely private: nothing starts.
+            self.assertRaisesRegex(ValueError, "not ready", self.start, lanes=["s205-sft,s205-grpo"])
+            self.fault()
+            self.assertEqual(self.service.pushes, 2)
+            self.start(lanes=["s205-sft,s205-grpo"])
+        (name, data), = self.service.datasets.items()  # Made once, private, with only the run that is needed.
+        self.assertTrue(data["private"])
+        body = self.service.kernels["secretname/sql-main-3"]["body"]
+        self.assertEqual(body["datasetDataSources"], [name])
+        self.assertIn("'expect': {'s205-sft': 3}", body["text"])
+        with zipfile.ZipFile(data["files"]["runs.zip"]) as archive:
+            self.assertEqual({n.split("/")[0] for n in archive.namelist()}, {"s205-sft", "size.json"})
+        self.assertNotIn("secretname", self.printed.getvalue())
+        target = self.root / "session"                 # What the session does with it.
+        target.mkdir()
+        source = self.root / "input"
+        source.mkdir()
+        (source / "runs.zip").write_bytes(data["files"]["runs.zip"].read_bytes())
+        sql_main.gather(source, target)
+        self.assertEqual(sql_main.status(target)["s205-sft"]["step"], 3)
+
+    def test_no_error_names_the_account(self):
+        self.start()
+        self.end(1, 8)
+        self.api.kernels_output = Mock(side_effect=OSError("https://x/secretname/sql-main-1"))
+        with self.assertRaises(ValueError) as error:
+            cloud.download(self.api, self.folder)
+        self.assertNotIn("secretname", str(error.exception))
+        broken = self.root / "runs.zip"
+        with zipfile.ZipFile(broken, "w") as archive:
+            archive.writestr("s201-grpo/manifest.json", "{}")
+        self.assertRaisesRegex(ValueError, "Repeat the download", cloud.whole, broken)
+        self.assertFalse(broken.exists())
 
     def test_nothing_starts_without_approval_e13_hours_or_the_first_test(self):
         self.assertRaisesRegex(ValueError, "owner's yes", cloud.start, self.api, self.folder, "0", None, e13_done=True)

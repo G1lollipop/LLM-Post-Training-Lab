@@ -171,7 +171,8 @@ def judged(plan, steps):
     steps = steps[:rule["updates"]]
     check(len(steps) == rule["updates"], "The test is not complete")
     seconds, reserved = sum(s["seconds"] for s in steps) / len(steps), max(s["reserved"] for s in steps) / 2 ** 30
-    mixed, copied = (sum(s[k] or 0 for s in steps) / len(steps) for k in ("mixed", "right_copied"))
+    mixed = sum(s["mixed"] for s in steps) / len(steps)                        # Every update has the same number of groups.
+    copied = sum(s["copied_right"] for s in steps) / max(1, sum(s["right"] for s in steps))                # Of all right answers together.
     updates = next((size["updates"] for size in rule["sizes"] if seconds <= size["seconds"]), None)
     reasons = [text for bad, text in (
         (not all(math.isfinite(s["grad_norm"]) for s in steps), "a gradient is not finite"),

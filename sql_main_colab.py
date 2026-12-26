@@ -20,7 +20,7 @@ import time
 import zipfile
 
 from e10_data import check, checksum, read
-from sql_main import COLAB_INPUT, COLAB_STORE, SIZE, WORST, copy, manifest_of, pack
+from sql_main import COLAB_INPUT, COLAB_STORE, SIZE, WORST, copy, manifest_of, needs, pack
 
 EVERY = 30                     # Seconds between two looks. An update takes minutes.
 PART = 16 * 2 ** 20            # Bytes of one upload. 300 MB at once ended in a timeout.
@@ -136,7 +136,7 @@ def needed(script):
     """The runs of the job and those they start from, or None if the file does not say it."""
     found = re.search(r"'lanes': (\[\[.*?\]\])", Path(script).read_text(encoding="utf-8"))
     names = {n for lane in ast.literal_eval(found[1]) for n in lane} if found else None
-    return names and names | {f"{n.split('-')[0]}-{arm}" for n in names for arm in (("grpo", "same") if n.endswith("-float32") else ("sft",))}
+    return names and needs(names)
 
 
 def give(colab, path):

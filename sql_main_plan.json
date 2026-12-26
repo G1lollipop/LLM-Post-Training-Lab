@@ -79,7 +79,7 @@
   "reserved_gib": 14.0,
   "mixed": 0.2,
   "right_copied": 0.05,
-  "wait_seconds": 2700,
+  "wait_seconds": 5400,
   "sizes": [
    {
     "updates": 128,

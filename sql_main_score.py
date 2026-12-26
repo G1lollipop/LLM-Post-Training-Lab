@@ -207,15 +207,6 @@ def final_tasks(folder, name, runner):
     return tasks
 
 
-def unseen(plan, tasks, seen):
-    """The second test: held-out questions that the first check has not scored, also not in other words. The others have shaped the design,
-    and only the comparison with float32 uses them."""
-    known = {(t["db_id"], t["query"]) for t in seen}
-    left = [t for t in tasks if (t["db_id"], t["query"]) not in known]
-    check(len(left) == plan["held_out"]["questions"] and ids_hash(left) == plan["held_out"]["sha256"], "The unseen held-out questions differ from the plan")
-    return dict(questions=[t["id"] for t in left], left_out=[t["id"] for t in tasks if (t["db_id"], t["query"]) in known])
-
-
 # ---- Scoring ----
 
 def score(folder, need_gpu=True):
@@ -227,12 +218,18 @@ def score(folder, need_gpu=True):
         with Runner() as runner:
             tok = load_tokenizer(folder / "models/base")
             tasks, examples = local.questions(program, config, tok, runner)
-            freeze(Path(folder) / "held_out-questions.json", unseen(plan, tasks, program.seen_held_out(read(program.PLAN), tok, runner)))
+            check(len(tasks) == plan["held_out"]["questions"] and ids_hash(tasks) == plan["held_out"]["sha256"], "The unseen held-out questions differ from the plan")
+            freeze(Path(folder) / "held_out-questions.json", dict(questions=[t["id"] for t in tasks], left_out=[]))
             for seed in plan["seeds"]:
                 for arm in arms_of(plan, seed):
                     adapter = folder / "adapters" / f"s{seed}-{arm}"
                     if adapter.exists():
                         local.score_part(out / "held_out" / adapter.name, adapter.name, folder / "models/base", adapter, tasks, config["settings"], runner)
+            # Only for number_formats(): the pair that is also scored in float32, on the same questions of the first check.
+            pair = [p for arm in ("grpo", "same") if (p := folder / "adapters" / f"s{plan['float32']['seed']}-{arm}").exists()]
+            seen = program.seen_held_out(read(program.PLAN), tok, runner) if pair else []
+            for adapter in pair:
+                local.score_part(out / "formats" / adapter.name, f"formats {adapter.name}", folder / "models/base", adapter, seen, config["settings"], runner)
         if not final:
             print("The held-out questions are done. The final sets are locked away.")
             return
@@ -391,8 +388,8 @@ def number_formats(folder, plan):
         name, there_ = f"s{rule['seed']}-{arm}", folder / "float32" / arm
         check(read(there_ / "settings.json")["adapter"] == checksum(folder / "adapters" / name / "adapter_model.safetensors"), f"float32 was scored with another {name}")
         rows = {r["id"]: r["samples"][0]["reward"] for r in records_of(there_, rule["questions"]) or ()}
-        mine = {r["id"]: r["samples"][0]["reward"] for r in records_of(folder / "results/held_out" / name) or ()}
-        check(rows and rows.keys() <= mine.keys(), f"The two formats have different questions for {name}")
+        mine = {r["id"]: r["samples"][0]["reward"] for r in records_of(folder / "results/formats" / name) or ()}
+        check(rows and rows.keys() == mine.keys(), f"The two formats have different questions for {name}")
         scores[arm] = dict(float32=sum(rows.values()) / len(rows), bfloat16=sum(mine[i] for i in rows) / len(rows), changed=sum(rows[i] != mine[i] for i in rows))
     gap = {k: scores["grpo"][k] - scores["same"][k] for k in ("float32", "bfloat16")}
     shift = gap["bfloat16"] - gap["float32"]

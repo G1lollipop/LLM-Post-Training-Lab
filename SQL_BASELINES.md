@@ -8,9 +8,9 @@
 > - **New:** the official 2B is scored with 0 and with 3 examples, so there are four parts.
 > - **Ready to start again** in a new folder. `--from` copies the pinned files of the old folder after a hash check, instead of 9 GB from the network.
 
-The job scores four untrained models greedily on **all 1,057 fitting held-out questions**: Qwen3.5-2B-Base with 0 and with 3 examples, and the official Qwen3.5-2B without thinking, also with 0 and with 3 examples. Prompts, episode rules, scorer, model pins and the 3 examples are those of the check in [SQL_AGENT.md](SQL_AGENT.md). Inference only.
+The job scores four untrained models greedily on **the 528 held-out questions that the first check has not scored** (of 1,057 that fit), the second test of [SQL_MAIN_PLAN.md](SQL_MAIN_PLAN.md): Qwen3.5-2B-Base with 0 and with 3 examples, and the official Qwen3.5-2B without thinking, also with 0 and with 3 examples. Prompts, episode rules, scorer, model pins and the 3 examples are those of the check in [SQL_AGENT.md](SQL_AGENT.md). Inference only.
 
-**These numbers are in bfloat16,** because 2B in float32 does not fit 8 GB. The check uses float32 and other batches, and keeps its own 300-question baselines. **A trained model that is compared with these numbers must be scored in the same setting:** the same number format, batches and code, on this computer. The report also gives the score on the 300 questions of the check, which shows how much the setting matters.
+**These numbers are in bfloat16,** because 2B in float32 does not fit 8 GB. The check uses float32 and other batches, and keeps its own 300-question baselines. **A trained model that is compared with these numbers must be scored in the same setting:** the same number format, batches and code, on this computer.
 
 ## Pause and continue
 
@@ -39,7 +39,7 @@ The job scores four untrained models greedily on **all 1,057 fitting held-out qu
 
 | | Estimate |
 |---|---|
-| Time for all four parts | **about 12 hours, range 7 to 20**: 1.9 for 2B-Base with 0 examples (measured with the old prompt), 4.2 with 3 examples, 1.2 and 4.2 for the official model |
+| Time for all four parts | **about 6 hours, range 3.5 to 10**: 0.9 for 2B-Base with 0 examples (measured with the old prompt), 2.1 with 3 examples, 0.6 and 2.1 for the official model |
 | Peak GPU memory | **about 4.8 GiB calculated, 5.2 at most,** plus some hundred MB for CUDA itself |
 | Lost by one pause | the current batch, at most 2 minutes, and about 2 minutes to start again |
 | Disk | about 10 GB |
