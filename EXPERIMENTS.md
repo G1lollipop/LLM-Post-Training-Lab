@@ -1,6 +1,6 @@
 # Experiment log
 
-The full account of experiments E0 to E6, a summary of E7 to E9, the E10 replication, the official test evaluation, and the synthetic optimizer benchmark. Start with the [README](README.md) for the question, the headline results and installation. The [E7-E9 report](OVERNIGHT.md) covers the overnight run in detail, and the [roadmap](ROADMAP.md) reviews the evidence and plans the next experiment.
+The full account of experiments E0 to E6, a summary of E7 to E9, the E10 replication, the official test evaluation, and the synthetic optimizer benchmark. E11 to E14 have their own pages, linked in the table below. Start with the [README](README.md) for the question, the headline results and installation. The [E7-E9 report](OVERNIGHT.md) covers the overnight run in detail, and the [roadmap](ROADMAP.md) lists the decisions and the next experiments.
 
 **Data.** Scores for E0 to E10 are on questions held out from the GSM8K train file. Both development slices were reused many times. E10 adds 2,048 fresh questions from the same file. The [official test split](#official-gsm8k-test-split) was used once, after E10. Statements in earlier sections that it was unused were true at that time.
 
@@ -18,8 +18,33 @@ The full account of experiments E0 to E6, a summary of E7 to E9, the E10 replica
 | [E7-E9](#e7-e9--cold-start-extended-grpo-and-kl) | What do a longer run and a KL penalty change? | 93 of 192 after 64 updates (p = .248), and no established KL benefit |
 | [E10](#e10--does-the-grpo-gain-replicate) | Does the 64-update GRPO gain hold up in new runs? | Replicated: +6.09 points on 2,048 fresh questions, 95% interval +4.56 to +7.62, with 11% longer answers |
 | [Official test](#official-gsm8k-test-split) | Does the gain hold on the official test split? | Replicated: +6.34 points on 1,319 questions, 95% interval +4.12 to +8.55, with 9% longer answers |
+| [E11](E11_ANALYSIS.md) | Why are answers longer after GRPO? | Qwen3.5-0.8B, exploratory analysis of the E10 answers: +11.1 tokens (11.2%), 95% interval +6.7 to +15.5. Mostly extra calculation steps, not repetition. No length or repetition penalty |
+| [E12](E12_RESULTS.md) | What do a calculator, supervised traces and GRPO each add? | Qwen3.5-0.8B on generated word problems: GRPO improves on the traces, +13.6 points on hard tasks, 95% interval +0.5 to +26.6. Not clearly more than 64 further supervised updates: +3.1 points, -16.4 to +22.6 |
 | [E13](E13_RESULTS.md) | Is online GRPO better than learning only from correct samples? | Qwen3.5-2B at a shared rate of 3e-5: inconclusive, +1.5 points on new SQL structures, 95% interval -3.3 to +6.2 |
 | [E14](E14_RESULTS.md) | More query structures, or more examples of the same ones? | Qwen3.5-0.8B: structures help more, +14.4 points on unseen SQL structures, 95% interval +7.5 to +21.3 |
+
+## First runs side by side
+
+One training run per method, all on Qwen3.5-0.8B. The sections below describe each run.
+
+![Correct answers out of 192: original 66, SFT-3000 86, SFT-7217 86, DPO 86, GRPO with 8 updates 83, GRPO with 64 updates 93](results_summary.svg)
+
+| Model | Primary slice (192) | Secondary slice (64) | Gains / losses vs SFT-3000 (192) | Exact paired p | Tokens generated (192) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original Qwen3.5-0.8B | 66 (34.4%) | 25 | 21 / 41 | .015 | 29,654 |
+| **SFT, 3,000 examples** | **86 (44.8%)** | 32 | reference | | 20,199 |
+| SFT, 7,217 examples | 86 (44.8%) | 29 | 18 / 18 | 1.0 | 20,367 |
+| SFT-3000, then DPO on 65 pairs | 86 (44.8%) | 32 | 9 / 9 | 1.0 | 19,736 |
+| SFT-3000, then GRPO, 8 updates | 83 (43.2%) | 28 | 6 / 9 | .607 | 21,422 |
+| SFT-3000, then GRPO, 64 updates | 93 (48.4%) | 33 | 17 / 10 | .248 | 23,572 |
+
+Scores count exactly correct final answers with greedy decoding. Gains are questions a model solves and SFT-3000 misses. The p-values are exact McNemar tests, not adjusted for multiple comparisons.
+
+A short SFT run gave the clearest gain here: 41 questions gained and 21 lost against the original model. The 93 from GRPO (E8) was one training run, was not statistically significant, and used 16.7% more generated tokens. That is why [E10](#e10--does-the-grpo-gain-replicate) repeated it.
+
+- Both slices were reused many times, and the methods saw different amounts of data and compute. The table does not rank the algorithms.
+- A correct final number does not show that the reasoning is correct.
+- Scores from the A10 and the laptop are not mixed. SFT-3000 scored 86 of 192 on the laptop and 85 on the A10.
 
 ## GSM8K development baseline
 
@@ -360,6 +385,21 @@ The [morning report](OVERNIGHT.md) links [aggregate results](night_results.json)
 | E8. What changes after 64 updates? | Strict scores at 8, 16, 32 and 64 updates were 88, 85, 83 and 93 out of 192. The final comparison with SFT-3000 (86) had 17 gains and 10 losses, exact McNemar p = .248. |
 | E9. Does KL help at 16 updates? | Positive coefficients scored 87-88 versus 85 for beta zero. A supplemental same-seed zero-penalty repeat also scored 88. These differences do not establish a KL benefit. |
 
+### What changed at step 64?
+
+The rows follow SFT-3000 predictions into E8, on the 192 primary questions. They come from raw predictions that stay local. To rebuild them, match the six batch files in each of `results/validation/3000` and `results/overnight/20261218T0610Z/control/eval192-64-1` by question SHA-256. Classify strict correctness first, then a parsed wrong answer, then missing predictions by cap status.
+
+| SFT outcome | E8 correct | E8 valid wrong | E8 capped invalid | E8 other invalid | Total |
+|---|---:|---:|---:|---:|---:|
+| Correct | 76 | 9 | 1 | 0 | 86 |
+| Valid wrong | 17 | 71 | 9 | 0 | 97 |
+| Capped invalid | 0 | 3 | 5 | 1 | 9 |
+| Total | 93 | 83 | 15 | 1 | 192 |
+
+All 17 gains came from valid wrong answers. Only one of ten losses hit the cap. Fixing formatting alone would leave nine regressions unexplained.
+
+Generated tokens rose from 20,199 to 23,572 (+16.7%) at the same 384-token cap. That is 4.26 and 3.95 correct answers per 1,000 generated tokens, so the higher score came with lower token efficiency.
+
 ### Reproduce the overnight run
 
 Use the [Windows environment](README.md#install) with the pinned local model, train file, E1 adapters, v3 manifest and both SFT-3000 greedy baselines. The supervisor restricts execution to GPU 0 on an RTX 5060 Laptop. Start in a fresh run directory. The same command resumes interrupted work within its original eight-hour window. Check for surviving workers before resuming. The last 30 minutes are reserved for verification. Source or input changes invalidate the frozen plan.
@@ -402,7 +442,7 @@ E8 took SFT-3000 from 86 to 93 of 192 in one training run (p = .248). E10 repeat
 
 Change is in percentage points. The mean row divides total correct answers by total tokens. The standard error is 0.75 points from questions and 0.21 points from training seeds. The five changes have a standard deviation of 0.46 points.
 
-**Longer answers.** Every run generated more tokens than SFT-3000, by 7% to 17% and 11% on average. Seeds 46 and 47 had more capped answers and fewer valid final lines than SFT-3000. Seeds 43, 44 and 45 had fewer capped answers and more valid lines. Seed 46 solved fewer questions per token than SFT-3000. The mean number of valid final lines is almost unchanged (1,975.6 against 1,977), so more valid lines do not explain the net gain.
+**Longer answers.** Every run generated more tokens than SFT-3000, by 7% to 17% and 11% on average. Seeds 46 and 47 had more capped answers and fewer valid final lines than SFT-3000. Seeds 43, 44 and 45 had fewer capped answers and more valid lines. Seed 46 solved fewer questions per token than SFT-3000. The mean number of valid final lines is almost unchanged (1,975.6 against 1,977), so more valid lines do not explain the net gain. Correct answers per token were slightly higher on average.
 
 ### Secondary sets
 
@@ -479,7 +519,7 @@ The interval for one comparison decides the verdict. The two secondary intervals
 
 **Format.** The GRPO gain is +6.34 points under both scores, so it does not come from cleaner final lines. The SFT gain falls from 11.52 to 10.08 points under the lenient score, so a small part of it is format.
 
-**Length.** GRPO answers were 7% to 13% longer than SFT-3000 answers, 9% on average. The original model wrote the longest answers and hit the cap on 220 questions. A longer cap could raise its score. This was not tested.
+**Length.** GRPO answers were 7% to 13% longer than SFT-3000 answers, 9% on average. All five runs still solved slightly more questions per token. The original model wrote the longest answers and hit the cap on 220 questions. A longer cap could raise its score and narrow the SFT gain. This was not tested.
 
 ### Overlap with the train file
 

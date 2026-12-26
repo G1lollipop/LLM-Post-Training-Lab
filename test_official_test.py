@@ -78,8 +78,7 @@ class ResultTests(unittest.TestCase):
         cards = {p.name: p for p in Path("model_cards").glob("*.md")}
         sft, grpo = (cards[f"Qwen3.5-0.8B-GSM8K-{k}-LoRA.md"] for k in ("SFT", "GRPO"))
         published, ours = "grpo-e8-seed-42", "| **This adapter ("
-        names = {Path("README.md"): dict(labels, **{published: "| Published GRPO adapter"}),
-                 Path("EXPERIMENTS.md"): dict(labels, **{published: "| Published GRPO adapter"}),
+        names = {Path("EXPERIMENTS.md"): dict(labels, **{published: "| Published GRPO adapter"}),
                  grpo: dict(labels, **{published: ours}), sft: {"original": labels["original"], "sft-3000": ours}}
         primary = data["primary"]
         for path, rows in names.items():
@@ -95,10 +94,9 @@ class ResultTests(unittest.TestCase):
                     self.assertEqual([c.strip() for c in line.split("|")[2:-1]], [
                         f"{m['correct']:,} ({m['accuracy']:.1%})", *change, f"{m['lenient_correct']:,}", f"{m['valid']:,}",
                         str(m["capped"]), f"{m['mean_tokens']:.1f}", f"{m['correct_per_1000_tokens']:.2f}"])
-        for path in ("README.md", "EXPERIMENTS.md"):
-            text = Path(path).read_text(encoding="utf-8")
-            for r in (*data["secondary"].values(), *data["lenient_descriptive"].values()):
-                self.assertIn(f"{100 * r['low']:+.2f} to {100 * r['high']:+.2f}", text)
+        text = Path("EXPERIMENTS.md").read_text(encoding="utf-8")
+        for r in (*data["secondary"].values(), *data["lenient_descriptive"].values()):
+            self.assertIn(f"{100 * r['low']:+.2f} to {100 * r['high']:+.2f}", text)
 
 
 class ImageTests(unittest.TestCase):

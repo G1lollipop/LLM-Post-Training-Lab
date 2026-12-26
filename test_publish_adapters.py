@@ -255,7 +255,7 @@ class ReleaseTests(unittest.TestCase):
         for (name, run), delta in zip(fresh["runs"].items(), fresh["seed_deltas"]):
             rows[f"GRPO, seed {name[-2:]}"] = run, [f"{100 * delta:+.2f}", f"{run['gains']} / {run['losses']}"]
         interval = f"{100 * fresh['low']:+.2f} to {100 * fresh['high']:+.2f}"
-        for path in (pub.RELEASES["grpo"].card, pub.ROOT / "README.md", pub.ROOT / "EXPERIMENTS.md"):
+        for path in (pub.RELEASES["grpo"].card, pub.ROOT / "EXPERIMENTS.md"):
             text = path.read_text(encoding="utf-8")
             self.assertIn(interval, text)
             table = text.split("| Model | Correct (of 2,048)")[1].splitlines()
