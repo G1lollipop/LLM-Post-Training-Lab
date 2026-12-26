@@ -3,7 +3,6 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -30,7 +29,7 @@ class StepTests(ModelFixture):
         cls.plan = read(repair.PLAN)
         cls.plan.update(card="cpu")
         cls.plan["training"].update(updates=2, batch=2, lr=1e-3)
-        cls.plan["questions"].update(held_out=3)
+        cls.plan["questions"].update(held_out=3, attempts=[4, 10])
         for name in ("scores", "attempts"):
             cls.plan[name]["sequences"] = 2
         cls.plan["sampled"].update(sequences=4, group=4)
@@ -85,6 +84,7 @@ class StepTests(ModelFixture):
         self.assertEqual(saved["questions"], [t["id"] for t in self.pools["attempts"]])
         self.assertTrue(saved["failed"] and all(x["sql"] == BAD for x in saved["failed"]))
         self.assertEqual(set(found["rules"]), set(self.plan["go"]))
+        self.assertEqual(found["unfinished"], {})
         self.assertFalse([n for n, r in found["rules"].items() if r["verdict"] == "incomplete" and n != "another_query_after_a_failure"])
         first, second = (read(folder / n / "settings.json") for n in repair.TRAININGS)
         self.assertNotIn("attempts_sha256", first)
@@ -146,6 +146,7 @@ class StepTests(ModelFixture):
         self.go("off", store)
         folder = store / repair.RUN
         found = read(folder / "report.json")
+        self.assertEqual(found["unfinished"], {})
         self.assertFalse((folder / "attempts").exists() or (folder / "corrections.json").exists() or "attempts_sha256" in read(folder / "traces/settings.json"))
         self.assertEqual((found["corrections"], set(found["rules"])), (False, {"memory_limit", "greedy_score", "mixed_questions", "reserved_gib"}))
 
@@ -176,15 +177,16 @@ class ReportTests(unittest.TestCase):
         for i in range(100):                           # The other changes, and as many mixed groups as wanted.
             if right <= i < mixed:
                 samples[i][3] = sample(1)
-        parts = {"trained-sampled": samples, "trained-greedy": [[sample(int(i < greedy))] for i in range(100)]}
+        parts = {"trained-sampled": samples, "trained-greedy": [[sample(int(i < greedy))] for i in range(100)],
+                 "first-greedy": [[sample(0)] for _ in range(100)], "attempts": [[sample(0)] for _ in range(384)]}
         for name, rows in parts.items():
             (folder / name).mkdir()
             (folder / name / "batch-001.json").write_text(json.dumps(dict(records=[dict(id=str(i), samples=s) for i, s in enumerate(rows)], seconds=400, peak=2 ** 30, reserved=reserved * 2 ** 30)))
         for name in repair.TRAININGS:
             (folder / name).mkdir()
-            (folder / name / "metrics.json").write_text(json.dumps(dict(steps=[dict(seconds=80, loss=1, peak=1, reserved=1)])))
+            (folder / name / "metrics.json").write_text(json.dumps(dict(steps=[dict(seconds=80, loss=1, peak=1, reserved=1)] * 8)))
         (folder / "update").mkdir()
-        (folder / "update/update.json").write_text(json.dumps(dict(longest=dict(seconds=64, all_tokens=64000, peak=1, reserved=1))))
+        (folder / "update/update.json").write_text(json.dumps(dict(longest=dict(episodes=32, seconds=64, all_tokens=64000, peak=1, reserved=1))))
         (folder / "memory.json").write_text(json.dumps(dict(passed=True)))
         (folder / "corrections.json").write_text(json.dumps(dict(questions=[], failed=[{}] * plan["go"]["failed_attempts"]["min"])))
         return folder
@@ -207,9 +209,45 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual([n for n, v in values(**{**passing, **change}).items() if v != "pass"], [rule])
 
     def test_an_unfinished_check_has_no_verdict(self):
-        folder = self.folder(other=6, right=16)
-        shutil.rmtree(folder / "update")
-        self.assertEqual(repair.report(folder)["verdict"], "incomplete")
+        whole = self.folder(other=6, right=16)
+        self.assertEqual((repair.report(whole)["verdict"], repair.report(whole)["unfinished"]), ("go", {}))
+
+        def steps(count):
+            return lambda data: dict(data, steps=data["steps"][:count])
+
+        def rows(change):
+            return lambda data: dict(data, records=change(data["records"]))
+        fewer = rows(lambda r: [dict(x, samples=x["samples"][:2]) for x in r])
+        one_short = rows(lambda r: r[:-1] + [dict(r[-1], samples=r[-1]["samples"][:-1])])
+        twice = rows(lambda r: r[:-1] + r[:1])
+        cases = [(n, f"{n}/metrics.json", steps(count)) for n in repair.TRAININGS for count in (0, 3)]
+        cases += [(n, f"{n}/metrics.json", None) for n in repair.TRAININGS]
+        cases += [(n, f"{n}/batch-001.json", change) for n in ("first-greedy", "attempts", "trained-greedy", "trained-sampled") for change in (None, one_short, twice)]
+        cases += [("trained-sampled", "trained-sampled/batch-001.json", fewer), ("update", "update/update.json", None),
+                  ("update", "update/update.json", lambda data: dict(longest=dict(data["longest"], episodes=16))), ("corrections", "corrections.json", None)]
+        for number, (name, path, change) in enumerate(cases):
+            with self.subTest(name=name, number=number):
+                good = (whole / path).read_bytes()
+                (whole / path).unlink() if change is None else (whole / path).write_text(json.dumps(change(json.loads(good))))
+                found = repair.report(whole)
+                self.assertEqual((found["verdict"], list(found["unfinished"])), ("incomplete", [name]))
+                (whole / path).write_bytes(good)
+        for name in repair.TRAININGS:                  # Also if it failed after its last update.
+            for count in (3, 8):
+                path = whole / name / "metrics.json"
+                good = path.read_bytes()
+                path.write_text(json.dumps(steps(count)(json.loads(good))))
+                (whole / name / "failed.json").write_text(json.dumps(dict(error="Nonfinite weights")))
+                found = repair.report(whole)
+                self.assertEqual(found["verdict"], "incomplete")
+                self.assertIn("Nonfinite weights", found["unfinished"][name])
+                (whole / name / "failed.json").unlink()
+                path.write_bytes(good)
+        self.assertEqual(repair.report(whole)["verdict"], "go")
+
+    def test_an_empty_folder_has_no_verdict(self):
+        found = repair.report(Path(self.enterContext(TemporaryDirectory())))
+        self.assertEqual((found["verdict"], len(found["unfinished"])), ("incomplete", 8))
 
 
 class BuildTests(unittest.TestCase):

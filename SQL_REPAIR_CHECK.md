@@ -33,6 +33,8 @@ The times are from the first check. The GRPO update was never measured.
 - **The comparison is not clean:** the first check had 32 updates and 84 sampled questions in groups of 8. This one has 16 updates, 100 questions and groups of 4. The limits say whether RL has something to train on, not whether the corrections caused it.
 - **The 100 questions were already scored** in the first check, and its results led to this design. They are not part of the second test of the main experiment.
 
+- **An incomplete run is never a "go".** The report lists every part that is missing, failed or not whole.
+
 ## Start, only after the yes and a review
 
 ```

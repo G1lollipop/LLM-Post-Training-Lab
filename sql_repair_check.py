@@ -122,11 +122,38 @@ def work(root, store, models, deadline):
         raise SystemExit(code)
 
 
+def unfinished(folder, plan, records):
+    """Every part that is missing, failed or not whole, with the reason. The verdict is never "go" while there is one."""
+    found, held_out, group = {}, plan["questions"]["held_out"], plan["sampled"]["group"]
+    for name in TRAININGS:
+        path, wanted = folder / name / "metrics.json", plan["training"]["updates"]
+        done = len(read(path)["steps"]) if path.exists() else 0
+        if (folder / name / "failed.json").exists():
+            found[name] = f"The training failed after {done} of {wanted} updates: {read(folder / name / 'failed.json')['error']}"
+        elif done != wanted:
+            found[name] = f"{done} of {wanted} updates"
+    parts = {"first-greedy": (held_out, 1), "trained-greedy": (held_out, 1), "trained-sampled": (held_out, group)}
+    if plan["corrections"]["on"]:
+        start, end = plan["questions"]["attempts"]
+        parts["attempts"] = end - start, 1
+        if not (folder / "corrections.json").exists():
+            found["corrections"] = "There is no corrections.json"
+    for name, (questions_, samples) in parts.items():
+        rows = records.get(name, [])
+        whole = {r["id"] for r in rows if len(r["samples"]) == samples}
+        if not len(whole) == len(rows) == questions_:
+            found[name] = f"{len(whole)} of {questions_} questions have {samples} samples, in {len(rows)} records"
+    path, wanted = folder / "update/update.json", plan["update"]["batch"] * group
+    done = read(path)["longest"]["episodes"] if path.exists() else 0
+    if done != wanted:
+        found["update"] = f"{done} of {wanted} episodes"
+    return found
+
+
 def report(folder, plan=None):
-    """Everything measured so far, and the verdict. sql_main_stats.numbers() reads it."""
+    """Everything measured so far, and the verdict. sql_main_stats.numbers() reads it. A part that is not whole gives no value."""
     plan, scores, memory_used, records = plan or read(PLAN), {}, {}, {}
     on = plan["corrections"]["on"]
-    wanted = {"first-greedy": plan["questions"]["held_out"], "trained-greedy": plan["questions"]["held_out"], "trained-sampled": plan["questions"]["held_out"]}
     for name in ("first-greedy", "attempts", "trained-greedy", "trained-sampled"):
         parts = program.batches(folder, name)
         if parts:
@@ -135,13 +162,15 @@ def report(folder, plan=None):
                                 repair=sql_agent.repair(records[name]), **program.memory_gib(parts))
             memory_used[name] = scores[name]["reserved_gib"]
     saved = lambda path: read(folder / path) if (folder / path).exists() else None
-    times, trained = {}, {n: found["steps"] for n in TRAININGS if (found := saved(f"{n}/metrics.json"))}
+    missing = unfinished(folder, plan, records)
+    trained_whole = not missing.keys() & set(TRAININGS)
+    times, trained = {}, {n: found["steps"] for n in TRAININGS if (found := saved(f"{n}/metrics.json")) and found["steps"]}
     for name, done in trained.items():
         times["trace_update_seconds" if name == "traces" else "first_update_seconds"] = sum(s["seconds"] for s in done) / len(done)
         times[f"{name}_loss"] = [round(s["loss"], 4) for s in done]
         memory_used[name] = program.memory_gib(done)["reserved_gib"]
-    greedy, sampled = (scores[n] if n in scores and scores[n]["questions"] == wanted[n] else None for n in ("trained-greedy", "trained-sampled"))
-    update, memory, corrections = saved("update/update.json"), saved("memory.json"), saved("corrections.json")
+    greedy, sampled = (scores[n] if trained_whole and n not in missing else None for n in ("trained-greedy", "trained-sampled"))
+    update, memory, corrections = None if "update" in missing else saved("update/update.json"), saved("memory.json"), saved("corrections.json")
     if update:
         memory_used["update"] = program.memory_gib(list(update.values()))["reserved_gib"]
     if sampled:
@@ -151,14 +180,14 @@ def report(folder, plan=None):
             mean = sum(s["length"] for r in records["trained-sampled"] for s in r["samples"]) / sampled["episodes"]
             times["update_seconds"] = update["longest"]["seconds"] / update["longest"]["all_tokens"] * mean * plan["update"]["batch"] * plan["sampled"]["group"]
     after = sampled and sampled["repair"]
-    values = dict(memory_limit=memory and memory["passed"], failed_attempts=corrections and len(corrections["failed"]),
+    values = dict(memory_limit=memory and memory["passed"], failed_attempts=len(corrections["failed"]) if corrections and not missing.keys() & {"first", "attempts"} else None,
                   another_query_after_a_failure=after and (after["then_tried_another"] / after["failed"] if after["failed"] else None),
                   repaired=after and after["then_right"] / sampled["episodes"], later_query_changes_result=sampled and sampled["changed"],
                   greedy_score=greedy and greedy["score"], mixed_questions=sampled and sampled["mixed"],
-                  reserved_gib=max(memory_used.values()) if update and sampled and len(trained) == 2 else None)
+                  reserved_gib=max(memory_used.values()) if not missing else None)
     rules, verdict = program.judged({k: r for k, r in plan["go"].items() if on or not r.get("tool")}, values)
     copied, limit = sampled and sampled["right_copied"], plan["review"]["right_copied"]
-    return dict(verdict=verdict, corrections=on, rules=rules, review=dict(right_copied=copied, **limit, needed=copied is not None and copied > limit["max"]),
+    return dict(verdict="incomplete" if missing and verdict == "go" else verdict, unfinished=missing, corrections=on, rules=rules, review=dict(right_copied=copied, **limit, needed=copied is not None and copied > limit["max"]),
                 scores=scores, times=times, reserved_gib=memory_used, update=update, memory=memory, sessions=saved("sessions.json"), plan_sha256=plan_hash())
 
 

@@ -1,6 +1,7 @@
 # Main SQL experiment | What does RL with a database tool add on the same questions?
 
-> **Out of date. Do not approve this version.** The first check stopped after its supervised part. The model repeated a failed query in 76% of the cases and repaired 1.5% of its episodes, so RL would have trained almost nothing about the tool.
+> **Out of date. Do not approve this version.** The first check is complete except for its sampled episodes, which stopped at 84 of 100 questions, and the GRPO update. The model repeated a failed query in 76% of the cases and repaired 1.5% of its episodes, so RL would have trained almost nothing about the tool.
+> - **Supervised training alone gained nothing over three examples.** On the same 100 held-out questions, 32 updates gave 44 right and the untrained 2B-Base with 3 examples 43. 18 questions were right only after training, 17 only with the examples. So a gain over the untrained base without examples is no evidence for training, and the base with 3 examples must stand beside every result.
 > - **Proposed (option B):** half of the last 8 supervised updates, and `same`, show the model's own failed query, the real error and then the public correct query. This **needs the owner's explicit yes**, because the model writes the failed queries. No question and no database is generated.
 > - **First a second check:** [SQL_REPAIR_CHECK.md](SQL_REPAIR_CHECK.md). Its numbers replace those marked **[check]**, and this page is then written again.
 > - **With a no (option C):** `python sql_repair_check.py switch off`. The same experiment without corrections, and nothing is claimed about the tool.
