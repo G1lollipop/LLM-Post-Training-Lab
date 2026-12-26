@@ -3,6 +3,7 @@
 Phases of train(): `traces` starts a new LoRA on supervised traces. `grpo` and `more` continue from such an adapter on the RL
 questions: `grpo` learns from its own episodes, `more` is the control with as many further supervised updates.
 """
+import gc
 import json
 import math
 from pathlib import Path
@@ -18,10 +19,12 @@ from evaluate_gsm8k import _atomic_json, _atomic_jsonl
 from night_worker import restore, save_state
 import sql_agent
 from sql_agent import MAX_NEW, STOPS, Episode, encode, observation_text, prompt_ids, summary, trace
-from sql_train import load_policy, pause_point, peak, step_seed
+from sql_train import distance, load_policy, pause_point, peak, step_seed
 from train_grpo import TEMP, advantages, surrogate
 from train_gsm8k import completion_loss
 
+REPLAY_ROUNDING = 1e-6 # A distance of all weights together that never matters. A usual update is thousands of times longer.
+INPUT_TOKENS = 24_000  # Padded input tokens in one generate(). The check reserved 7.8 GiB + 0.19 for each 1,000, and failed near 37,000.
 PASS_TOKENS = 3_072    # Padded tokens in one training pass. A longer sequence gets a pass of its own.
 
 
@@ -29,7 +32,17 @@ PASS_TOKENS = 3_072    # Padded tokens in one training pass. A longer sequence g
 
 @torch.no_grad()
 def generate(model, tok, contexts, limit, temperature):
-    """Continue token contexts. Returns (tokens with the end token, ended) for each."""
+    """Continue token contexts. Returns (tokens with the end token, ended) for each.
+
+    Too many tokens for the memory are continued in parts, similar lengths together. Greedy texts stay the same, apart from rounding.
+    Samples have the same distribution, but use other random numbers than one large batch would.
+    """
+    parts = list(passes([(c,) for c in contexts], range(len(contexts)), INPUT_TOKENS))
+    if len(parts) > 1:
+        found = {}
+        for part in parts:
+            found.update(zip(part, generate(model, tok, [contexts[i] for i in part], limit, temperature), strict=True))
+        return [found[i] for i in range(len(contexts))]
     stops = tok.convert_tokens_to_ids(list(STOPS))
     width, device = max(map(len, contexts)), next(model.parameters()).device
     ids = torch.tensor([[tok.pad_token_id] * (width - len(c)) + c for c in contexts], device=device)
@@ -205,10 +218,44 @@ def grpo_update(model, opt, params, sequences, weights, pad):
 
 # ---- One resumable phase ----
 
-def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None):
+def learn(model, opt, params, phase, sequences, weights, pad):
+    """One update. The weights are only for grpo."""
+    return (grpo_update(model, opt, params, sequences, torch.tensor(weights), pad) if phase == "grpo"
+            else trace_update(model, opt, params, sequences, pad))
+
+
+def release():
+    """Free the memory of a model that nobody uses any more. Two of 2B in float32 do not fit on a T4, and parts of a model refer to each other."""
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+class ReplayError(RuntimeError):
+    """This machine cannot repeat a finished update. That says nothing about the run, which may go on elsewhere."""
+
+
+def replay(folder, states, state, params, opt, update):
+    """Repeat the last finished update with its saved episodes, on this machine. Returns the distance to the saved weights and the
+    length of that update. Leaves the optimizer to the caller, who restores the last state."""
+    restore(states[-2], state, params, opt)
+    before = [p.detach().clone() for p in params]
+    saved = read(folder / states[-1].name.replace("state", "episodes").replace(".pt", ".json"))
+    update(saved["sequences"], saved["weights"])
+    after = [p.detach().clone() for p in params]
+    restore(states[-1], state, params, opt)
+    return distance(params, after), distance(params, before)
+
+
+def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None, *, move=None, limit=None):
     """Run one phase. Repeating the call resumes after the last finished update, with the same random numbers.
 
     recipe: updates, batch, lr, dtype, and for grpo also group, temperature and sequences (episodes played at once).
+    move: for a run that may continue on another machine: dict(card, tolerance, saved). Every machine must have this card and the
+    same packages. A resumed run first repeats its last update and stops if the error is above the tolerance. `saved(step)` is
+    called after every saved update. If failed.json exists, the run ends with its last saved weights.
+    limit: called with the stats of all finished updates before each new one. Returns how many updates this run gets in the end, at
+    most those of the recipe. The settings of the run name the recipe, so the number may be decided while it runs.
     """
     check(phase in ("traces", "grpo", "more"), f"Unknown phase {phase}")
     check((start is None) == (phase == "traces"), "Only the traces phase starts from the base model")
@@ -221,7 +268,11 @@ def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None):
                   model_sha256=checksum(Path(model_path) / "config.json"),
                   start_sha256=checksum(Path(start) / "adapter_model.safetensors") if start else None)
     freeze(folder / "settings.json", config)
-    freeze(folder / "environment.json", environment())
+    machine = environment()
+    if move:
+        check(move["card"] in machine["gpu"], f"Needs a {move['card']}, found {machine['gpu']}")
+    # The size of the memory and the name of the system differ a little between providers of the same card.
+    freeze(folder / "environment.json", {k: machine[k] for k in ("gpu", "cuda", "python", "versions", "sources")} if move else machine)
     adapter = folder / "adapter"
     if (adapter / "progress.json").exists():
         check(read(adapter / "progress.json")["adapter_sha256"] == checksum(adapter / "adapter_model.safetensors"), "Changed adapter")
@@ -230,14 +281,27 @@ def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None):
     tok, model, names, params = load_policy(model_path, start, recipe["dtype"])
     opt = torch.optim.AdamW(params, lr=recipe["lr"], weight_decay=0.)
     state, states = dict(config, names=names), sorted(folder.glob("state-*.pt"))
+    pad = tok.pad_token_id
+    if move and states:
+        path, entry = folder / "replays.json", dict(state=states[-1].name, gap=None, length=None, gpu_memory=machine["gpu_memory"], system=machine["system"])
+        if len(states) > 1:                            # Otherwise the state before is lost or never existed. The entry then shows that nothing was checked.
+            try:
+                entry["gap"], entry["length"] = replay(folder, states, state, params, opt, lambda s, w: learn(model, opt, params, phase, s, w, pad))
+            except (ValueError, RuntimeError) as error:
+                raise ReplayError(f"This machine cannot repeat the last update: {error}") from error
+        _atomic_json(path, (read(path) if path.exists() else []) + [entry])
+        if entry["gap"] is not None and not entry["gap"] <= max(REPLAY_ROUNDING, move["tolerance"] * entry["length"]):
+            raise ReplayError(f"This machine repeats the last update with an error of {entry['gap']:.3g} for a length of {entry['length']:.3g}, above {move['tolerance']}")
     steps = restore(states[-1], state, params, opt) if states else []
-    while len(steps) < last:
+    if move and (folder / "failed.json").exists():
+        last = len(steps)
+    while len(steps) < last and (limit is None or len(steps) < limit(steps)):
         pause_point()
         done = len(steps)
         seed_everything(step_seed(seed, done + 1))
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
-        began, batch = time.perf_counter(), tasks[done * size:(done + 1) * size]
+        began, batch, weights = time.perf_counter(), tasks[done * size:(done + 1) * size], None
         if phase == "grpo":
             records, sequences, group = [], [], recipe["group"]
             width = max(1, recipe["sequences"] // group)
@@ -251,14 +315,22 @@ def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None):
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
             rewards = torch.tensor([[s["reward"] for s in r["samples"]] for r in records], dtype=torch.float)
-            stats = grpo_update(model, opt, params, sequences, advantages(rewards).flatten(), tok.pad_token_id)
-            stats.update(summary(records), sample_s=sampled, sha256=checksum(path))
+            weights = advantages(rewards).flatten().tolist()
+            stats = dict(learn(model, opt, params, phase, sequences, weights, pad), **summary(records), sample_s=sampled, sha256=checksum(path))
         else:
-            stats = trace_update(model, opt, params, [trace(tok, t) for t in batch], tok.pad_token_id)
+            sequences = [trace(tok, t) for t in batch]
+            stats = learn(model, opt, params, phase, sequences, weights, pad)
+        if move:                                       # Before the state, so that a saved state always has its episodes.
+            _atomic_json(folder / f"episodes-{done + 1:03}.json", dict(sequences=sequences, weights=weights))
         stats.update(step=done + 1, seconds=time.perf_counter() - began, **peak())
         steps.append(stats)
         save_state(folder / f"state-{done + 1:03}.pt", state, steps, params, opt)
         prune(folder, done + 1, ())
+        if move:
+            for old in folder.glob("episodes-*.json"):
+                if int(old.stem.split("-")[1]) < done:
+                    old.unlink()
+            move["saved"](done + 1)
         print(json.dumps({k: stats[k] for k in ("step", "seconds", "tokens", "reserved")}), flush=True)
     _atomic_json(folder / "metrics.json", dict(steps=steps))
     model.save_pretrained(adapter, selected_adapters=["default"], save_embedding_layers=False)

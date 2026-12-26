@@ -8,6 +8,7 @@
 Nothing here starts by itself. The prompts, episode rules and scorer are those of sql_agent_check.py.
 """
 import argparse
+from contextlib import contextmanager
 import ctypes
 import json
 import os
@@ -234,25 +235,31 @@ def drop_broken(folder, ids):
     return good
 
 
+def unseen(tasks, seen):
+    """The questions that the check has not scored, also not in other words."""
+    known = {(t["db_id"], t["query"]) for t in seen}
+    return [t for t in tasks if (t["db_id"], t["query"]) not in known]
+
+
 def questions(program, config, tok, runner):
-    """All fitting held-out questions, and the three examples of the check."""
+    """The second test of the main experiment, and the three examples of the check."""
     import spider_data
     import sql_agent
     plan = read(program.PLAN)
-    tasks = program.fitting(sql_agent.prepare(spider_data.load_part("held_out"), runner), tok)
+    tasks = unseen(program.fitting(sql_agent.prepare(spider_data.load_part("held_out"), runner), tok), program.seen_held_out(plan, tok, runner))
     check(len(tasks) == config["questions"] and program.ids_hash(tasks) == config["questions_sha256"], "The questions differ from sql_baselines.json")
     supervised = {x["id"]: x for x in spider_data.load_part("supervised")}
     return tasks, sql_agent.prepare([supervised[i] for i in plan["examples"]], runner)
 
 
-def score(folder, need_gpu=True):
+@contextmanager
+def setting(folder, need_gpu=True):
+    """The fixed setting of every score on this computer. Gives the configuration and the folder of the results."""
     from importlib.metadata import version
     import torch
     import e10_data
     import sql_agent_check as program
     import sql_agent_train as training
-    from spider_sql import Runner
-    from sql_train import load_tokenizer
     config, out = read(CONFIG), folder / "results"
     settings, name = config["settings"], None
     if need_gpu:
@@ -280,23 +287,35 @@ def score(folder, need_gpu=True):
     original = training.generate
     training.generate = bounded(original, settings["tokens_at_once"], settings["alone_from"])
     try:
-        with Runner() as runner:
-            tasks, examples = questions(program, config, load_tokenizer(folder / "models/base"), runner)
-            ordered, size = sorted(tasks, key=lambda t: len(t["schema"])), settings["sequences"]           # As in play_all.
-            ids = [[t["id"] for t in ordered[at:at + size]] for at in range(0, len(ordered), size)]
-            for part, how in config["parts"].items():
-                good = drop_broken(out / part, ids)
-                if good < len(ids):
-                    print(f"{part}: {good} of {len(ids)} batches are finished", flush=True)
-                    program.play_all(out / part, folder / "models" / how["model"], None, tasks, settings, Progress(part, len(ids) - good), runner,
-                                     examples=examples if how["examples"] else ())
+        yield config, out
     finally:
         training.generate = original
+
+
+def score_part(folder, name, model, adapter, tasks, settings, runner, examples=()):
+    """One model on all tasks, without the batches that are already there."""
+    import sql_agent_check as program
+    ordered, size = sorted(tasks, key=lambda t: len(t["schema"])), settings["sequences"]                   # As in play_all.
+    ids = [[t["id"] for t in ordered[at:at + size]] for at in range(0, len(ordered), size)]
+    good = drop_broken(folder, ids)
+    if good < len(ids):
+        print(f"{name}: {good} of {len(ids)} batches are finished", flush=True)
+        program.play_all(folder, model, adapter, tasks, settings, Progress(name, len(ids) - good), runner, examples=examples)
+
+
+def score(folder, need_gpu=True):
+    import sql_agent_check as program
+    from spider_sql import Runner
+    from sql_train import load_tokenizer
+    with setting(folder, need_gpu) as (config, out), Runner() as runner:
+        tasks, examples = questions(program, config, load_tokenizer(folder / "models/base"), runner)
+        for part, how in config["parts"].items():
+            score_part(out / part, part, folder / "models" / how["model"], None, tasks, config["settings"], runner, examples if how["examples"] else ())
     report(folder)
 
 
 def report(folder):
-    """Scores so far, also for the 300 questions of the check, whose own scores are in float32."""
+    """Scores so far."""
     import sql_agent
     import sql_agent_check as program
     folder = Path(folder)
@@ -307,25 +326,20 @@ def report(folder):
         records = [r for f in files for r in f["records"]]
         if not records:
             continue
-        have = {r["id"]: r for r in records}
-        distinct = [have[x["id"]] for x in program.held_out_items(read(program.PLAN)) if x["id"] in have]
         found[part] = dict(sql_agent.summary(records), questions=len(records), finished=len(records) == config["questions"],
                            seconds=sum(f["seconds"] for f in files), **program.memory_gib(files),
                            killed_or_timeout=sum(q["status"] in ("timeout", "killed") for r in records for s in r["samples"] for q in s["queries"]))
-        if found[part]["finished"]:                    # Otherwise these would be other questions.
-            first = distinct[:read(program.PLAN)["scores"]["questions"]]
-            check(program.ids_hash(first) == read(program.PLAN)["questions_sha256"]["held_out"], "Not the questions of the check")
-            found[part].update(score_distinct=sum(r["samples"][0]["reward"] for r in distinct) / len(distinct), distinct=len(distinct),
-                               score_check_300=sum(r["samples"][0]["reward"] for r in first) / len(first))
     _atomic_json(out / "report.json", dict(dtype=config["settings"]["dtype"], parts=found))
-    print(json.dumps({p: {k: v for k, v in r.items() if k in ("score", "score_check_300", "questions", "finished", "reserved_gib")} for p, r in found.items()}, indent=1))
+    print(json.dumps({p: {k: v for k, v in r.items() if k in ("score", "questions", "finished", "reserved_gib")} for p, r in found.items()}, indent=1))
     return found
 
 
 # ---- Preparation ----
 
-def setup(folder, download=True):
-    """A folder that does not depend on the repository any more, so that later commits cannot change a paused run."""
+def setup(folder, download=True, source=None):
+    """A folder that does not depend on the repository any more, so that later commits cannot change a paused run.
+
+    source: an older folder, whose pinned models and Spider archive are copied instead of downloaded. Nothing in it changes."""
     import sql_agent_check as program
     folder = Path(folder).resolve()
     code, lock = folder / "code", Lock(folder)
@@ -347,6 +361,10 @@ def setup(folder, download=True):
         program.check_pins(plan)                       # Before 9 GB are downloaded.
         pinned = {folder / "models" / k / n: sha for k, m in plan["models"].items() for n, sha in m["files"].items()}
         for path, sha256 in {**pinned, folder / "spider.zip": plan["data"]["sha256"]}.items():
+            old = Path(source) / path.relative_to(folder) if source else None
+            if old and old.exists() and not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(old, path)
             if path.exists() and checksum(path) != sha256:
                 path.unlink()                          # A download that was interrupted.
         shutil.rmtree(folder / "spider", ignore_errors=True)
@@ -359,7 +377,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("setup", "run", "pause", "report"))
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--from", dest="source", type=Path, help="For setup: an older folder with the pinned files")
     args = parser.parse_args()
     if args.action == "setup":
         settle(kernel())
-    sys.exit({"setup": setup, "run": run, "pause": pause, "report": lambda f: report(f) and None}[args.action](args.folder))
+        sys.exit(setup(args.folder, source=args.source))
+    sys.exit({"run": run, "pause": pause, "report": lambda f: report(f) and None}[args.action](args.folder))

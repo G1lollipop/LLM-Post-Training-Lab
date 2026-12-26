@@ -2,13 +2,24 @@
 
 25 December 2026. **Code only. No real model was run, and the check needs the owner's yes.** Data: [SPIDER_CHECK.md](SPIDER_CHECK.md). Files: `sql_agent.py` (environment, traces), `sql_agent_train.py` (rollout, updates), `sql_agent_check.py` with `sql_agent_plan.json` (the check), `sql_agent_modal.py`, `sql_agent_modal_app.py` and `sql_agent_modal.json` (the same check on Modal), `test_sql_agent.py`, `test_sql_agent_modal.py`.
 
+> **The rule for the answer changed on 26 December 2026.** The answer is now the last query that ran. The first check still used a final reply with one SQL block, and that measured the format more than the SQL. **Do not run its plan (`b3694cf0…`) again with this code,** because prompt, traces and reward are different. The code refuses it now.
+
+| Greedy, 300 questions, old prompt | Old rule | **New rule** | Last query right, however the episode ended |
+|---|---:|---:|---:|
+| 2B-Base, 0 examples | 5% | **8%** | 20% |
+| 2B-Base, 3 examples | 49% | **49%** | 49% |
+| Official 2B, 0 examples | 3% | **53%** | 53% |
+| 2B-Base after 32 supervised updates (100 questions) | 44% | **44%** | 44% |
+
+The raw answers of the first check, judged again. The official model ran the right query and then answered in plain words.
+
 ## Design
 
-- **An episode:** the prompt has the tables and the question. The model may call `execute_sql` up to 3 times, one call in each reply, in Qwen's own format. It finishes with a reply that has no call and exactly one SQL code block. Only that query is scored. All replies together have at most 512 tokens.
+- **An episode:** the prompt has the tables and the question. The model may call `execute_sql` up to 3 times, one call in each reply, in Qwen's own format. It finishes with a reply without a call. **The answer is the last query that ran.** The text of the last reply is not scored. All replies together have at most 512 tokens.
 - **The schema is in the prompt, the contents are not.** So the tool has a use: it shows values and mistakes. Hiding the schema too is the fallback if the check finds too few useful second queries.
 - **Observation:** row and column count, then at most 10 rows as JSON, 800 bytes in all, and how many rows are missing. `<` is always written as `\u003c`, so no value, alias or error text can contain a chat marker.
-- **Reward:** 1 if the final query reads a table and gives the right result on the original database, by `spider_sql.compare`. Otherwise 0. The prompt says that the query must read a table (7 tokens, the same text for all models).
-- **Traces:** the correct query as a call, its real output, then the same query as the answer. Nothing else is added. Only the two replies and their end tokens are trained.
+- **Reward:** 1 if the last query reads a table and gives the right result on the original database, by `spider_sql.compare`. Otherwise 0. The prompt says that the query must read a table (7 tokens, the same text for all models).
+- **Traces:** the correct query as a call, its real output, then "Done." The query is not repeated, because repeating is the habit that hurts after an error. Only the two replies and their end tokens are trained.
 
 | The model writes | Result |
 |---|---|
@@ -16,9 +27,15 @@
 | `<tool_response>` or a chat token inside a reply | `forged`: the episode ends with 0 |
 | A reply without end token, even if it looks complete | `out_of_tokens`: 0 |
 | A call after the third one | `out_of_turns`: 0 |
-| No call and not exactly one SQL block | `no_answer`: 0 |
-| A final query that fails or is stopped | `sql_error`: 0 |
-| A final query that reads no table of the database, like `SELECT 41` | `no_table`: 0, even if the result is right |
+| A reply without a call before any query ran | `no_query`: 0, also with SQL in the reply |
+| A last query that fails or is stopped | `sql_error`: 0, also after a right one |
+| A last query that reads no table of the database, like `SELECT 41` | `no_table`: 0, even if the result is right |
+
+**Ways to use the rule without solving the task:**
+- **Several guesses:** only the last one counts, and the model must choose without knowing which is right. The old rule allowed 4 queries, this one 3.
+- **An exploring query at the end** earns 0. The prompt says so to every model. In the first check 6 of 300 episodes of the official model began with the right query and earned 0. **Five of them made a fourth call and never finished** (`out_of_turns`: the last query of one was still right, two ended with failed SQL), and one ended with a reply after a wrong query.
+- **Copying a shown value** into a last query is still possible, as before, and is still counted (`right_copied`).
+- **Never finishing:** a fourth call or a reply without an end earns 0. This is the one point where format still matters, and mostly for 2B-Base without examples. So the reports also show `last_query_right`, which ignores how the episode ended, and `block_right`, the old rule. The old rule says nothing about trained models, because their traces end with "Done."
 
 | Tokens: median / 95% / longest | Supervised | RL | Held out |
 |---|---:|---:|---:|
@@ -43,8 +60,10 @@ A test compares our masks and gradient with TRL in every CI run.
 ## Known limits
 
 - **Some wrong queries are rewarded.** On dev, one database accepted about 14% of the simple wrong changes that the official test suites reject. Train has no test suites.
-- **Several turns make this worse: a model can copy the output it saw.** `SELECT 41` now gets 0, but after `SELECT count(*) ...` shows 41, `SELECT 41 FROM singer LIMIT 1` is still rewarded, and so is a value copied into `WHERE`. For 35% to 40% of the questions the right result is a single value. The report has the share of rewarded queries with a literal that is in the output but not in the question (`right_copied`). Correct queries set it in 1.2% of cases. **Limit, fixed now: above 5% of the rewarded sampled episodes, we decide on a further rule before a long run.**
-- Traces never show a correction. Any correction must come from RL.
+- **Several turns make this worse: a model can copy the output it saw.** `SELECT 41` now gets 0, but after `SELECT count(*) ...` shows 41, `SELECT 41 FROM singer LIMIT 1` is still rewarded, and so is a value copied into `WHERE`. For 35% to 40% of the questions the right result is a single value. The report has the share of rewarded queries with a literal that is in the output but not in the question (`right_copied`). Correct queries set it in 1.2% of cases. **Limit, fixed now: above 5% of the rewarded sampled episodes, we decide on a further rule before a long run.** The first test of [SQL_MAIN_PLAN.md](SQL_MAIN_PLAN.md) checks it (first check: 0 of 314).
+- Ordinary traces show no correction, and the owner decided against traces that do. So little is expected for second queries.
+- `repaired` in the reports counts right episodes after a first query with an error or a wrong result. The numbers about second queries count only first queries with an error.
+- The base and the official model have different `tokenizer.json`, `tokenizer_config.json` and chat template files. The pins cover both.
 - `random()` is allowed in queries, so an episode with it cannot be replayed exactly.
 
 ## Padding and cache

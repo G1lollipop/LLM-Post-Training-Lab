@@ -11,13 +11,13 @@ import time
 import unittest
 from unittest.mock import patch
 
-from e10_data import read
+from e10_data import checksum, read
 import spider_data
 import sql_agent
 import sql_agent_check as program
 import sql_agent_train as training
 import sql_baselines as job
-from test_sql_agent import END, GOLD, ModelFixture, answer_text, call_text, database, items
+from test_sql_agent import DONE, END, GOLD, ModelFixture, block_text, call_text, database, items
 
 WINDOWS = unittest.skipUnless(sys.platform == "win32", "The job is only for Windows")
 
@@ -40,6 +40,7 @@ def child(folder, mode):
         (folder / f"{name}.json").write_text(json.dumps(value))
     program.PLAN, job.CONFIG, sql_agent.MAX_PROMPT = folder / "plan.json", folder / "config.json", 10_000
     spider_data.load_part = lambda part: questions
+    job.unseen = lambda tasks, seen: tasks             # These few questions repeat their queries.
     program.memory_test = lambda: dict(passed=True)
     plan["questions_sha256"]["held_out"] = program.ids_hash(program.held_out_items(plan)[:3])
     program.PLAN.write_text(json.dumps(plan))
@@ -60,7 +61,7 @@ def child(folder, mode):
         calls.append(1)
         if len(calls) == 6 and mode in ("slow", "hang"):
             busy()
-        texts = [call_text(GOLD), call_text("SELECT nope"), answer_text(GOLD), answer_text("SELECT 1"), "I do not know"]
+        texts = [call_text(GOLD), call_text("SELECT nope"), call_text("SELECT name FROM singer"), block_text(GOLD), DONE]
         digest = hashlib.sha256(json.dumps(contexts).encode()).digest()
         return [(tok.encode(texts[digest[i] % 5] + END, add_special_tokens=False), True) for i in range(len(contexts))]
 
@@ -151,8 +152,7 @@ class PauseTests(unittest.TestCase):
         self.assertFalse((folder / "pause.txt").exists())
         report = read(folder / "results/report.json")["parts"]
         self.assertTrue(all(p["finished"] and p["questions"] == 10 for p in report.values()))
-        self.assertEqual({k: p["score_check_300"] for k, p in report.items()},
-                         {k: p["score_check_300"] for k, p in read(self.whole / "results/report.json")["parts"].items()})
+        self.assertEqual({k: p["score"] for k, p in report.items()}, {k: p["score"] for k, p in read(self.whole / "results/report.json")["parts"].items()})
 
     def test_the_answers_are_mixed(self):
         """Otherwise the comparison of two runs would prove little."""
@@ -271,6 +271,19 @@ class PauseTests(unittest.TestCase):
         called.assert_called_once()
         pins.assert_called_once()
 
+    def test_the_pinned_files_of_an_older_folder_are_used_again(self):
+        old, folder, plan = self.root / "old", self.root / "again", read(program.PLAN)
+        first, second = list(plan["models"]["base"]["files"])[:2]
+        (old / "models/base").mkdir(parents=True)
+        (old / "models/base" / first).write_text("good")
+        (old / "models/base" / second).write_text("damaged")
+        plan["models"]["base"]["files"][first] = checksum(old / "models/base" / first)
+        real = job.read
+        with patch.object(job, "read", lambda p: plan if p == program.PLAN else real(p)), patch.object(program, "fetch"), patch.object(program, "check_pins"):
+            job.setup(folder, source=old)
+        self.assertEqual([(folder / "models/base" / n).exists() for n in (first, second)], [True, False])
+        self.assertTrue((old / "models/base" / second).exists())
+
     def test_changed_settings_are_refused(self):
         folder = self.root / "changed"
         shutil.copytree(self.whole, folder)
@@ -298,11 +311,18 @@ class PartTests(unittest.TestCase):
         job.bounded(generate, 5_000, 300)(None, None, contexts, 5, None)
         self.assertEqual(len(seen), 7)
 
+    def test_questions_that_the_check_has_scored_are_left_out_in_every_wording(self):
+        task = lambda i, db, query: dict(id=i, db_id=db, query=query)
+        found = job.unseen([task(1, "a", "x"), task(2, "a", "x"), task(3, "a", "y"), task(4, "b", "x")], [task(1, "a", "x")])
+        self.assertEqual([t["id"] for t in found], [3, 4])
+
     def test_the_setting(self):
+        main = read(job.HERE / "sql_main_plan.json")["held_out"]
+        self.assertEqual([read(job.CONFIG)[k] for k in ("questions", "questions_sha256")], [main["questions"], main["sha256"]])
         config, plan = read(job.CONFIG), read(program.PLAN)
         self.assertEqual((config["settings"]["dtype"], config["settings"]["seed"]), ("bfloat16", plan["seed"]))
         self.assertEqual({k: (v["model"], v["examples"]) for k, v in config["parts"].items()},
-                         {"base-0": ("base", False), "base-3": ("base", True), "official-0": ("official", False)})
+                         {"base-0": ("base", False), "base-3": ("base", True), "official-0": ("official", False), "official-3": ("official", True)})
         self.assertEqual((plan["scores"]["questions"], plan["scores"]["dtype"]), (300, "float32"))     # The check keeps its own.
 
 

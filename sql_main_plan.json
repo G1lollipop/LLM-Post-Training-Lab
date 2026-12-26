@@ -1,0 +1,152 @@
+{
+ "experiment": "Main multi-turn SQL experiment",
+ "status": "Ready for the owner's approval of its hash. Only the hash of the BIRD databases is open, and BIRD is only scored",
+ "question": "Does RL with a real database tool improve Qwen3.5-2B-Base beyond supervised training on the same questions, and how close does it come to the official Qwen3.5-2B?",
+ "open": {
+  "bird.databases_sha256": "The hash of the database package, taken when the owner allows the download"
+ },
+ "seeds": [
+  201,
+  202,
+  203,
+  204,
+  205
+ ],
+ "minimum_seeds": 3,
+ "held_out": {
+  "questions": 528,
+  "sha256": "046234efff170e6caaca9bc22f7cb8b6b4fa519c22b7995babc24429f39266be",
+  "note": "Of 1,057. Without the 300 of the first check and other wordings of the same queries",
+  "sizes": [
+   3,
+   8,
+   10,
+   10,
+   11,
+   11,
+   12,
+   12,
+   12,
+   12,
+   14,
+   14,
+   14,
+   14,
+   14,
+   16,
+   18,
+   18,
+   18,
+   20,
+   20,
+   22,
+   24,
+   24,
+   24,
+   25,
+   36,
+   40,
+   52
+  ]
+ },
+ "card": "T4",
+ "replay_tolerance": 0.02,
+ "prompt_sha256": "4bb4aab6d8b3e9296b9bdcd738ee6eaa0eacac872b683973e39676a266f59688",
+ "sft": {
+  "updates": 16,
+  "batch": 32,
+  "lr": 0.0001,
+  "dtype": "float32"
+ },
+ "grpo": {
+  "updates": 128,
+  "batch": 8,
+  "group": 4,
+  "lr": 1e-05,
+  "temperature": 0.8,
+  "sequences": 32,
+  "dtype": "float32"
+ },
+ "same": {
+  "updates": 32,
+  "batch": 32,
+  "lr": 0.0001,
+  "dtype": "float32"
+ },
+ "first_test": {
+  "run": "s201-grpo",
+  "updates": 8,
+  "reserved_gib": 14.0,
+  "mixed": 0.2,
+  "right_copied": 0.05,
+  "wait_seconds": 5400,
+  "sizes": [
+   {
+    "updates": 128,
+    "seconds": 175
+   },
+   {
+    "updates": 96,
+    "seconds": 245
+   },
+   {
+    "updates": 64,
+    "seconds": 380
+   }
+  ],
+  "note": "Before `sft`: one worst-case batch, whose weights are thrown away. Then the first 8 updates of the run. seconds: the longest mean time of one update with which all seeds need at most hours.limit"
+ },
+ "hours": {
+  "budget": 45,
+  "limit": 42
+ },
+ "kaggle_lanes": [
+  "s201-sft,s201-grpo,s201-same,s203-sft,s203-grpo,s203-same",
+  "s202-sft,s204-sft,s202-grpo,s202-same,s204-grpo,s204-same,s201-float32"
+ ],
+ "more": {
+  "updates": 248,
+  "batch": 32,
+  "lr": 0.0001,
+  "dtype": "float32",
+  "seeds": []
+ },
+ "float32": {
+  "seed": 201,
+  "questions": 300,
+  "largest_shift": 0.03
+ },
+ "decision": {
+  "smallest_useful": 0.03,
+  "expected": "Few second queries. In the first check 56 of 238 sampled episodes tried another query after a failed one, and 8 of 672 episodes ended right that way"
+ },
+ "bird": {
+  "source": "https://huggingface.co/datasets/birdsql/bird_mini_dev/resolve/5b256b5a9c17478f06ed6912612e9a14d17065c8/data/mini_dev_sqlite.jsonl",
+  "sha256": "926af2a0d1b47e5d0d15a7aa8a34d4721007f4550a881555b6a89496b54a2606",
+  "databases_sha256": null,
+  "questions": 500,
+  "license": "CC BY-SA 4.0"
+ },
+ "evaluator": {
+  "repository": "https://github.com/taoyds/test-suite-sql-eval",
+  "commit": "e97acc546ecbee8fa27fa8dbf025ef61493a876c",
+  "files": {
+   "exec_eval.py": "29d034db28904490c28037537a14fbb0150b6e86cef0049076c0511d6b6b77f7",
+   "parse.py": "ef04211a6e1c1e142571157f5c1999613e3451084c044083b2de1977f1f622c5"
+  }
+ },
+ "time_seconds": {
+  "source": "Supervised updates and float32_scoring from the first check. Its sampling took 96 s, a third is added. The GRPO update, `save` and `worst_batch` are assumed",
+  "trace_update": 82,
+  "sampling": 130,
+  "grpo_update_all_groups": 90,
+  "mixed": 0.5,
+  "longer_rl_traces": 1.1,
+  "start_and_replay_of_a_session": 720,
+  "sessions_per_seed": 2,
+  "float32_scoring": 5500,
+  "save": 5,
+  "worst_batch": 400
+ },
+ "stop_margin_seconds": 480
+}

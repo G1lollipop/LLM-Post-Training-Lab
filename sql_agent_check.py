@@ -56,6 +56,11 @@ def plan_hash():
     return hashlib.sha256(PLAN.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def same_prompt(sha256="0a4295c84379a8300d21ceb17e2fe6ff08a25e10674e23aeec544b8fed034416"):
+    """The plan of the check was approved for the first prompt and its rule for the answer. With another one it would measure something else."""
+    check(hashlib.sha256(sql_agent.SYSTEM.encode()).hexdigest() == sha256, "Not started. The check is finished, and its plan belongs to an older prompt and answer rule")
+
+
 # ---- Questions ----
 
 def hashed(items, salt):
@@ -78,11 +83,16 @@ def held_out_items(plan):
     return list(chosen.values())
 
 
+def seen_held_out(plan, tok, runner):
+    """The held-out questions that the check has scored. Their results have shaped the main experiment."""
+    return fitting(sql_agent.prepare(held_out_items(plan), runner), tok)[:plan["scores"]["questions"]]
+
+
 def load_tasks(plan, tok, runner):
     """The fixed questions of the check. They must match the hashes in the plan."""
     supervised = hashed(spider_data.load_part("supervised"), plan["salt"])
     examples = [next(x for x in supervised if x["id"] == i) for i in plan["examples"]]
-    found = dict(held_out=fitting(sql_agent.prepare(held_out_items(plan), runner), tok)[:plan["scores"]["questions"]],
+    found = dict(held_out=seen_held_out(plan, tok, runner),
                  traces=fitting(sql_agent.prepare(supervised, runner), tok)[:plan["traces"]["updates"] * plan["traces"]["batch"]])
     for name, tasks in found.items():
         check(ids_hash(tasks) == plan["questions_sha256"][name], f"The {name} questions differ from the plan")
@@ -212,7 +222,8 @@ def update_test(folder, model_path, adapter, sampled, settings):
     """One GRPO update with the questions whose sampled episodes are the longest. The updated weights are thrown away.
 
     Every episode gets weight +1 or -1. In a real update questions with only right or only wrong answers are left out, so this
-    is the slowest case. A small update before it lets AdamW allocate its state.
+    is the slowest case. A small update before it lets AdamW allocate its state. There every weight is 1, because equal episodes with
+    +1 and -1 would have no gradient.
     """
     import torch
     import sql_agent_train as training
@@ -232,7 +243,8 @@ def update_test(folder, model_path, adapter, sampled, settings):
             torch.cuda.empty_cache()
             torch.cuda.reset_peak_memory_stats()
         began = time.perf_counter()
-        stats = training.grpo_update(model, opt, params, sequences, torch.tensor([1., -1.] * (len(sequences) // 2)), tok.pad_token_id)
+        weights = [1., -1.] * (len(sequences) // 2) if name == "longest" else [1.] * len(sequences)
+        stats = training.grpo_update(model, opt, params, sequences, torch.tensor(weights), tok.pad_token_id)
         found[name] = dict(stats, seconds=time.perf_counter() - began, episodes=len(sequences), all_tokens=sum(len(ids) for ids, _ in sequences),
                            longest=max(len(ids) for ids, _ in sequences), **peak())
     _atomic_json(folder / "update.json", found)
@@ -292,6 +304,17 @@ def memory_gib(parts):
     return {f"{name}_gib": max(p[key] for p in parts) / 2 ** 30 for name, key in (("allocated", "peak"), ("reserved", "reserved"))}
 
 
+def judged(go, values):
+    """Every go / no-go rule with its value and verdict, and the verdict of all."""
+    rules = {}
+    for name, rule in go.items():
+        value = values[name]
+        rules[name] = dict(value=value, **rule, verdict="incomplete" if value is None else "pass" if
+                           (value is True if "is" in rule else rule.get("min", value) <= value <= rule.get("max", value)) else "fail")
+    verdicts = {r["verdict"] for r in rules.values()}
+    return rules, "no-go" if "fail" in verdicts else "incomplete" if "incomplete" in verdicts else "go"
+
+
 def report(root, plan=None):
     """Everything measured so far, and the go / no-go rules. A rule without its number is `incomplete`."""
     plan, scores, times, memory_used = plan or read(PLAN), {}, {}, {}
@@ -323,22 +346,16 @@ def report(root, plan=None):
         times["sampling_seconds_per_update"] = sampled["seconds"] / sampled["episodes"] * episodes
         times["update_seconds"] = longest["seconds"] / longest["all_tokens"] * mean * episodes
         values["hours_per_run"] = run["updates"] * (times["sampling_seconds_per_update"] + times["update_seconds"]) / 3600
-    rules = {}
-    for name, rule in plan["go"].items():
-        value = values[name]
-        rules[name] = dict(value=value, **rule, verdict="incomplete" if value is None else "pass" if
-                           (value is True if "is" in rule else rule.get("min", value) <= value <= rule.get("max", value)) else "fail")
-    verdicts = {r["verdict"] for r in rules.values()}
+    rules, verdict = judged(plan["go"], values)
     copied, limit = sampled and sampled["right_copied"], plan["review"]["right_copied"]
     review = dict(right_copied=copied, **limit, needed=copied is not None and copied > limit["max"])
-    return dict(verdict="no-go" if "fail" in verdicts else "incomplete" if "incomplete" in verdicts else "go",
-                review=review, rules=rules, scores=scores,
+    return dict(verdict=verdict, review=review, rules=rules, scores=scores,
                 times=times, memory_gib=memory_used, update=update, memory=memory, batching=batching, sessions=saved("sessions.json"), plan_sha256=plan_hash())
 
 
 # ---- Inside the kernel ----
 
-def fetch(tmp, plan, deadline):
+def fetch(tmp, plan, deadline, parts=("supervised", "held_out")):
     """Pinned public files: both models, and the Spider archive. Only the training questions and the needed databases are unpacked."""
     def curl(url, path, sha256):
         if not path.exists():
@@ -351,13 +368,13 @@ def fetch(tmp, plan, deadline):
             curl(f"https://huggingface.co/{model['repository']}/resolve/{model['revision']}/{file}", folder / file, sha256)
     archive = tmp / "spider.zip"
     curl(plan["data"]["url"], archive, plan["data"]["sha256"])
-    unpack_spider(archive, tmp / "spider")
+    unpack_spider(archive, tmp / "spider", parts)
 
 
-def unpack_spider(archive, target):
+def unpack_spider(archive, target, parts=("supervised", "held_out")):
     """Never unpacks a file of dev or test."""
-    parts = read(spider_data.SPLIT)["parts"]
-    names = {db for part in ("supervised", "held_out") for db in parts[part]["databases"]}
+    split = read(spider_data.SPLIT)["parts"]
+    names = {db for part in parts for db in split[part]["databases"]}
     (target / "data/database").mkdir(parents=True)
     with zipfile.ZipFile(archive) as source:
         for member, path in [("train_spider.json", "train_spider.json")] + [
@@ -478,6 +495,7 @@ def build(folder, owner, approve, part=1):
     if approve != plan_hash():
         raise SystemExit(f"Needs the owner's yes: --approve {plan_hash()}")
     check(part >= 1 and owner, "Need an owner and a part from 1")
+    same_prompt()
     packed = bundle()
     script = KERNEL.replace("@BUNDLE@", base64.b85encode(packed).decode()).replace("@DIGEST@", hashlib.sha256(packed).hexdigest())
     check(len(script) < 800_000, "The script is too large for Kaggle")

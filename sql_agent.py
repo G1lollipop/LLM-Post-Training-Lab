@@ -1,8 +1,8 @@
 """Multi-turn SQL environment: prompt, parser, observations, episodes, and supervised traces with exact loss masks.
 
-The policy writes one turn at a time. A turn is either one call of `execute_sql` in Qwen's own format, or the final answer: a
-reply without a call that has exactly one SQL code block. Only this file writes observations, and only the query in the final
-block is scored. Needs no torch. See SQL_AGENT.md.
+The policy writes one turn at a time. A turn is either one call of `execute_sql` in Qwen's own format, or a reply without
+a call, which ends the episode. The answer is the last query that ran. The text of the last reply is not scored, so no model gains or loses
+by its format. Only this file writes observations. Needs no torch. See SQL_AGENT.md.
 """
 from dataclasses import dataclass, field
 import json
@@ -12,7 +12,7 @@ import spider_data
 from spider_sql import Runner, compare, is_ordered
 from sql_score import FENCE
 
-MAX_CALLS = 3          # Turns with a call, valid or not. The turn after the last one must be the final answer.
+MAX_CALLS = 3          # Turns with a call, valid or not. The turn after the last one must be the final reply.
 MAX_NEW = 512          # Tokens the policy may write in one episode, all turns together, with end tokens.
 MAX_PROMPT = 1_280     # Tokens of the prompt without examples. Longer questions are left out.
 SHOWN_ROWS = 10
@@ -20,6 +20,7 @@ SHOWN_CELL = 100       # Characters of one text value.
 SHOWN_BYTES = 800      # UTF-8 bytes of all rows, or of an error text. A token has at least one byte.
 
 END = "<|im_end|>"
+DONE = "Done."         # The final reply in traces and examples.
 STOPS = (END, "<|endoftext|>")       # Both end a turn. The base model was pretrained with the second one.
 TOOL = dict(type="function", function=dict(
     name="execute_sql",
@@ -27,9 +28,9 @@ TOOL = dict(type="function", function=dict(
     parameters=dict(type="object", required=["query"], properties=dict(
         query=dict(type="string", description="One SELECT statement for SQLite")))))
 SYSTEM = (f"You answer a question about a SQLite database with one SQL query. You see the tables, but not their contents.\n"
-          f"Call execute_sql to run a query and see its real output. You have at most {MAX_CALLS} calls, one in each reply. If the "
-          "output shows a mistake, correct the query.\n"
-          "To finish, reply without a call and give the final query in one ```sql code block. Only the result of that query counts, and it must read a table.")
+          f"Call execute_sql to run a query and see its real output. You have at most {MAX_CALLS} calls, one in each reply.\n"
+          "The last query you run is your answer. Only its result counts, and it must read a table. If it fails or is not the answer, "
+          "run a better one. Then finish with a short reply without a call.")
 
 # Text that only the environment or the chat format may write.
 RESERVED = re.compile(r"</?tool_response|<\|[A-Za-z_]+\|>")
@@ -48,8 +49,7 @@ def parse(text):
     ("forged", None)     has text that only the environment may write
     ("invalid", code)    tries to call, but not exactly once, correctly and at the end. The code is a key of INVALID
     ("call", sql)
-    ("answer", sql)      no call, and exactly one code block without a label or labelled as SQL
-    ("no_answer", None)  everything else
+    ("reply", sql)       everything else. sql is the text of the only code block, or None. It earns nothing. See `block_right` in Episode._score
     """
     if RESERVED.search(text):
         return "forged", None
@@ -66,7 +66,7 @@ def parse(text):
             return "invalid", "unknown_tool"
         return ("call", found[3].strip()) if found[2] == "query" else ("invalid", "malformed_call")
     block = FENCE.search(text) if text.count("```") == 2 else None
-    return ("answer", block[1].strip()) if block and block[1].strip() else ("no_answer", None)
+    return "reply", block[1].strip() or None if block else None
 
 
 # ---- Observations ----
@@ -105,7 +105,7 @@ def observe(result, calls_left):
         if len(result.rows) >= len(lines):
             lines.append(f"({plural(len(result.rows) - len(lines) + 1, 'more row')} not shown)")
     if not calls_left:
-        lines.append("No calls left. Reply with the final query.")
+        lines.append("No calls left. Finish with a short reply.")
     return "\n".join(lines)
 
 
@@ -119,19 +119,18 @@ def call_text(sql):
     return f"<tool_call>\n<function=execute_sql>\n<parameter=query>\n{sql}\n</parameter>\n</function>\n</tool_call>"
 
 
-def answer_text(sql):
-    return f"```sql\n{sql}\n```"
-
-
 # ---- Questions and episodes ----
 
-def prepare(items, runner):
-    """Tasks: the items with the text of their tables and the result of their correct query. Refuses dev and test items."""
+def prepare(items, runner, *, final=False):
+    """Tasks: the items with the text of their tables and the result of their correct query. Refuses dev and test items.
+
+    `final` is only for sql_main_score.py, after everything is locked. Its items may bring their own `path`.
+    """
     schemas, tasks = {}, []
     for item in items:
-        if not item["id"].startswith("train-"):
+        if not item["id"].startswith("train-") and final is not True:
             raise PermissionError("Only training questions may be used here")
-        path = spider_data.database(item["db_id"])
+        path = item.get("path") or spider_data.database(item["db_id"])
         if path not in schemas:
             schemas[path] = runner.schema(path)
         gold = runner.run(path, item["query"])
@@ -146,10 +145,10 @@ def prepare(items, runner):
 class Episode:
     """One attempt at one task. `status` is None until it stops, and only `correct` earns a reward.
 
-    correct, wrong    the final query ran
-    sql_error         the final query failed or was stopped
-    no_table          the final query reads no table of the database, whatever its result is
-    no_answer         a reply without a call and without exactly one SQL block
+    correct, wrong    a reply without a call, and the last query ran
+    sql_error         the same, but the last query failed or was stopped, also if an earlier one was right
+    no_table          the same, but the last query reads no table of the database, whatever its result is
+    no_query          a reply without a call before any query ran
     forged            the policy wrote text that only the environment may write
     out_of_tokens     a turn without end token, even if it looks complete
     out_of_turns      another call after the last allowed one
@@ -158,10 +157,12 @@ class Episode:
     runner: Runner
     status: str | None = None
     turns: list = field(default_factory=list)          # [text, ended, kind]
-    queries: list = field(default_factory=list)        # Everything that ran, the final query last.
+    queries: list = field(default_factory=list)        # Everything that ran. The last one is the answer.
     seen: str = ""                                     # All rows shown.
+    before: str = ""                                   # Those shown before the last query ran.
     facts: dict = field(default_factory=dict)
-    first: object = None
+    first: object = None                               # Results, which may hold many rows. Dropped at the end.
+    last: object = None
 
     @property
     def reward(self):
@@ -182,30 +183,36 @@ class Episode:
             observation = observe(result, MAX_CALLS - len(self.turns))
             self.seen += "".join(line + "\n" for line in observation.split("\n") if line.startswith("["))
             return observation
-        self.status = self._score(content) if kind == "answer" else kind
-        self.first = None                              # May hold many rows.
+        self.status = self._score(content) if kind == "reply" else kind
+        self.first = self.last = None
         return None
 
     def stop(self):
         """No tokens are left for another turn."""
-        self.status, self.first = "out_of_tokens", None
+        self.status, self.first, self.last = "out_of_tokens", None, None
 
     def _run(self, sql):
         result = self.runner.run(self.task["path"], sql)
-        self.queries.append(dict(sql=sql, status=result.status, seconds=round(result.seconds, 3),
+        self.queries.append(dict(sql=sql, status=result.status, seconds=round(result.seconds, 3), reads_table=result.reads_table,
                                  verdict=compare(self.task["gold"], result, self.task["ordered"])))
-        self.first = self.first or result
+        self.first, self.last, self.before = self.first or result, result, self.seen
         return result
 
-    def _score(self, sql):
-        first = self.first
-        result = self._run(sql)
+    def _score(self, block):
+        """`block` is the only code block of the last reply. The first check scored that query. `block_right` keeps this rule as a second
+        number for untrained models. It earns nothing, and trained models have no block, because their traces end with DONE."""
+        first, result = self.first, self.last
+        if block:
+            other = self.runner.run(self.task["path"], block)
+            self.facts["block_right"] = other.reads_table and compare(self.task["gold"], other, self.task["ordered"]) == "same"
+        if result is None:
+            return "no_query"
         if not result.ok:
             return "sql_error"
-        self.facts = dict(
+        self.facts.update(
             rows=len(result.rows), columns=result.columns,
-            copied=sorted(literals(sql) & literals(self.seen, True) - literals(self.task["question"], True)),
-            changed=bool(first and (not first.ok or compare(result, first, self.task["ordered"]) != "same")))
+            copied=sorted(literals(self.queries[-1]["sql"]) & literals(self.before, True) - literals(self.task["question"], True)),
+            changed=not first.ok or compare(result, first, self.task["ordered"]) != "same")
         if not result.reads_table:
             return "no_table"
         return "correct" if self.queries[-1]["verdict"] == "same" else "wrong"
@@ -229,14 +236,19 @@ def summary(records):
     right = [s for s in samples if s["reward"]]
     kinds = [kind for s in samples for _, _, kind in s["turns"]]
     share = lambda some, all_: len(some) / len(all_) if all_ else None
+    good = lambda query: query["verdict"] == "same" and query.get("reads_table", True)                             # As for the reward.
     return dict(
-        episodes=len(samples), score=share(right, samples),
+        episodes=len(samples), score=share(right, samples), right=len(right), copied_right=sum(bool(s["copied"]) for s in right),
+        # Two other rules, only to compare: the last query of every episode, however it ended, and the query in the last reply.
+        last_query_right=share([s for s in samples if s["queries"] and good(s["queries"][-1])], samples),
+        block_right=share([s for s in samples if s.get("block_right")], samples),
         mixed=share([r for r in records if 0 < sum(s["reward"] for s in r["samples"]) < len(r["samples"])], records),
         changed=share([s for s in samples if s.get("changed")], samples),
-        repaired=share([s for s in right if s["queries"][0]["verdict"] != "same"], samples),
-        broken=share([s for s in samples if not s["reward"] and s["queries"] and s["queries"][0]["verdict"] == "same"], samples),
+        # Right after a first query with an error or a wrong result, and the reverse. repair() counts only errors.
+        repaired=share([s for s in right if not good(s["queries"][0])], samples),
+        broken=share([s for s in samples if not s["reward"] and s["queries"] and good(s["queries"][0])], samples),
         called=share([s for s in samples if s["turns"][0][2] == "call"], samples),
-        invalid=share([k for k in kinds if k in INVALID or k in ("forged", "no_answer", "out_of_turns")], kinds),
+        invalid=share([k for k in kinds if k in INVALID or k in ("forged", "out_of_turns")], kinds),
         failed_queries=share([q for s in samples for q in s["queries"] if q["status"] != "ok"], [q for s in samples for q in s["queries"]]),
         no_table=share([s for s in samples if s["status"] == "no_table"], samples),
         # What helps to notice wrong queries that were rewarded.
@@ -256,18 +268,35 @@ def question_text(task):
     return f"{task['schema']}\n\nQuestion: {task['question']}"
 
 
+def failed_first(sample):
+    return bool(sample["queries"]) and sample["queries"][0]["status"] != "ok"
+
+
+def repair(records):
+    """What follows a first query that failed with an error, as counts of episodes. `repaired` in summary() is wider: there the first
+    query may also have run with a wrong result."""
+    failed = [s for r in records for s in r["samples"] if failed_first(s)]
+    return dict(failed=len(failed), then_tried_another=sum(map(tried_another, failed)), then_right=sum(s["reward"] for s in failed))
+
+
+def tried_another(sample):
+    """After a failed first query, was a different one run later? Spaces, case and a last semicolon make no difference."""
+    first, *later = [" ".join(q["sql"].lower().split()).rstrip("; ") for q in sample["queries"]]
+    return any(sql != first for sql in later)
+
+
 def trace_turns(task):
-    """The correct query as a call, its real output, and the same query as the final answer."""
-    return [call_text(task["query"]), observe(task["gold"], MAX_CALLS - 1), answer_text(task["query"])]
+    """The correct query as a call, its real output, and a short reply. The query is not repeated."""
+    return [call_text(task["query"]), observe(task["gold"], MAX_CALLS - 1), DONE]
 
 
 def messages(task, examples=()):
     chat = [dict(role="system", content=SYSTEM)]
     for example in examples:
-        _, observation, answer = trace_turns(example)
+        _, observation, reply = trace_turns(example)
         call = dict(type="function", function=dict(name="execute_sql", arguments=dict(query=example["query"])))
         chat += [dict(role="user", content=question_text(example)), dict(role="assistant", content="", tool_calls=[call]),
-                 dict(role="tool", content=observation), dict(role="assistant", content=answer)]
+                 dict(role="tool", content=observation), dict(role="assistant", content=reply)]
     return chat + [dict(role="user", content=question_text(task))]
 
 
@@ -281,8 +310,7 @@ def prompt_ids(tok, task, examples=()):
 
 
 def trace(tok, task):
-    """(tokens, flags). Flag 1 marks what the model must learn: the call, the answer and the end token of each."""
-    call, observation, answer = trace_turns(task)
-    parts = [(prompt_ids(tok, task), 0), (encode(tok, call + END), 1), (encode(tok, observation_text(observation)), 0),
-             (encode(tok, answer + END), 1)]
+    """(tokens, flags). Flag 1 marks what the model must learn: the call, the last reply and the end token of each."""
+    call, observation, reply = trace_turns(task)
+    parts = [(prompt_ids(tok, task), 0), (encode(tok, call + END), 1), (encode(tok, observation_text(observation)), 0), (encode(tok, reply + END), 1)]
     return [t for ids, _ in parts for t in ids], [flag for ids, flag in parts for _ in ids]
