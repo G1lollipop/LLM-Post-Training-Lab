@@ -1,6 +1,6 @@
 # Main SQL experiment | Does RL with a database tool improve Qwen3.5-2B-Base, and how close does it come to the official 2B?
 
-26 December 2026. **Ready for one approval. Nothing was started.** All numbers and limits are in [`sql_main_plan.json`](sql_main_plan.json). `python sql_main.py show` prints its hash, and every start needs `--approve` with it. Environment and reward: [SQL_AGENT.md](SQL_AGENT.md). Public data only. No question, database or correction is generated.
+26 December 2026. **Approved. The first start stopped in its first test, before any GRPO update** ([cause and fix](SQL_MAIN_MEMORY.md)). No limit and no plan field changed. All numbers and limits are in [`sql_main_plan.json`](sql_main_plan.json). `python sql_main.py show` prints its hash, and every start needs `--approve` with it. Environment and reward: [SQL_AGENT.md](SQL_AGENT.md). Public data only. No question, database or correction is generated.
 
 ## Runs
 

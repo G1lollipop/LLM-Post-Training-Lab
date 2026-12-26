@@ -478,6 +478,33 @@ class BatchingTests(ModelFixture):
         self.assertGreater(found["greedy"], 1e-3)
         self.assertLess(max(found["right"], found["left"]), 1e-5)
 
+    def test_no_batch_of_contexts_is_larger_than_the_worst_case_of_the_first_test(self):
+        tokens, squares, longest = training.INPUT_TOKENS, training.SQUARED_TOKENS, 4372
+        worst = training.largest_batches(32, longest)
+        self.assertEqual((worst[0], worst[-1]), ((32, 750), (1, longest)))
+        n, width = worst[1]                            # Close to both limits at once, so nothing larger exists in either way.
+        self.assertGreater(min(n * width / tokens, n * width ** 2 / squares), 0.98)
+        cost = lambda n, width: max(n * width / tokens, n * width ** 2 / squares)
+        generator, seen = torch.Generator().manual_seed(0), []
+        cases = [[3000] * 8, [longest] * 5, [longest] * 32, [1250] * 32, [750] * 32]
+        cases += [torch.randint(300, high, (32,), generator=generator).tolist() for high in (900, 1400, 3000, 4373) for _ in range(50)]
+
+        def fake(input_ids, **_):
+            seen.append(tuple(input_ids.shape))
+            return torch.cat([input_ids, torch.full((len(input_ids), 1), self.tok.convert_tokens_to_ids(END))], 1)
+        with patch.object(self.model, "generate", fake):
+            for lengths in cases:
+                seen.clear()
+                contexts = [[5 + i] * length for i, length in enumerate(lengths)]
+                self.assertEqual(len(training.generate(self.model, self.tok, contexts, 8, None)), 32 if len(lengths) == 32 else len(lengths))
+                self.assertEqual(sum(n for n, _ in seen), len(lengths))
+                self.assertTrue(all(cost(n, width) <= 1 for n, width in seen), seen)
+        self.assertEqual(sorted(len(p) for p in training.passes([([0] * 3000,)] * 8, range(8), tokens, max_squares=squares)), [2, 3, 3])
+        self.assertEqual(len(list(training.passes([([0] * 1250,)] * 19, range(19), tokens, max_squares=squares))), 1)  # Usual prompts are split as before.
+        settings = json.loads((program.HERE / "sql_baselines.json").read_text(encoding="utf-8"))["settings"]
+        self.assertLess(settings["tokens_at_once"] * settings["alone_from"], squares)                      # Local scoring keeps its batches.
+        self.assertLess(longest ** 2, squares)
+
     def test_an_episode_is_the_same_alone_in_a_batch_and_with_one_cache_over_its_turns(self):
         from transformers import DynamicCache
         prompts = [sql_agent.prompt_ids(self.tok, t) for t in self.tasks]

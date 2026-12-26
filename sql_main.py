@@ -216,8 +216,9 @@ SIZE, WORST = "size.json", "worst.json"               # In the store, next to th
 
 
 def worst_batch(path, model_path, tasks, plan):
-    """The largest sampling and the longest training pass that can happen, before anything is trained. So a lack of memory shows in the
-    first minutes. The weights are thrown away. The texts are repeated prompts, because only the lengths count here."""
+    """The largest samplings and the longest training pass that can happen, before anything is trained. So a lack of memory shows in the
+    first minutes. The weights are thrown away. The texts are repeated prompts, because only the lengths count here. The contexts of a
+    batch have one length, because attention without padding needs the most memory (see SQUARED_TOKENS)."""
     import torch
     import sql_agent
     import sql_agent_train as training
@@ -236,13 +237,15 @@ def worst_batch(path, model_path, tasks, plan):
             torch.cuda.reset_peak_memory_stats()
         work()
         found.append(dict(what=what, **peak()))
-    model.eval()
-    for count in (recipe["sequences"], recipe["sequences"] // 4 or 1):         # Many short contexts, and few long ones. Both fill one generate().
-        contexts = [fill(training.INPUT_TOKENS // recipe["sequences"] if count == recipe["sequences"] else min(longest, training.INPUT_TOKENS // count))] * count
-        measured(f"sampling {count}", lambda: training.generate(model, tok, contexts, sql_agent.MAX_NEW, recipe["temperature"]))
     one = lambda length: (fill(length), [0] * (length - sql_agent.MAX_NEW) + [1] * sql_agent.MAX_NEW)
-    for step in (1, 2):                                # In the second one AdamW has its state from the start.
+
+    def update(step):
         measured(f"update {step}", lambda: training.grpo_update(model, opt, params, [one(longest)] + [one(training.PASS_TOKENS // 4)] * 4, torch.ones(5), tok.pad_token_id))
+        model.eval()
+    update(1)                                          # Then gradients and the state of AdamW are there, as in every later update.
+    for count, width in training.largest_batches(recipe["sequences"], longest):
+        measured(f"sampling {count} x {width}", lambda: training.generate(model, tok, [fill(width)] * count, sql_agent.MAX_NEW, recipe["temperature"]))
+    update(2)
     _atomic_json(path, dict(steps=found, longest=longest, reserved_gib=max(s["reserved"] for s in found) / 2 ** 30, seconds=time.time() - began))
 
 
@@ -567,7 +570,7 @@ def script_of(options, packed, place):
     return script
 
 
-def build(target, place, lanes, approve, owner=None, after=(), part=1, hours=11, datasets=(), expect=None):
+def build(target, place, lanes, approve, owner=None, after=(), slug="sql-main-1", hours=11, datasets=(), expect=None):
     """Write one self-contained script. This uploads and starts nothing. Kaggle: only for sql_main_kaggle.py. `after`: the kernels whose
     output goes on. `datasets`: runs from the local store. `expect`: the update that a run must have there at least."""
     approved(approve)
@@ -584,7 +587,6 @@ def build(target, place, lanes, approve, owner=None, after=(), part=1, hours=11,
         return
     check(owner, "Kaggle needs --owner")
     target.mkdir(parents=True)
-    slug = f"sql-main-{part}"
     (target / "kernel.py").write_text(script, encoding="utf-8", newline="\n")
     (target / "kernel-metadata.json").write_text(json.dumps(dict(
         id=f"{owner}/{slug}", title=slug, code_file="kernel.py", language="python", kernel_type="script", is_private=True, enable_gpu=True,

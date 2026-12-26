@@ -27,6 +27,9 @@ class KaggleTests(unittest.TestCase):
         self.api = kaggle_stub.connect(self, self.service, self.root / "user")
         self.folder, self.store = self.root / "main", self.root / "main/store"
 
+    def kernel(self, number):
+        return f"secretname/sql-main-{hashlib.sha256(sql_main.bundle()).hexdigest()[:8]}-{number}"
+
     def start(self, **more):
         return cloud.start(self.api, self.folder, sql_main.plan_hash(), more.pop("lanes", None), e13_done=True, **more)
 
@@ -42,12 +45,12 @@ class KaggleTests(unittest.TestCase):
             if size:
                 (made / "size.json").write_text(json.dumps(size))
             sql_main.pack(made, output / "runs.zip")
-        self.service.kernels[f"secretname/sql-main-{number}"].update(status=status, output=output)
+        self.service.kernels[self.kernel(number)].update(status=status, output=output)
         return output / "runs.zip"
 
     def test_start_resume_and_download(self):
         self.start()
-        body = self.service.kernels["secretname/sql-main-1"]["body"]           # kaggle_stub.py also requires isPrivate.
+        body = self.service.kernels[self.kernel(1)]["body"]           # kaggle_stub.py also requires isPrivate.
         self.assertIn("'hours': 11", body["text"])
         self.assertIn(repr([v.split(",") for v in read(sql_main.PLAN)["kaggle_lanes"]]), body["text"])
         self.assertRaisesRegex(ValueError, "is QUEUED", self.start)
@@ -58,11 +61,11 @@ class KaggleTests(unittest.TestCase):
         self.assertEqual(sql_main.status(self.store)["s201-grpo"]["step"], 8)
         self.assertIn("passed, 96 GRPO updates for every seed", self.printed.getvalue())
         self.start()
-        self.assertEqual(self.service.kernels["secretname/sql-main-2"]["body"]["kernelDataSources"], ["secretname/sql-main-1"])
+        self.assertEqual(self.service.kernels[self.kernel(2)]["body"]["kernelDataSources"], [self.kernel(1)])
         self.end(2, status="ERROR")                    # Nothing was saved. The third session reads both.
         cloud.download(self.api, self.folder)
         self.start(lanes=["s205-sft,s205-grpo"])
-        self.assertEqual(self.service.kernels["secretname/sql-main-3"]["body"]["kernelDataSources"], ["secretname/sql-main-1", "secretname/sql-main-2"])
+        self.assertEqual(self.service.kernels[self.kernel(3)]["body"]["kernelDataSources"], [self.kernel(1), self.kernel(2)])
         self.end(3, 20)
         cloud.download(self.api, self.folder)
         self.assertEqual(sql_main.status(self.store)["s201-grpo"]["step"], 20)
@@ -143,7 +146,7 @@ class KaggleTests(unittest.TestCase):
             self.start(lanes=["s205-sft,s205-grpo"])
         (name, data), = self.service.datasets.items()  # Made once, private, with only the run that is needed.
         self.assertTrue(data["private"])
-        body = self.service.kernels["secretname/sql-main-3"]["body"]
+        body = self.service.kernels[self.kernel(3)]["body"]
         self.assertEqual(body["datasetDataSources"], [name])
         self.assertIn("'expect': {'s205-sft': 3}", body["text"])
         with zipfile.ZipFile(data["files"]["runs.zip"]) as archive:
@@ -177,7 +180,7 @@ class KaggleTests(unittest.TestCase):
         self.assertRaisesRegex(ValueError, "Only 1.0 GPU hours", self.start)
         self.service.used = timedelta(hours=24)        # Less than a whole session is left, so the session ends earlier.
         self.start()
-        self.assertIn("'hours': 5.75", self.service.kernels["secretname/sql-main-1"]["body"]["text"])
+        self.assertIn("'hours': 5.75", self.service.kernels[self.kernel(1)]["body"]["text"])
         self.end(1, 8, passed=False, updates=None, reasons=["14.5 GiB of memory"])
         cloud.download(self.api, self.folder)
         self.assertIn("NOT passed: 14.5 GiB of memory", self.printed.getvalue())
@@ -185,14 +188,25 @@ class KaggleTests(unittest.TestCase):
         self.assertEqual(self.service.pushes, 1)
 
     def test_other_code_or_a_foreign_kernel_is_refused(self):
-        self.service.kernels["secretname/sql-main-1"] = dict(status="COMPLETE", version=1)
+        self.service.kernels[self.kernel(1)] = dict(status="COMPLETE", version=1)
         self.assertRaisesRegex(ValueError, "another kernel with this name", self.start)
-        del self.service.kernels["secretname/sql-main-1"]
+        del self.service.kernels[self.kernel(1)]
         self.start()
         self.end(1, 8)
         cloud.download(self.api, self.folder)
         with patch.object(sql_main, "bundle", return_value=b"changed"):
             self.assertRaisesRegex(ValueError, "changed since the first session", self.start)
+
+    def test_new_code_in_a_new_folder_starts_beside_the_old_kernels(self):
+        self.start()
+        self.end(1, 8, passed=False, updates=None, reasons=["memory"])
+        cloud.download(self.api, self.folder)
+        self.folder = self.root / "again"
+        with patch.object(sql_main, "bundle", return_value=b"other code"):
+            self.start()
+            self.assertIn(self.kernel(1), self.service.kernels)
+            self.assertEqual(self.service.kernels[self.kernel(1)]["body"].get("kernelDataSources", []), [])
+        self.assertEqual(self.service.pushes, 2)
 
     def test_a_damaged_download_changes_nothing_and_can_be_repeated(self):
         self.start()
