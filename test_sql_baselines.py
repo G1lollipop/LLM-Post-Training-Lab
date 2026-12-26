@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from e10_data import read
+from e10_data import checksum, read
 import spider_data
 import sql_agent
 import sql_agent_check as program
@@ -270,6 +270,19 @@ class PauseTests(unittest.TestCase):
             job.setup(folder)
         called.assert_called_once()
         pins.assert_called_once()
+
+    def test_the_pinned_files_of_an_older_folder_are_used_again(self):
+        old, folder, plan = self.root / "old", self.root / "again", read(program.PLAN)
+        first, second = list(plan["models"]["base"]["files"])[:2]
+        (old / "models/base").mkdir(parents=True)
+        (old / "models/base" / first).write_text("good")
+        (old / "models/base" / second).write_text("damaged")
+        plan["models"]["base"]["files"][first] = checksum(old / "models/base" / first)
+        real = job.read
+        with patch.object(job, "read", lambda p: plan if p == program.PLAN else real(p)), patch.object(program, "fetch"), patch.object(program, "check_pins"):
+            job.setup(folder, source=old)
+        self.assertEqual([(folder / "models/base" / n).exists() for n in (first, second)], [True, False])
+        self.assertTrue((old / "models/base" / second).exists())
 
     def test_changed_settings_are_refused(self):
         folder = self.root / "changed"

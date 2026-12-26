@@ -301,6 +301,8 @@ class AppTests(unittest.TestCase):
                 patch.object(cloud, "saved_ledgers", lambda: ledgers), patch.object(program, "check_pins") as pins, redirect_stdout(io.StringIO()):
             self.assertRaisesRegex(ValueError, "owner's yes", main)
             self.assertRaisesRegex(ValueError, "owner's yes", main, "0" * 64, 5)
+            self.assertRaisesRegex(ValueError, "older prompt", main, program.plan_hash(), 5)
+            self.enterContext(patch.object(program, "same_prompt"))            # As before the prompt changed.
             self.assertRaisesRegex(ValueError, "limit is", main, program.plan_hash(), 0)
             with patch.object(cloud, "git_revision", lambda: "abc-dirty"):
                 self.assertRaisesRegex(ValueError, "Commit", main, program.plan_hash(), 5)

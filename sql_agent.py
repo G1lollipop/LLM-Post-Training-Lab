@@ -49,7 +49,7 @@ def parse(text):
     ("forged", None)     has text that only the environment may write
     ("invalid", code)    tries to call, but not exactly once, correctly and at the end. The code is a key of INVALID
     ("call", sql)
-    ("reply", sql)       everything else. sql is the text of the only code block, or None. It earns nothing, see Episode.block
+    ("reply", sql)       everything else. sql is the text of the only code block, or None. It earns nothing. See `block_right` in Episode._score
     """
     if RESERVED.search(text):
         return "forged", None
@@ -193,7 +193,7 @@ class Episode:
 
     def _run(self, sql):
         result = self.runner.run(self.task["path"], sql)
-        self.queries.append(dict(sql=sql, status=result.status, seconds=round(result.seconds, 3),
+        self.queries.append(dict(sql=sql, status=result.status, seconds=round(result.seconds, 3), reads_table=result.reads_table,
                                  verdict=compare(self.task["gold"], result, self.task["ordered"])))
         self.first, self.last, self.before = self.first or result, result, self.seen
         return result
@@ -236,15 +236,17 @@ def summary(records):
     right = [s for s in samples if s["reward"]]
     kinds = [kind for s in samples for _, _, kind in s["turns"]]
     share = lambda some, all_: len(some) / len(all_) if all_ else None
+    good = lambda query: query["verdict"] == "same" and query.get("reads_table", True)                             # As for the reward.
     return dict(
         episodes=len(samples), score=share(right, samples),
         # Two other rules, only to compare: the last query of every episode, however it ended, and the query in the last reply.
-        last_query_right=share([s for s in samples if s["queries"] and s["queries"][-1]["verdict"] == "same"], samples),
+        last_query_right=share([s for s in samples if s["queries"] and good(s["queries"][-1])], samples),
         block_right=share([s for s in samples if s.get("block_right")], samples),
         mixed=share([r for r in records if 0 < sum(s["reward"] for s in r["samples"]) < len(r["samples"])], records),
         changed=share([s for s in samples if s.get("changed")], samples),
-        repaired=share([s for s in right if s["queries"][0]["verdict"] != "same"], samples),
-        broken=share([s for s in samples if not s["reward"] and s["queries"] and s["queries"][0]["verdict"] == "same"], samples),
+        # Right after a first query with an error or a wrong result, and the reverse. repair() counts only errors.
+        repaired=share([s for s in right if not good(s["queries"][0])], samples),
+        broken=share([s for s in samples if not s["reward"] and s["queries"] and good(s["queries"][0])], samples),
         called=share([s for s in samples if s["turns"][0][2] == "call"], samples),
         invalid=share([k for k in kinds if k in INVALID or k in ("forged", "out_of_turns")], kinds),
         failed_queries=share([q for s in samples for q in s["queries"] if q["status"] != "ok"], [q for s in samples for q in s["queries"]]),
@@ -266,22 +268,13 @@ def question_text(task):
     return f"{task['schema']}\n\nQuestion: {task['question']}"
 
 
-VISIBLE = ("missing_schema", "syntax_error", "runtime_error", "multiple_statements")                      # Errors that depend only on the query.
-
-
-def corrected(task, sql, runner):
-    """The task with a failed attempt of the model, for a trace that shows how to correct it. None if the attempt has no visible error:
-    the model must not learn to doubt a result that looks fine."""
-    result = runner.run(task["path"], sql)
-    return dict(task, attempt=dict(sql=sql, observation=observe(result, MAX_CALLS - 1))) if result.status in VISIBLE else None
-
-
 def failed_first(sample):
     return bool(sample["queries"]) and sample["queries"][0]["status"] != "ok"
 
 
 def repair(records):
-    """What follows a failed first query, as counts of episodes."""
+    """What follows a first query that failed with an error, as counts of episodes. `repaired` in summary() is wider: there the first
+    query may also have run with a wrong result."""
     failed = [s for r in records for s in r["samples"] if failed_first(s)]
     return dict(failed=len(failed), then_tried_another=sum(map(tried_another, failed)), then_right=sum(s["reward"] for s in failed))
 
@@ -317,14 +310,7 @@ def prompt_ids(tok, task, examples=()):
 
 
 def trace(tok, task):
-    """(tokens, flags). Flag 1 marks what the model must learn: the call, the last reply and the end token of each.
-
-    A task from corrected() starts with the failed attempt and its real error. Both have flag 0, so the model never learns to fail."""
+    """(tokens, flags). Flag 1 marks what the model must learn: the call, the last reply and the end token of each."""
     call, observation, reply = trace_turns(task)
-    before = []
-    if "attempt" in task:
-        before = [(encode(tok, call_text(task["attempt"]["sql"]) + END), 0), (encode(tok, observation_text(task["attempt"]["observation"])), 0)]
-        observation = observe(task["gold"], MAX_CALLS - 2)
-    parts = [(prompt_ids(tok, task), 0), *before, (encode(tok, call + END), 1), (encode(tok, observation_text(observation)), 0),
-             (encode(tok, reply + END), 1)]
+    parts = [(prompt_ids(tok, task), 0), (encode(tok, call + END), 1), (encode(tok, observation_text(observation)), 0), (encode(tok, reply + END), 1)]
     return [t for ids, _ in parts for t in ids], [flag for ids, flag in parts for _ in ids]

@@ -364,31 +364,14 @@ def gradient(params):
     return torch.cat([(p.grad if p.grad is not None else torch.zeros_like(p)).flatten() for p in params]).clone()
 
 
-class CorrectionTests(ModelFixture):
+class RepairTests(ModelFixture):
     BAD = "SELECT nothing FROM singer"
-
-    def test_only_errors_that_depend_on_the_query_count(self):
-        task = self.tasks[0]
-        self.assertIn("nothing", sql_agent.corrected(task, self.BAD, self.runner)["attempt"]["observation"])
-        for sql in (GOLD, "SELECT 1", "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c"):
-            self.assertIsNone(sql_agent.corrected(task, sql, self.runner))     # Wrong but running, or stopped by the time limit.
-        self.assertNotIn("attempt", task)
-
-    def test_the_failed_attempt_is_shown_but_not_learned(self):
-        task = sql_agent.corrected(self.tasks[0], self.BAD, self.runner)
-        ids, flags = sql_agent.trace(self.tok, task)
-        learned = self.tok.decode([i for i, f in zip(ids, flags, strict=True) if f])
-        self.assertEqual(learned, call_text(task["query"]) + END + DONE + END)
-        # The text is exactly what an episode with these turns gives.
-        turns = [call_text(self.BAD) + END, call_text(task["query"]) + END, DONE + END]
-        records, sequences = training.play(self.policy()[0], self.tok, [task], self.runner, sampler=self.script([turns]))
-        self.assertEqual((sequences[0][0], records[0]["samples"][0]["reward"]), (ids, 1))
-        self.assertEqual(sql_agent.repair(records), dict(failed=1, then_tried_another=1, then_right=1))
 
     def test_the_same_query_again_is_no_other_query(self):
         sample = lambda *sqls: dict(reward=0, queries=[dict(sql=s, status="ok" if s == GOLD else "missing_schema") for s in sqls])
         for sqls, failed, other in (((self.BAD, " select  NOTHING from singer; "), 1, 0), ((self.BAD,), 1, 0), ((self.BAD, self.BAD, GOLD), 1, 1), ((GOLD, self.BAD), 0, 0), ((), 0, 0)):
             self.assertEqual(sql_agent.repair([dict(samples=[sample(*sqls)])]), dict(failed=failed, then_tried_another=other, then_right=0))
+        self.assertEqual(sql_agent.repair([dict(samples=[dict(sample(self.BAD, GOLD), reward=1)])]), dict(failed=1, then_tried_another=1, then_right=1))
 
 
 class MaskTests(ModelFixture):
@@ -778,6 +761,8 @@ class ProgramTests(unittest.TestCase):
             for approve in (None, "", "yes", "0" * 64):
                 with self.assertRaises(SystemExit):
                     program.build(Path(folder) / "a", "owner", approve)
+            self.assertRaisesRegex(ValueError, "older prompt", program.build, Path(folder) / "a", "owner", program.plan_hash())
+            self.enterContext(patch.object(program, "same_prompt"))            # As before the prompt changed.
             self.assertFalse((Path(folder) / "a").exists())
             with patch.object(subprocess, "run", side_effect=AssertionError), patch.object(subprocess, "Popen", side_effect=AssertionError):
                 program.build(Path(folder) / "b", "owner", program.plan_hash(), 2)

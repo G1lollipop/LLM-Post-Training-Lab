@@ -56,6 +56,11 @@ def plan_hash():
     return hashlib.sha256(PLAN.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def same_prompt(sha256="0a4295c84379a8300d21ceb17e2fe6ff08a25e10674e23aeec544b8fed034416"):
+    """The plan of the check was approved for the first prompt and its rule for the answer. With another one it would measure something else."""
+    check(hashlib.sha256(sql_agent.SYSTEM.encode()).hexdigest() == sha256, "Not started. The check is finished, and its plan belongs to an older prompt and answer rule")
+
+
 # ---- Questions ----
 
 def hashed(items, salt):
@@ -490,6 +495,7 @@ def build(folder, owner, approve, part=1):
     if approve != plan_hash():
         raise SystemExit(f"Needs the owner's yes: --approve {plan_hash()}")
     check(part >= 1 and owner, "Need an owner and a part from 1")
+    same_prompt()
     packed = bundle()
     script = KERNEL.replace("@BUNDLE@", base64.b85encode(packed).decode()).replace("@DIGEST@", hashlib.sha256(packed).hexdigest())
     check(len(script) < 800_000, "The script is too large for Kaggle")

@@ -38,7 +38,7 @@ def small_plan():
     plan = read(stats.PLAN)
     plan.update(seeds=[201, 202], minimum_seeds=2, card="cpu", open={})
     plan["sft"].update(updates=2, batch=2, lr=1e-3)
-    plan["corrections"].update(sft_updates=1, sequences=2)
+    plan["first_test"].update(updates=2, mixed=0, right_copied=1, wait_seconds=0, sizes=[dict(updates=3, seconds=10 ** 9)])
     plan["held_out"].update(questions=4)
     plan["grpo"].update(updates=3, batch=2, group=2, sequences=2, lr=1e-3)
     plan["same"].update(updates=3, batch=2, lr=1e-3)
@@ -59,7 +59,7 @@ class TrainingTests(ModelFixture):
         original = training.play
 
         def sampler(model, tok, contexts, limit, temperature):
-            """Every second first turn is a failing query, so on every machine there are failed attempts, and GRPO has a signal. The other
+            """Every second first turn is a failing query, so on every machine GRPO has a signal. The other
             texts depend on the random state and on the weights, so that any difference would grow."""
             weight, found = sum(p.detach().double().sum() for n, p in model.named_parameters() if "lora_B" in n).item(), []
             for number, context in enumerate(contexts):
@@ -74,11 +74,6 @@ class TrainingTests(ModelFixture):
             return [(tok.encode(t + END, add_special_tokens=False), True) for t in found]
         cls.enterClassContext(patch.object(training, "play", lambda *a, **k: original(*a, **dict(k, sampler=sampler))))
         cls.pools = dict(supervised=cls.tasks, rl=cls.tasks)
-        cls.corrections = cls.root / "sql_corrections.json"
-        ids = [t["id"] for t in cls.tasks]
-        cls.corrections.write_text(json.dumps(dict(questions=ids[2:], failed=[dict(id=ids[2], sql="SELECT nothing FROM singer")])))
-        cls.plan["corrections"]["sha256"] = checksum(cls.corrections)
-        cls.enterClassContext(patch.object(sql_main, "CORRECTIONS", cls.corrections))
         cls.whole = cls.store("whole")
         for name in ("s201-sft", "s201-grpo", "s201-same", "s201-more"):
             cls.go(name, "whole-machine", cls.whole)
@@ -88,6 +83,8 @@ class TrainingTests(ModelFixture):
         folder = cls.root / "stores" / name
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "code.json").write_text("{}")
+        if name not in ("whole", "new"):               # The first test is done. `whole` has made it itself.
+            shutil.copyfile(cls.root / "stores/whole/size.json", folder / "size.json")
         return sql_main.Store(folder, session)
 
     @classmethod
@@ -131,53 +128,83 @@ class TrainingTests(ModelFixture):
         self.assertNotEqual(settings["grpo"]["order_sha256"], settings["more"]["order_sha256"])
         self.assertEqual(settings["grpo"]["start_sha256"], checksum(self.whole.folder / "s201-sft/adapter/adapter_model.safetensors"))
 
-    def test_the_corrections_reach_sft_and_same_and_can_be_switched_off(self):
-        settings = {a: read(self.whole.folder / f"s201-{a}/settings.json") for a in ("sft", "grpo", "same", "more")}
-        found = read(self.whole.folder / "s201-same/attempts.json")
-        self.assertTrue(found["failed"] and found["questions"] == len(self.tasks) and found["seconds"] > 0)
-        self.assertEqual({a for a, s in settings.items() if "attempts_sha256" in s}, {"sft", "same"})
-        self.assertEqual(read(self.whole.folder / "s201-same/attempts/settings.json")["adapter"], settings["same"]["start_sha256"])
-        off = json.loads(json.dumps(self.plan))
-        off["corrections"].update(on=False, sha256=None)
-        store = self.store("off")
-        with patch.object(sql_main, "CORRECTIONS", self.root / "missing.json"), patch.object(program, "play_all", side_effect=AssertionError):
-            for name in ("s201-sft", "s201-same"):
-                self.go(name, "off-machine", store, off)
-        plain = {a: read(store.folder / f"s201-{a}/settings.json") for a in ("sft", "same")}
-        self.assertFalse(any("attempts_sha256" in s for s in plain.values()) or (store.folder / "s201-same/attempts.json").exists())
-        self.assertEqual(plain["same"]["order_sha256"], settings["grpo"]["order_sha256"])
-        self.assertNotEqual(self.adapter(store, "s201-sft"), self.adapter(self.whole, "s201-sft"))
-        changed = json.loads(json.dumps(self.plan))
-        changed["corrections"]["sha256"] = "0"
-        self.assertRaisesRegex(ValueError, "not the file of the plan", self.go, "s201-sft", "other-file", self.store("other-file"), changed)
-
-    def test_own_attempts_go_on_after_a_stop(self):
-        store, play, calls = self.store("tries"), training.play, []
+    def new_store(self):
+        shutil.rmtree(self.root / "stores/new", ignore_errors=True)
+        for path in self.root.glob("new-*"):
+            shutil.rmtree(path)
+        store = self.store("new")
         shutil.copytree(self.whole.folder / "s201-sft", store.folder / "s201-sft")
+        shutil.copytree(self.whole.folder / "s201-sft", store.folder / "s202-sft")
+        return store
 
-        def counted(*a, **k):
-            calls.append(1)
-            if len(calls) == 2:
-                raise SystemExit(75)
-            return play(*a, **k)
-        with patch.object(training, "play", counted):
-            self.assertRaises(SystemExit, self.go, "s201-same", "tries-1", store)
-            self.assertEqual(sql_main.status(store.folder, self.plan)["s201-same"]["step"], 0)
-            self.go("s201-same", "tries-2", self.store("tries"))
-        self.assertEqual(len(calls), len(self.tasks) // 2 + 1)                 # Batches of 2, and the one that stopped.
-        self.assertEqual(self.adapter(store, "s201-same"), self.adapter(self.whole, "s201-same"))
+    def changed(self, **rule):
+        return dict(self.plan, first_test=dict(self.plan["first_test"], **rule))
 
-    def test_half_of_the_questions_show_a_failed_attempt(self):
-        tasks = [dict(self.tasks[0], id=f"q{i}") for i in range(12)]
-        make = lambda bad, count: sql_main.correction_tasks(tasks, dict(questions=[t["id"] for t in tasks[:10]], failed=[dict(id=f"q{i}", sql="SELECT nothing FROM singer") for i in range(bad)]),
-                                                            self.runner, 1, count)
-        for bad, wanted in ((2, 2), (4, 3), (8, 4)):   # All if there are few, half, and more if there are too few others.
-            found = make(bad, 6)
-            self.assertEqual((len({t["id"] for t in found}), sum("attempt" in t for t in found)), (6, wanted))
-            self.assertFalse({t["id"] for t in found} & {"q10", "q11"})        # Those were not attempted.
-        self.assertRaisesRegex(ValueError, "Too few", make, 2, 11)
-        saved = dict(questions=["q0", "q1"], failed=[dict(id="q0", sql=GOLD)])
-        self.assertRaisesRegex(ValueError, "does not fail any more", sql_main.correction_tasks, tasks, saved, self.runner, 1, 2)
+    def test_the_first_test_shortens_every_run_in_the_same_way(self):
+        found = read(self.whole.folder / "size.json")
+        self.assertEqual((found["passed"], found["updates"]), (True, 3))
+        store, plan = self.new_store(), self.changed(sizes=[dict(updates=3, seconds=0), dict(updates=2, seconds=10 ** 9)])
+        with self.assertRaises(SystemExit) as stop:    # Another seed does not start before the result.
+            self.go("s202-grpo", "new-1", store, plan)
+        self.assertEqual(stop.exception.code, program.PAUSED)
+        for name in ("s201-grpo", "s201-same"):
+            self.go(name, "new-1", store, plan)
+            self.assertEqual(len(read(store.folder / name / "metrics.json")["steps"]), 2)
+        self.assertEqual({n: (s["step"], s["of"]) for n, s in sql_main.status(store.folder, plan).items() if n in ("s201-grpo", "s201-same")}, {"s201-grpo": (2, 2), "s201-same": (2, 2)})
+        self.go("s202-grpo", "new-1", store, plan)
+        self.assertEqual(len(read(store.folder / "s202-grpo/metrics.json")["steps"]), 2)
+
+    def test_a_failed_first_test_stops_every_seed_and_keeps_the_updates(self):
+        store, plan = self.new_store(), self.changed(sizes=[dict(updates=3, seconds=0)])
+        for name in ("s201-grpo", "s201-grpo", "s202-grpo", "s201-same"):      # Also when the session is repeated.
+            with self.assertRaises(SystemExit) as stop:
+                self.go(name, "new-1", store, plan)
+            self.assertEqual(stop.exception.code, program.STOP)
+        self.assertIn("seconds for each update", read(store.folder / "size.json")["reasons"][0])
+        self.assertEqual(sql_main.status(store.folder, plan)["s201-grpo"]["step"], 2)
+        for error in ("Nonfinite loss", "CUDA out of memory"):
+            store = self.new_store()
+            with patch.object(training, "learn", side_effect=RuntimeError(error)), self.assertRaises(SystemExit) as stop:
+                self.go("s201-grpo", "new-1", store)
+            self.assertEqual((stop.exception.code, read(store.folder / "size.json")["reasons"]), (program.STOP, [error]))
+        store = self.new_store()                       # Something else says nothing about the plan.
+        with patch.object(training, "learn", side_effect=RuntimeError("driver")):
+            self.assertRaisesRegex(RuntimeError, "driver", self.go, "s201-grpo", "new-1", store)
+        self.assertFalse((store.folder / "size.json").exists())
+
+    def test_the_first_test_goes_on_after_a_stop(self):
+        store = self.new_store()
+        with patch.object(training, "pause_point", side_effect=[None, SystemExit(75)]), self.assertRaises(SystemExit):
+            self.go("s201-grpo", "new-1", store)
+        self.assertFalse((store.folder / "size.json").exists())
+        self.go("s201-grpo", "new-2", self.store("new"))
+        self.assertEqual(read(store.folder / "size.json")["updates"], 3)
+        self.assertEqual(self.adapter(store, "s201-grpo"), self.adapter(self.whole, "s201-grpo"))
+
+    def test_the_worst_batch_comes_before_everything(self):
+        store, model = self.new_store().folder, self.root / "models/base"
+        asked, generate = [], training.generate
+
+        def short(model, tok, contexts, limit, temperature):
+            asked.append((len(contexts), sum(map(len, contexts)), limit))
+            return generate(model, tok, contexts, 2, temperature)
+        go = lambda plan=self.plan: sql_main.before_the_first_run(store, model, self.tasks, plan)
+        with patch.object(training, "generate", short):
+            go(dict(self.plan, grpo=dict(self.plan["grpo"], sequences=32)))
+            go()                                       # Only once.
+        self.assertEqual([a[0] for a in asked], [32, 8])
+        self.assertTrue(all(0.95 * training.INPUT_TOKENS < a[1] <= training.INPUT_TOKENS and a[2] == sql_agent.MAX_NEW for a in asked))
+        found = read(store / "worst.json")
+        self.assertEqual([s["what"] for s in found["steps"]], ["sampling 32", "sampling 8", "update 1", "update 2"])
+        self.assertGreater(found["longest"], 4000)
+        self.assertFalse((store / "size.json").exists())
+        for case, change in (("memory", dict(side_effect=RuntimeError("CUDA out of memory. Tried"))), ("limit", dict(side_effect=lambda path, *_: path.write_text('{"reserved_gib": 14.2}')))):
+            (store / "worst.json").unlink(missing_ok=True)
+            (store / "size.json").unlink(missing_ok=True)
+            with self.subTest(case=case), patch.object(sql_main, "worst_batch", **change), self.assertRaises(SystemExit) as stop:
+                go()
+            self.assertEqual(stop.exception.code, program.STOP)
+            self.assertFalse(read(store / "size.json")["passed"])
 
     def test_no_model_stays_in_memory(self):
         """Two of 2B in float32 do not fit on a T4. After a failure the traceback must not hold the first one either."""
@@ -375,7 +402,7 @@ class LauncherTests(unittest.TestCase):
             self.assertFalse((self.root / "x.py").exists())
             sql_main.build(self.root / "x.py", "drive", ["s201-sft,s201-grpo"], good)
             sql_main.build(self.root / "y.py", "colab", ["s201-sft"], good)
-            sql_main.build(self.root / "k", "kaggle", ["s202-sft", "s203-sft"], good, owner="me", after="sql-main-1", part=2)
+            sql_main.build(self.root / "k", "kaggle", ["s202-sft", "s203-sft"], good, owner="me", after=["sql-main-1"], part=2)
         script = (self.root / "x.py").read_text(encoding="utf-8")
         compile(script, "x.py", "exec")
         self.assertIn("sql_main.session(Path(tmp), BEGAN, {'store': '/content/drive/MyDrive/sql-main', 'mount': '/content/drive'", script)
@@ -415,6 +442,14 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(sql_main.session(tmp, time.time(), options), [0, 75])
             self.assertEqual([(store / f"s20{i + 1}-sft.txt").read_text() for i in (0, 1)], ["0", "1"])
             self.assertEqual(sql_main.status(store)["s201-sft"]["step"], 3)
+            packed, further = self.root / "packed", self.root / "further"      # The next session starts from the output of this one.
+            packed.mkdir()
+            (store / "size.json").write_text('{"passed": true, "updates": 96}')
+            self.assertEqual(sql_main.session(tmp, time.time(), dict(options, after=None, pack=str(packed))), [0, 75])
+            self.assertEqual(sorted(p.name for p in packed.iterdir()), ["lane-0.log", "lane-1.log", "runs.zip"])
+            self.assertEqual(sql_main.session(tmp, time.time(), dict(options, store=str(further), after=str(packed))), [0, 75])
+            self.assertEqual((sql_main.status(further)["s201-sft"]["step"], sql_main.size_of(further)), (3, 96))
+            self.assertRaisesRegex(ValueError, "size.json differs", sql_main.session, tmp, time.time(), dict(options, store=str(further), size=dict(passed=True, updates=64)))
             began = time.time()                        # A lane that does not stop is ended.
             with patch.object(sql_main, "RESERVE", 4):
                 self.assertEqual(sql_main.session(tmp, time.time(), dict(options, lanes=[["s203-sft"]], until=time.time() + 6)), [75])
@@ -523,8 +558,11 @@ class ColabTests(unittest.TestCase):
         self.push(2)
         self.push(3)
         self.assertEqual(copied(), 3)
+        (self.remote.folder / "size.json").write_text('{"updates": 96}')       # The result of the first test comes along.
+        sql_main_colab.look(self.colab, self.here)
+        self.assertEqual(read(self.here / "size.json"), dict(updates=96))
         self.assertEqual(sorted(sql_main.files_of(self.here / "s201-grpo")), sorted(sql_main.files_of(self.run_folder)))
-        self.assertEqual(sql_main_colab.pack(self.here, self.root / "runs.zip"), ["s201-grpo"])
+        self.assertEqual(sql_main_colab.pack(self.here, self.root / "runs.zip"), ["s201-grpo", "size.json"])
         with zipfile.ZipFile(self.root / "runs.zip") as z:
             z.extractall(self.root / "next")
         self.assertEqual(sql_main.manifest_of(self.root / "next/s201-grpo")["step"], 3)
@@ -753,7 +791,7 @@ class ModalTests(unittest.TestCase):
             run.spawn.assert_not_called()
             revision.return_value = "abc"
             main("s201-sft,s201-grpo", good, 10)
-            self.assertEqual(run.spawn.call_args[0][1:], (["s201-sft", "s201-grpo"], 10))
+            self.assertEqual(run.spawn.call_args[0][1:], (["s201-sft", "s201-grpo"], 10, None))
             ledgers["main-1", "main"] = [entry(60, "running", start=now - 60 - 2 * self.ledger.STALE)]       # Killed without a word. It must not block for ever.
             main("s201-same", good, 10)
             self.assertEqual(run.spawn.call_count, 2)
@@ -838,7 +876,8 @@ class ScoreTests(ModelFixture):
                 params[0].add_(number)
             model.save_pretrained(folder)
             (folder / "progress.json").write_text(json.dumps(dict(adapter_sha256=checksum(folder / "adapter_model.safetensors"))))
-            (cls.store / name / "metrics.json").write_text(json.dumps(dict(steps=[dict(seconds=10)] * (4 if name.endswith("more") else 3))))
+            (cls.store / name / "metrics.json").write_text(json.dumps(dict(steps=[dict(seconds=10)] * dict(sft=2, more=4).get(name.split("-")[1], 3))))
+        (cls.store / "size.json").write_text('{"passed": true, "updates": 3}')
         moves = [dict(state="state-001.pt", gap=None), dict(state="state-002.pt", gap=0.0)]
         (cls.store / "s201-same/replays.json").write_text(json.dumps(moves))
         for arm, right in (("grpo", 3), ("same", 4)):  # In float32 the copy of `grpo` misses one question.
@@ -913,6 +952,11 @@ class ScoreTests(ModelFixture):
         with patch.dict(sys.modules, exec_eval=None):
             self.assertRaisesRegex(ValueError, "does not load", scoring.lock, self.folder, self.final, self.evaluator)
         self.assertFalse((self.folder / "lock.json").exists())
+        metrics = self.folder / "adapters/s202-same/metrics.json"              # One seed trained for longer than the others.
+        good = metrics.read_bytes()
+        metrics.write_text(json.dumps(dict(steps=[dict(seconds=10)] * 4)))
+        self.assertRaisesRegex(ValueError, "s202-same does not have 3 updates", scoring.lock, self.folder, self.final, self.evaluator)
+        metrics.write_bytes(good)
         scoring.lock(self.folder, self.final, self.evaluator)
         self.assertRaisesRegex(ValueError, "Not finished", scoring.report, self.folder, "spider_dev")
         held = scoring.report(self.folder, "held_out")
@@ -1074,74 +1118,48 @@ class RuleTests(unittest.TestCase):
             self.assertTrue(min(a.min(), b.min()) >= 0 and max(a.max(), b.max()) <= 1)
             self.assertAlmostEqual((a - b).mean(), effect, delta=0.006)
 
-    def sized(self, **times):
+    def test_the_limits_of_time_follow_from_the_hours(self):
         plan = read(stats.PLAN)
-        plan["time_seconds"].update(dict(trace_update=126, sampling=101, grpo_update_all_groups=130, mixed=0.4, longer_rl_traces=1.1,
-                                         start_and_replay_of_a_session=720, sessions_per_seed=2, float32_scoring=2520), **times)
-        found = stats.sized(plan)
-        self.assertEqual(found["grpo"]["updates"] * found["grpo"]["batch"], found["same"]["updates"] * found["same"]["batch"])
-        return found
+        rule, limit = plan["first_test"], plan["hours"]["limit"]
+        self.assertEqual([s["updates"] for s in rule["sizes"]], [128, 96, 64])
+        for size in rule["sizes"]:                     # The longest time in steps of 5 seconds with which all seeds fit.
+            some = stats.with_updates(plan, size["updates"])
+            self.assertLessEqual(stats.hours(some, size["seconds"])["all"], limit)
+            self.assertGreater(stats.hours(some, size["seconds"] + 5)["all"], limit)
+        self.assertLessEqual(stats.hours(plan)["all"], limit)                  # The planned size fits with the assumed time.
+        self.assertLess(limit, plan["hours"]["budget"])
 
-    def test_the_measured_times_choose_updates_and_seeds(self):
-        faster = dict(trace_update=40, sampling=30, grpo_update_all_groups=40, start_and_replay_of_a_session=300)
-        sizes = [(f["grpo"]["updates"], len(f["seeds"]), len(f["more"]["seeds"])) for f in (
-            self.sized(), self.sized(sampling=50), self.sized(**faster), self.sized(sampling=170), self.sized(sampling=250))]
-        self.assertEqual(sizes[0], (64, 5, 0))
-        self.assertGreater(sizes[1][0], 64)            # Faster sampling gives longer RL first.
-        self.assertEqual(sizes[2], (128, 5, 5))        # And `more` only with what is left.
-        self.assertTrue(sizes[3][0] == sizes[4][0] == 64 and 5 > sizes[3][1] >= sizes[4][1] >= 3, sizes)
-        self.assertRaisesRegex(ValueError, "owner must decide", self.sized, sampling=2000)
-        found = self.sized(**faster)
-        times = stats.hours(found)
-        self.assertLessEqual(times["all"], found["size_rule"]["hours"])
-        self.assertAlmostEqual(times["more"] / times["grpo"], 1, delta=0.02)   # Equal T4 time.
-
-    def test_the_share_of_mixed_groups_of_four_from_groups_of_eight(self):
-        from itertools import combinations
-        groups = [[0] * 8, [1] * 8, [1] + [0] * 7, [1] * 5 + [0] * 3]
-        exact = np.mean([np.mean([0 < sum(c) < 4 for c in combinations(g, 4)]) for g in groups])
-        batches = [dict(records=[dict(samples=[dict(reward=r) for r in g]) for g in groups])]
-        self.assertAlmostEqual(stats.mixed_share(batches, 4), exact)
-
-    def test_the_numbers_of_the_check(self):
+    def test_the_first_test_uses_only_time_memory_and_signal(self):
         plan = read(stats.PLAN)
-        plan["open"] = {"time_seconds": "later", "bird.databases_sha256": "later"}
-        report = dict(plan_sha256=plan["check_plan_sha256"], verdict="go", review=dict(needed=False), scores={"trained-greedy": dict(seconds=600, questions=300)},
-                      times=dict(trace_update_seconds=100, sampling_seconds_per_update=60, update_seconds=100))
-        with TemporaryDirectory() as folder:
-            folder = Path(folder)
-            (folder / "trained-sampled").mkdir()
-            (folder / "corrections.json").write_text("{}")
-
-            def numbers(right=4, **change):
-                (folder / "report.json").write_text(json.dumps(dict(report, **change)))
-                records = [dict(samples=[dict(reward=int(i < right)) for i in range(8)])]
-                (folder / "trained-sampled/batch-001.json").write_text(json.dumps(dict(records=records)))
-                return stats.numbers(plan, folder)
-            found = numbers()
-            self.assertEqual((found["time_seconds"]["sampling"], found["time_seconds"]["float32_scoring"]), (60, 2400))
-            self.assertAlmostEqual(found["time_seconds"]["mixed"], 1 - 2 / 70)
-            self.assertEqual(found["corrections"]["sha256"], checksum(folder / "corrections.json"))
-            self.assertEqual(list(found["open"]), ["bird.databases_sha256"])
-            self.assertEqual(found, stats.sized(found))                        # Exactly what the written rule gives.
-            for change in (dict(verdict="no-go"), dict(plan_sha256="0"), dict(review=dict(needed=True)), dict(right=0)):
-                self.assertRaises(ValueError, numbers, **change)
-            plan = found
-            self.assertRaisesRegex(ValueError, "already in the plan", numbers)
+        good = dict(seconds=150, reserved=12 * 2 ** 30, mixed=0.5, right_copied=0.0, grad_norm=1.0, score=0.0)
+        judged = lambda **change: stats.judged(plan, [good] * 7 + [dict(good, **change)] + [dict(good, seconds=10 ** 6)])       # Later updates do not count.
+        self.assertEqual((judged()["passed"], judged()["updates"]), (True, 128))
+        self.assertEqual([stats.judged(plan, [dict(good, seconds=s)] * 8)["updates"] for s in (175, 176, 245, 246, 380, 381)], [128, 96, 96, 64, 64, None])
+        for change, reason in ((dict(reserved=14.1 * 2 ** 30), "GiB"), (dict(grad_norm=float("nan")), "finite"), (dict(seconds=10 ** 5), "seconds")):
+            self.assertEqual((judged(**change)["passed"], judged(**change)["updates"]), (False, None))
+            self.assertIn(reason, judged(**change)["reasons"][0])
+        self.assertFalse(stats.judged(plan, [dict(good, mixed=0.19)] * 8)["passed"])
+        self.assertFalse(stats.judged(plan, [dict(good, right_copied=0.06)] * 8)["passed"])
+        self.assertTrue(stats.judged(plan, [dict(good, right_copied=None)] * 8)["passed"])                 # No right answer in the update.
+        self.assertRaisesRegex(ValueError, "not complete", stats.judged, plan, [good] * 7)
 
     def test_the_plan(self):
-        import sql_repair_check
-        plan, before = read(stats.PLAN), read(sql_repair_check.PLAN)
-        self.assertEqual((plan["check_plan_sha256"], plan["corrections"]["on"]), (sql_repair_check.plan_hash(), before["corrections"]["on"]))
-        for mine, theirs in ((plan["sft"], dict(before["training"], updates=2 * before["training"]["updates"])), (plan["corrections"]["sft_updates"], before["training"]["updates"]),
-                             (plan["grpo"]["batch"], before["update"]["batch"]), (plan["grpo"]["group"], before["sampled"]["group"]),
-                             ({k: plan["corrections"][k] for k in ("temperature", "sequences")}, {k: before["attempts"][k] for k in ("temperature", "sequences")})):
-            self.assertEqual(mine, theirs)             # What the check measures is what runs.
+        plan = read(stats.PLAN)
+        self.assertFalse([k for k in plan["open"] if not k.startswith("bird.")])                           # One hash can be approved.
+        self.assertEqual(plan["prompt_sha256"], hashlib.sha256((sql_agent.SYSTEM + "\n" + sql_agent.DONE).encode()).hexdigest())
         self.assertEqual(sum(plan["held_out"]["sizes"]), plan["held_out"]["questions"])
-        self.assertEqual(plan["grpo"]["updates"] * plan["grpo"]["batch"], plan["same"]["updates"] * plan["same"]["batch"])
-        self.assertEqual((plan["grpo"]["lr"], plan["grpo"]["temperature"], plan["grpo"]["sequences"]),
-                         (before["update"]["lr"], before["sampled"]["temperature"], before["sampled"]["sequences"]))
+        for size in plan["first_test"]["sizes"]:
+            some = stats.with_updates(plan, size["updates"])
+            self.assertEqual(some["grpo"]["updates"] * some["grpo"]["batch"], some["same"]["updates"] * some["same"]["batch"])
+            self.assertEqual(plan["same"]["updates"] * size["updates"] % plan["grpo"]["updates"], 0)
+        self.assertEqual(plan["first_test"]["run"], f"s{plan['seeds'][0]}-grpo")
         self.assertGreaterEqual(len(plan["seeds"]), plan["minimum_seeds"])
+        lanes = sql_main.lanes_of(plan["kaggle_lanes"], plan)
+        self.assertEqual({n for lane in lanes for n in lane}, {f"s{s}-{a}" for s in plan["seeds"][:4] for a in ("sft", "grpo", "same")} | {"s201-float32"})
+        for lane in lanes:                             # A run never waits for a later one of its own lane.
+            for name in lane:
+                if name.endswith(("grpo", "same")):
+                    self.assertLess(lane.index(name.split("-")[0] + "-sft"), lane.index(name))
 
 
 if __name__ == "__main__":

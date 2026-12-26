@@ -69,11 +69,13 @@ def add(folder, store):
             part = target.with_suffix(".part")
             shutil.rmtree(part, ignore_errors=True)
             shutil.copytree(source / "adapter", part)
-            for name in ("metrics.json", "failed.json", "replays.json", "attempts.json"):
+            for name in ("metrics.json", "failed.json", "replays.json"):
                 if (source / name).exists():
                     shutil.copyfile(source / name, part / name)
             part.replace(target)
             print("Added", source.name)
+    if (Path(store) / "size.json").exists():           # The result of the first test: how many updates every seed got.
+        freeze(folder / "size.json", read(Path(store) / "size.json"))
     source = Path(store) / f"s{plan['float32']['seed']}-float32"               # Changes no model and no rule, so it may come after the lock.
     if (source / "done.json").exists() and not (folder / "float32").exists():
         part = folder / "float32.part"
@@ -137,11 +139,22 @@ def lock(folder, spider, evaluator, bird=None):
         check(checksum(Path(bird) / "questions.jsonl") == plan["bird"]["sha256"], "Not the pinned BIRD questions")
         check(checksum(Path(bird) / "databases.zip") == plan["bird"]["databases_sha256"], "Not the pinned BIRD databases")
     names = [f"s{s}-{a}" for s in seeds for a in arms_of(plan, s) if there(folder, f"s{s}-{a}")]
+    same_size(folder, plan, names)
     value = dict(plan_sha256=checksum(stats.PLAN), seeds=seeds, spider=str(Path(spider).resolve()), evaluator=str(Path(evaluator).resolve()),
                  bird=str(Path(bird).resolve()) if bird else None, test=test_files(spider),
                  adapters={n: checksum(folder / "adapters" / n / "adapter_model.safetensors") for n in names})
     freeze(folder / "lock.json", value)
     print(f"Locked with seeds {seeds}. CONTINUE.cmd now opens the final sets.")
+
+
+def same_size(folder, plan, names):
+    """Every seed got the number of updates that the first test has chosen. Only a run whose training failed may have fewer."""
+    size = read(folder / "size.json")
+    check(size["passed"], "The first test did not pass")
+    for name in names:
+        phase, run = name.split("-")[1], folder / "adapters" / name
+        wanted = plan[phase]["updates"] * (1 if phase == "sft" else size["updates"]) // (1 if phase == "sft" else plan["grpo"]["updates"])
+        check((run / "failed.json").exists() or len(read(run / "metrics.json")["steps"]) == wanted, f"{name} does not have {wanted} updates")
 
 
 # ---- Questions ----
@@ -359,8 +372,6 @@ def compute(folder, seeds, with_more):
     """T4 time of the arms. `same` sees the same questions as `grpo` in less time, so only `more` can speak about equal compute."""
     spent = lambda arm, some: sum(s["seconds"] for seed in some for s in read(Path(folder) / "adapters" / f"s{seed}-{arm}/metrics.json")["steps"]) / 3600
     found = dict(hours={a: spent(a, seeds) for a in ("grpo", "same")}, equal_compute=False)
-    tries = [read(p) for s in seeds if (p := Path(folder) / "adapters" / f"s{s}-same/attempts.json").exists()]
-    found["hours"]["same"] += sum(t["seconds"] for t in tries) / 3600          # Its own attempts at the questions.
     if with_more:
         ratio = spent("more", with_more) / spent("grpo", with_more)
         found.update(more_to_grpo=ratio, equal_compute=0.9 <= ratio <= 1.1)

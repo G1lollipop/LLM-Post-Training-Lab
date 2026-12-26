@@ -71,6 +71,7 @@ def main(approve: str = "", approve_usd: float = 0.0):
     import sql_agent_check as program
     work.show_cost()
     check(approve == program.plan_hash(), f"Not started. Needs the owner's yes: --approve {program.plan_hash()} --approve-usd {LIMITS['total_usd']:.0f}")
+    program.same_prompt()
     check(not git_revision().endswith("-dirty"), "Not started. Commit or discard local changes first")
     ledgers, run_id = saved_ledgers(), read(work.CONFIG)["run_id"]
     if work.finished(ledgers.get((run_id, "check"))):

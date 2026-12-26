@@ -337,8 +337,10 @@ def report(folder):
 
 # ---- Preparation ----
 
-def setup(folder, download=True):
-    """A folder that does not depend on the repository any more, so that later commits cannot change a paused run."""
+def setup(folder, download=True, source=None):
+    """A folder that does not depend on the repository any more, so that later commits cannot change a paused run.
+
+    source: an older folder, whose pinned models and Spider archive are copied instead of downloaded. Nothing in it changes."""
     import sql_agent_check as program
     folder = Path(folder).resolve()
     code, lock = folder / "code", Lock(folder)
@@ -360,6 +362,10 @@ def setup(folder, download=True):
         program.check_pins(plan)                       # Before 9 GB are downloaded.
         pinned = {folder / "models" / k / n: sha for k, m in plan["models"].items() for n, sha in m["files"].items()}
         for path, sha256 in {**pinned, folder / "spider.zip": plan["data"]["sha256"]}.items():
+            old = Path(source) / path.relative_to(folder) if source else None
+            if old and old.exists() and not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(old, path)
             if path.exists() and checksum(path) != sha256:
                 path.unlink()                          # A download that was interrupted.
         shutil.rmtree(folder / "spider", ignore_errors=True)
@@ -372,7 +378,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("setup", "run", "pause", "report"))
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--from", dest="source", type=Path, help="For setup: an older folder with the pinned files")
     args = parser.parse_args()
     if args.action == "setup":
         settle(kernel())
-    sys.exit({"setup": setup, "run": run, "pause": pause, "report": lambda f: report(f) and None}[args.action](args.folder))
+        sys.exit(setup(args.folder, source=args.source))
+    sys.exit({"run": run, "pause": pause, "report": lambda f: report(f) and None}[args.action](args.folder))

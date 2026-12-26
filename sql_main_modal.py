@@ -1,6 +1,8 @@
 """Modal start of the main SQL experiment, on one T4 at a time. Importing it contacts nothing. Every run needs the owner's yes.
 
-    modal run --detach sql_main_modal.py::main --approve PLAN_HASH --approve-usd USD --runs s201-sft,s201-grpo,s201-same
+    modal run --detach sql_main_modal.py::main --approve PLAN_HASH --approve-usd USD --runs s204-sft,s204-grpo,s204-same --size STORE/size.json
+
+`--size` is the result of the first test, if it ran on another machine.
 
 The money limit, the ledgers and the claims are those of the check, on the same volume. So `total_usd` in sql_main_modal.json counts
 the check too. The training is sql_main.py, from the same bundle as on Colab and Kaggle.
@@ -54,7 +56,7 @@ def refuse_other_code(store, files):
         check(read(seen) == code or not any(store.glob("s*/manifest*.json")), "Not started. The runs on the volume belong to another code or plan")
 
 
-def run_main(root, files, lane, inputs_folder, *, usd, owner, commit=lambda: None, claim=lambda key: True, release=lambda key: None):
+def run_main(root, files, lane, inputs_folder, *, usd, owner, size=None, commit=lambda: None, claim=lambda key: True, release=lambda key: None):
     """One paid attempt. It works on the lane until it is finished, or until the money or the time ends."""
     folder = Path(root) / read(ledger.CONFIG)["run_id"] / "main"
     refuse_other_code(folder / "store", files)         # Before it uses an attempt.
@@ -67,7 +69,7 @@ def run_main(root, files, lane, inputs_folder, *, usd, owner, commit=lambda: Non
             with TemporaryDirectory() as tmp, TemporaryDirectory() as outside:
                 ledger.unpack(files, tmp)
                 options = Path(outside) / "options.json"                       # Not next to the code, whose hashes are compared.
-                options.write_text(json.dumps(dict(lanes=[lane], store=str(folder / "store"), inputs=str(inputs_folder), hours=24, until=end)))
+                options.write_text(json.dumps(dict(lanes=[lane], store=str(folder / "store"), inputs=str(inputs_folder), hours=24, until=end, size=size)))
                 code = ledger.supervise([sys.executable, "-u", str(Path(tmp) / "sql_main.py"), "session", str(options)], entry, folder / "job.log")
             if code:
                 raise RuntimeError((folder / "job.log").read_text(encoding="utf-8", errors="replace")[-3000:])
@@ -80,11 +82,11 @@ def run_main(root, files, lane, inputs_folder, *, usd, owner, commit=lambda: Non
 @app.function(name="main-lane", gpu=LIMITS["gpu"], volumes={INPUTS: inputs.with_mount_options(read_only=True), RUNS: runs},
               timeout=ledger.function_timeout("main"), cpu=tuple(LIMITS["cpu"]), memory=tuple(LIMITS["memory_mib"]),
               startup_timeout=LIMITS["startup_seconds"], retries=0, single_use_containers=True, max_containers=1)
-def run(files, lane, usd):
+def run(files, lane, usd, size=None):
     os.environ.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_PROGRESS_BARS="1")
     runs.reload()
     owner = modal.current_function_call_id()
-    run_main(RUNS, files, lane, INPUTS, usd=usd, owner=owner, commit=runs.commit, release=claims.pop,
+    run_main(RUNS, files, lane, INPUTS, usd=usd, owner=owner, size=size, commit=runs.commit, release=claims.pop,
              claim=lambda key: claims.put(key, owner, skip_if_exists=True) or claims.get(key) == owner)
 
 
@@ -100,7 +102,7 @@ def saved_ledgers():
 
 
 @app.local_entrypoint()
-def main(runs: str, approve: str = "", approve_usd: float = 0.0):
+def main(runs: str, approve: str = "", approve_usd: float = 0.0, size: str = ""):
     import sql_main
     sql_main.approved(approve)
     lane, = sql_main.lanes_of([runs], read(sql_main.PLAN))
@@ -111,5 +113,5 @@ def main(runs: str, approve: str = "", approve_usd: float = 0.0):
     check(not alive, "Not started. An attempt is still running")
     left = ledger.approve(ledgers, "main", approve_usd)
     print(f"${ledger.charged(ledgers):.2f} are charged so far, the check included. This attempt may run {left / 3600:.1f} h")
-    run.spawn(sql_main.bundle(), lane, approve_usd)
+    run.spawn(sql_main.bundle(), lane, approve_usd, read(size) if size else None)
     print("Submitted. This computer may now sleep. Repeat the command to go on after a stop.")

@@ -2,7 +2,7 @@
 
 25 December 2026. **Code only. No real model was run, and the check needs the owner's yes.** Data: [SPIDER_CHECK.md](SPIDER_CHECK.md). Files: `sql_agent.py` (environment, traces), `sql_agent_train.py` (rollout, updates), `sql_agent_check.py` with `sql_agent_plan.json` (the check), `sql_agent_modal.py`, `sql_agent_modal_app.py` and `sql_agent_modal.json` (the same check on Modal), `test_sql_agent.py`, `test_sql_agent_modal.py`.
 
-> **The rule for the answer changed on 26 December 2026.** The answer is now the last query that ran. The first check still used a final reply with one SQL block, and that measured the format more than the SQL. **Do not run its plan (`b3694cf0…`) again with this code,** because prompt, traces and reward are different.
+> **The rule for the answer changed on 26 December 2026.** The answer is now the last query that ran. The first check still used a final reply with one SQL block, and that measured the format more than the SQL. **Do not run its plan (`b3694cf0…`) again with this code,** because prompt, traces and reward are different. The code refuses it now.
 
 | Greedy, 300 questions, old prompt | Old rule | **New rule** | Last query right, however the episode ended |
 |---|---:|---:|---:|
@@ -33,7 +33,7 @@ The raw answers of the first check, judged again. The official model ran the rig
 
 **Ways to use the rule without solving the task:**
 - **Several guesses:** only the last one counts, and the model must choose without knowing which is right. The old rule allowed 4 queries, this one 3.
-- **An exploring query at the end** earns 0. The prompt says so to every model. In the first check 6 of 300 episodes of the official model began with the right query and ended with a wrong one.
+- **An exploring query at the end** earns 0. The prompt says so to every model. In the first check 6 of 300 episodes of the official model began with the right query and earned 0. **Five of them made a fourth call and never finished** (`out_of_turns`: the last query of one was still right, two ended with failed SQL), and one ended with a reply after a wrong query.
 - **Copying a shown value** into a last query is still possible, as before, and is still counted (`right_copied`).
 - **Never finishing:** a fourth call or a reply without an end earns 0. This is the one point where format still matters, and mostly for 2B-Base without examples. So the reports also show `last_query_right`, which ignores how the episode ended, and `block_right`, the old rule. The old rule says nothing about trained models, because their traces end with "Done."
 
@@ -60,8 +60,10 @@ A test compares our masks and gradient with TRL in every CI run.
 ## Known limits
 
 - **Some wrong queries are rewarded.** On dev, one database accepted about 14% of the simple wrong changes that the official test suites reject. Train has no test suites.
-- **Several turns make this worse: a model can copy the output it saw.** `SELECT 41` now gets 0, but after `SELECT count(*) ...` shows 41, `SELECT 41 FROM singer LIMIT 1` is still rewarded, and so is a value copied into `WHERE`. For 35% to 40% of the questions the right result is a single value. The report has the share of rewarded queries with a literal that is in the output but not in the question (`right_copied`). Correct queries set it in 1.2% of cases. **Limit, fixed now: above 5% of the rewarded sampled episodes, we decide on a further rule before a long run.**
-- Ordinary traces show no correction. [SQL_REPAIR_CHECK.md](SQL_REPAIR_CHECK.md) proposes traces that do.
+- **Several turns make this worse: a model can copy the output it saw.** `SELECT 41` now gets 0, but after `SELECT count(*) ...` shows 41, `SELECT 41 FROM singer LIMIT 1` is still rewarded, and so is a value copied into `WHERE`. For 35% to 40% of the questions the right result is a single value. The report has the share of rewarded queries with a literal that is in the output but not in the question (`right_copied`). Correct queries set it in 1.2% of cases. **Limit, fixed now: above 5% of the rewarded sampled episodes, we decide on a further rule before a long run.** The first test of [SQL_MAIN_PLAN.md](SQL_MAIN_PLAN.md) checks it (first check: 0 of 314).
+- Ordinary traces show no correction, and the owner decided against traces that do. So little is expected for second queries.
+- `repaired` in the reports counts right episodes after a first query with an error or a wrong result. The numbers about second queries count only first queries with an error.
+- The base and the official model have different `tokenizer.json`, `tokenizer_config.json` and chat template files. The pins cover both.
 - `random()` is allowed in queries, so an episode with it cannot be replayed exactly.
 
 ## Padding and cache

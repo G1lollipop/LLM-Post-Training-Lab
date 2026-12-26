@@ -6,6 +6,7 @@
 > - **Kept:** the pinned models and Spider files, the measured speed and memory (5.2 GiB), and the raw answers as a record of the old prompt. Judged by the new rule they give 7%, by the old rule 6%.
 > - **Not kept:** these answers as a baseline. The new prompt gives other texts, so all parts must run again in a new folder. The code refuses to mix them, because the settings now name the rule.
 > - **New:** the official 2B is scored with 0 and with 3 examples, so there are four parts.
+> - **Ready to start again** in a new folder. `--from` copies the pinned files of the old folder after a hash check, instead of 9 GB from the network.
 
 The job scores four untrained models greedily on **all 1,057 fitting held-out questions**: Qwen3.5-2B-Base with 0 and with 3 examples, and the official Qwen3.5-2B without thinking, also with 0 and with 3 examples. Prompts, episode rules, scorer, model pins and the 3 examples are those of the check in [SQL_AGENT.md](SQL_AGENT.md). Inference only.
 
@@ -38,12 +39,12 @@ The job scores four untrained models greedily on **all 1,057 fitting held-out qu
 
 | | Estimate |
 |---|---|
-| Time for the first three parts. The fourth is not included | **about 7.5 hours, range 4 to 14**: 2.1 for 0 examples, 4.2 for 3 examples, 1.2 for the official model |
+| Time for all four parts | **about 12 hours, range 7 to 20**: 1.9 for 2B-Base with 0 examples (measured with the old prompt), 4.2 with 3 examples, 1.2 and 4.2 for the official model |
 | Peak GPU memory | **about 4.8 GiB calculated, 5.2 at most,** plus some hundred MB for CUDA itself |
 | Lost by one pause | the current batch, at most 2 minutes, and about 2 minutes to start again |
 | Disk | about 10 GB |
 
-- **The time is assumed, not measured.** It uses 10 decoding steps per second, from the 0.8B runs on this GPU, which has as many layers as 2B, and up to 560 steps for each batch, because untrained models often write up to the limit.
+- **Only 2B-Base without examples is measured.** The rest uses 10 decoding steps per second, from the 0.8B runs on this GPU, which has as many layers as 2B, and up to 560 steps for each batch, because untrained models often write up to the limit.
 - **The memory is calculated** from the real 2B code without weights. The same way gave 7.3 GiB where at most 6.9 were measured on an A10. A batch is split so that at most 7,000 padded tokens run at once, and a text of 2,500 tokens or more runs alone. Without this, a rare long batch would need more than 9 GiB. The split depends only on the texts, so it is the same in every run.
 
 ## Commands
@@ -51,7 +52,7 @@ The job scores four untrained models greedily on **all 1,057 fitting held-out qu
 **The owner decides about the start.** `setup` downloads about 9 GB of pinned models and the pinned public copy of Spider, compares all pins with their sources first, checks every hash, and starts nothing. It refuses to run while the job runs.
 
 ```powershell
-D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe sql_baselines.py setup D:\Workspace\sql-baselines
+D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe sql_baselines.py setup D:\Workspace\sql-baselines-2 --from D:\Workspace\sql-baselines
 # Then double-click CONTINUE.cmd in that folder. Scores so far:
-D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe D:\Workspace\sql-baselines\code\sql_baselines.py report D:\Workspace\sql-baselines
+D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe D:\Workspace\sql-baselines-2\code\sql_baselines.py report D:\Workspace\sql-baselines-2
 ```

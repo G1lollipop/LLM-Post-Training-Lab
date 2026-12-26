@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from e10_data import HERE, check, checksum, read
+from e10_data import HERE, check, read
 from e13_stats import exact, quantiles
 from evaluate_gsm8k import _atomic_json
 
@@ -144,86 +144,42 @@ def everything():
 
 # ---- Hours, and the rule for the number of updates ----
 
-def grpo_seconds(time):
-    """One GRPO update. Questions with only right or only wrong samples are played, but not trained on."""
-    return time["sampling"] + time["grpo_update_all_groups"] * time["mixed"]
-
-
-def hours(plan):
-    """T4 hours. `seed` has the three main arms. `more` is the optional fourth arm, for one seed."""
+def hours(plan, update=None):
+    """T4 hours of the whole plan. `seed` has the three main arms. `update`: seconds of one GRPO update, if they are measured."""
     time = plan["time_seconds"]
     trace = time["trace_update"] * time["longer_rl_traces"]
-    found = dict(sft=plan["sft"]["updates"] * time["trace_update"], grpo=plan["grpo"]["updates"] * grpo_seconds(time),
-                 same=plan["same"]["updates"] * trace + (plan["grpo"]["updates"] * plan["grpo"]["batch"] / plan["corrections"]["sequences"] * time["sampling"]
-                                                         if plan["corrections"]["on"] else 0), sessions=time["sessions_per_seed"] * time["start_and_replay_of_a_session"])
+    update = time["sampling"] + time["grpo_update_all_groups"] * time["mixed"] if update is None else update                               # Only mixed groups are trained on.
+    found = dict(sft=plan["sft"]["updates"] * time["trace_update"], grpo=plan["grpo"]["updates"] * (update + time["save"]),
+                 same=plan["same"]["updates"] * trace, sessions=time["sessions_per_seed"] * time["start_and_replay_of_a_session"])
     found = {k: v / 3600 for k, v in found.items()}
-    seed, more, once = sum(found.values()), plan["more"]["updates"] * trace / 3600, time["float32_scoring"] / 3600
-    return dict(found, seed=seed, more=more, float32=once,
-                all=len(plan["seeds"]) * seed + len(plan["more"]["seeds"]) * more + once)
+    seed, once = sum(found.values()), (time["float32_scoring"] + time["worst_batch"]) / 3600
+    return dict(found, seed=seed, float32_and_worst_batch=once, all=len(plan["seeds"]) * seed + once)
 
 
-def sized(plan):
-    """Fill in updates and seeds from the measured times. This rule was written before anyone saw them:
-
-    1. The most GRPO updates, in steps of `updates_step` between `updates_min` and `updates_max`, for which all seeds fit in `hours`.
-    2. If not even the fewest fit, the fewest are used, with as many seeds as fit in `hours_at_minimum`, but at least `minimum_seeds`.
-    3. `same` sees exactly the questions of `grpo`, once. `more` gets the T4 time of `grpo`.
-    4. If hours are left, `more` runs on the first seeds that fit, but only if these are at least `minimum_seeds`.
-    """
-    rule, time = plan["size_rule"], plan["time_seconds"]
-
-    def with_updates(updates, seeds):
-        new = json.loads(json.dumps(plan))
-        questions = updates * new["grpo"]["batch"]
-        check(questions % new["same"]["batch"] == 0, "The questions of GRPO do not fill the updates of `same`")
-        new["grpo"]["updates"], new["same"]["updates"], new["seeds"] = updates, questions // new["same"]["batch"], rule["seeds"][:seeds]
-        new["more"].update(updates=max(1, round(updates * grpo_seconds(time) / (time["trace_update"] * time["longer_rl_traces"]))), seeds=[])
-        return new
-    count = len(rule["seeds"])
-    fitting = [n for n in range(rule["updates_min"], rule["updates_max"] + 1, rule["updates_step"]) if hours(with_updates(n, count))["all"] <= rule["hours"]]
-    if not fitting:
-        some = [n for n in range(plan["minimum_seeds"], count + 1) if hours(with_updates(rule["updates_min"], n))["all"] <= rule["hours_at_minimum"]]
-        check(some, "Not even the smallest design fits. The owner must decide")
-        return with_updates(rule["updates_min"], max(some))
-    new = with_updates(max(fitting), count)
-    found = hours(new)
-    extra = min(count, int((rule["hours"] - found["all"]) / found["more"]))
-    new["more"]["seeds"] = new["seeds"][:extra] if extra >= plan["minimum_seeds"] else []
+def with_updates(plan, updates):
+    """The plan with another number of GRPO updates. `same` always gets exactly the questions of `grpo`, once."""
+    new, questions = json.loads(json.dumps(plan)), updates * plan["grpo"]["batch"]
+    check(questions % new["same"]["batch"] == 0, "The questions of GRPO do not fill the updates of `same`")
+    new["grpo"]["updates"], new["same"]["updates"] = updates, questions // new["same"]["batch"]
     return new
 
 
-def mixed_share(batches, group):
-    """Share of questions with right and wrong answers in a group of this size, from larger groups of the check.
-    For each question it averages over all ways to choose the smaller group."""
-    found = []
-    for record in (r for b in batches for r in b["records"]):
-        rewards = [s["reward"] for s in record["samples"]]
-        right, size = sum(rewards), len(rewards)
-        check(size >= group, "The groups of the check are too small")
-        found.append(1 - (math.comb(right, group) + math.comb(size - right, group)) / math.comb(size, group))
-    check(found, "No sampled episodes in the check")
-    return sum(found) / len(found)
-
-
-def numbers(plan, folder):
-    """The plan with the numbers of the finished check, whose folder has report.json and the sampled episodes."""
-    report = read(Path(folder) / "report.json")
-    check(report["plan_sha256"] == plan["check_plan_sha256"], "The report is not from the approved check")
-    check(report["verdict"] == "go", f"The check says {report['verdict']}, so this plan does not hold")
-    check(not report["review"]["needed"], "Too many copied results. Decide on a further reward rule first")
-    check("time_seconds" in plan["open"], "The numbers are already in the plan")
-    times, plan = report["times"], json.loads(json.dumps(plan))
-    mixed = mixed_share([read(p) for p in sorted((Path(folder) / "trained-sampled").glob("batch-*.json"))], plan["grpo"]["group"])
-    check(mixed >= plan["minimum_mixed"], f"Only {mixed:.0%} of the groups of {plan['grpo']['group']} are mixed. Too little signal for GRPO")
-    plan["time_seconds"].update(source="Measured by the check. float32_scoring from its greedy step", trace_update=times["trace_update_seconds"],
-                                sampling=times["sampling_seconds_per_update"], grpo_update_all_groups=times["update_seconds"], mixed=mixed)
-    greedy = report["scores"]["trained-greedy"]
-    # Twice as long for batches of 8 instead of 16.
-    plan["time_seconds"]["float32_scoring"] = 2 * plan["float32"]["questions"] * 2 * greedy["seconds"] / greedy["questions"]
-    if plan["corrections"]["on"]:                      # The attempts of the check become a file of the experiment.
-        plan["corrections"]["sha256"] = checksum(Path(folder) / "corrections.json")
-    plan["open"] = {k: v for k, v in plan["open"].items() if k.startswith("bird.")}
-    return sized(plan)
+def judged(plan, steps):
+    """The first updates of the first seed against the limits of the plan. No score is used. Returns what goes into size.json:
+    passed, updates (of every seed, from the measured time only), and the reasons if it did not pass."""
+    rule = plan["first_test"]
+    steps = steps[:rule["updates"]]
+    check(len(steps) == rule["updates"], "The test is not complete")
+    seconds, reserved = sum(s["seconds"] for s in steps) / len(steps), max(s["reserved"] for s in steps) / 2 ** 30
+    mixed, copied = (sum(s[k] or 0 for s in steps) / len(steps) for k in ("mixed", "right_copied"))
+    updates = next((size["updates"] for size in rule["sizes"] if seconds <= size["seconds"]), None)
+    reasons = [text for bad, text in (
+        (not all(math.isfinite(s["grad_norm"]) for s in steps), "a gradient is not finite"),
+        (not reserved <= rule["reserved_gib"], f"{reserved:.1f} GiB of memory"),
+        (updates is None, f"{seconds:.0f} seconds for each update"),
+        (not mixed >= rule["mixed"], f"only {mixed:.0%} mixed groups"),
+        (not copied <= rule["right_copied"], f"{copied:.0%} of the right answers copy a value")) if bad]
+    return dict(passed=not reasons, updates=None if reasons else updates, reasons=reasons, seconds=seconds, reserved_gib=reserved, mixed=mixed, right_copied=copied)
 
 
 if __name__ == "__main__":

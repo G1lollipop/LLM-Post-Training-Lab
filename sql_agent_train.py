@@ -247,13 +247,15 @@ def replay(folder, states, state, params, opt, update):
     return distance(params, after), distance(params, before)
 
 
-def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None, *, move=None):
+def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None, *, move=None, limit=None):
     """Run one phase. Repeating the call resumes after the last finished update, with the same random numbers.
 
     recipe: updates, batch, lr, dtype, and for grpo also group, temperature and sequences (episodes played at once).
     move: for a run that may continue on another machine: dict(card, tolerance, saved). Every machine must have this card and the
     same packages. A resumed run first repeats its last update and stops if the error is above the tolerance. `saved(step)` is
     called after every saved update. If failed.json exists, the run ends with its last saved weights.
+    limit: called with the stats of all finished updates before each new one. Returns how many updates this run gets in the end, at
+    most those of the recipe. The settings of the run name the recipe, so the number may be decided while it runs.
     """
     check(phase in ("traces", "grpo", "more"), f"Unknown phase {phase}")
     check((start is None) == (phase == "traces"), "Only the traces phase starts from the base model")
@@ -265,8 +267,6 @@ def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None, *,
                   limits=[sql_agent.MAX_CALLS, MAX_NEW], order_sha256=order_hash([t["id"] for t in tasks[:last * size]]),
                   model_sha256=checksum(Path(model_path) / "config.json"),
                   start_sha256=checksum(Path(start) / "adapter_model.safetensors") if start else None)
-    if any("attempt" in t for t in tasks[:last * size]):
-        config["attempts_sha256"] = order_hash([json.dumps([t["id"], t.get("attempt")]) for t in tasks[:last * size]])
     freeze(folder / "settings.json", config)
     machine = environment()
     if move:
@@ -295,7 +295,7 @@ def train(folder, phase, model_path, seed, tasks, recipe, runner, start=None, *,
     steps = restore(states[-1], state, params, opt) if states else []
     if move and (folder / "failed.json").exists():
         last = len(steps)
-    while len(steps) < last:
+    while len(steps) < last and (limit is None or len(steps) < limit(steps)):
         pause_point()
         done = len(steps)
         seed_everything(step_seed(seed, done + 1))

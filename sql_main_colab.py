@@ -19,8 +19,8 @@ from tempfile import TemporaryDirectory
 import time
 import zipfile
 
-from e10_data import check, checksum
-from sql_main import COLAB_INPUT, COLAB_STORE, copy, files_of, manifest_of
+from e10_data import check, checksum, read
+from sql_main import COLAB_INPUT, COLAB_STORE, SIZE, WORST, copy, manifest_of, pack
 
 EVERY = 30                     # Seconds between two looks. An update takes minutes.
 PART = 16 * 2 ** 20            # Bytes of one upload. 300 MB at once ended in a timeout.
@@ -102,7 +102,13 @@ def mirror(colab, name, store, remote=COLAB_STORE):
 def look(colab, store):
     """Copy what is new. Returns the numbers of runs that could not be copied and that were, or None if the runtime did not answer."""
     try:
-        names = sorted(n for n in colab.ls(COLAB_STORE) if n.startswith("s2"))
+        listed = colab.ls(COLAB_STORE)
+        names = sorted(n for n in listed if n.startswith("s2"))
+        for name in {SIZE, WORST} & listed:            # The first test. Written once, and never changed.
+            if not (Path(store) / name).exists():
+                colab.download(f"{COLAB_STORE}/{name}", Path(store) / ".copying" / name)
+                read(Path(store) / ".copying" / name)
+                (Path(store) / ".copying" / name).replace(Path(store) / name)
     except (ValueError, subprocess.TimeoutExpired) as error:
         if "not found: " + COLAB_STORE in str(error):  # The runtime answers, but the job has not made its store yet.
             return 0, 0
@@ -131,18 +137,6 @@ def needed(script):
     found = re.search(r"'lanes': (\[\[.*?\]\])", Path(script).read_text(encoding="utf-8"))
     names = {n for lane in ast.literal_eval(found[1]) for n in lane} if found else None
     return names and names | {f"{n.split('-')[0]}-{arm}" for n in names for arm in (("grpo", "same") if n.endswith("-float32") else ("sft",))}
-
-
-def pack(store, path, names=None):
-    """The runs of a store in one file. Nobody needs the states of a finished run again."""
-    runs = [p for p in sorted(Path(store).glob("s2*")) if (names is None or p.name in names) and manifest_of(p)]
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as archive:
-        for run in runs:
-            for name, file in {**files_of(run), "manifest.json": run / "manifest.json"}.items():
-                if name.startswith(("state-", "episodes-")) and (run / "adapter/progress.json").exists():
-                    continue
-                archive.write(file, f"{run.name}/{name}")
-    return [p.name for p in runs]
 
 
 def give(colab, path):
