@@ -55,14 +55,23 @@ class TrainingTests(ModelFixture):
         # The memory of the card differs from machine to machine.
         cls.enterClassContext(patch.object(training, "environment", lambda: dict(real(), gpu_memory=int(time.time() * 1000) % 1000)))
         cls.enterClassContext(patch.dict(os.environ, E13_STOP_AT="inf"))
-        texts = [call_text(GOLD), answer_text(GOLD), answer_text("SELECT 1"), call_text("SELECT nothing FROM singer"), answer_text(GOLD), call_text("SELECT nothing FROM singer")]
+        bad = "SELECT nothing FROM singer"
         original = training.play
 
         def sampler(model, tok, contexts, limit, temperature):
-            """Random texts that depend on the random state and on the weights, so that any difference would grow."""
-            weight = sum(p.detach().double().sum() for n, p in model.named_parameters() if "lora_B" in n).item()
-            turn = (torch.randint(6, ()) + torch.arange(len(contexts))).tolist()                         # Neighbours differ, so GRPO has a signal.
-            return [(tok.encode(texts[(t + int(abs(weight) * 1e9)) % 6] + END, add_special_tokens=False), True) for t in turn]
+            """Every second first turn is a failing query, so on every machine there are failed attempts, and GRPO has a signal. The other
+            texts depend on the random state and on the weights, so that any difference would grow."""
+            weight, found = sum(p.detach().double().sum() for n, p in model.named_parameters() if "lora_B" in n).item(), []
+            for number, context in enumerate(contexts):
+                text = tok.decode(context)
+                gold = next(t["query"] for t in cls.tasks if f"Question: {t['question']}" in text)
+                if bad in text:
+                    found.append(answer_text("SELECT 1"))
+                elif "<tool_response>" in text or number % 2 == 0 and (torch.randint(2, ()).item() + int(abs(weight) * 1e9)) % 2:
+                    found.append(answer_text(gold))
+                else:
+                    found.append(call_text(bad if number % 2 else gold))
+            return [(tok.encode(t + END, add_special_tokens=False), True) for t in found]
         cls.enterClassContext(patch.object(training, "play", lambda *a, **k: original(*a, **dict(k, sampler=sampler))))
         cls.pools = dict(supervised=cls.tasks, rl=cls.tasks)
         cls.corrections = cls.root / "sql_corrections.json"
