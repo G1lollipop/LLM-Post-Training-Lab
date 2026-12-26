@@ -37,16 +37,17 @@
   "positive": {"attempted": 640, "applied": 640, "clipped": 54, "nonfinite": 0, "median_grad_norm": 0.463632, "mean_step_norm_applied": 0.024145, "clipped_per_seed": [5, 11, 6, 5, 3, 7, 4, 5, 6, 2], "applied_per_seed": [64, 64, 64, 64, 64, 64, 64, 64, 64, 64], "mixed_groups": 1846, "mixed_by_16_updates": [642, 492, 385, 327], "all_correct_groups": 3163, "all_correct_by_16_updates": [601, 773, 868, 921], "all_wrong_groups": 111, "all_wrong_by_16_updates": [37, 15, 27, 32], "skipped_by_16_updates": [0, 0, 0, 0]}
  },
  "session_hours": {"total": 30.773288, "sessions": [11.013753, 11.046558, 5.752299, 1.333146, 1.627532], "limit": 45},
- "placement": {
-  "61": {"grpo": {"session": 1, "gpu": 1}, "positive": {"session": 1, "gpu": 1}},
-  "62": {"grpo": {"session": 1, "gpu": 0}, "positive": {"session": 1, "gpu": 0}},
-  "63": {"grpo": {"session": 2, "gpu": 0}, "positive": {"session": 2, "gpu": 0}},
-  "64": {"grpo": {"session": 2, "gpu": 1}, "positive": {"session": 2, "gpu": 1}},
-  "65": {"grpo": {"session": 2, "gpu": 0}, "positive": {"session": 2, "gpu": 0}},
-  "66": {"grpo": {"session": 2, "gpu": 1}, "positive": {"session": 2, "gpu": 1}},
-  "67": {"grpo": {"session": 2, "gpu": 0}, "positive": {"session": 3, "gpu": 1}},
-  "68": {"grpo": {"session": 3, "gpu": 0}, "positive": {"session": 2, "gpu": 1}},
-  "69": {"grpo": {"session": 3, "gpu": 1}, "positive": {"session": 3, "gpu": 1}},
-  "70": {"grpo": {"session": 3, "gpu": 0}, "positive": {"session": 3, "gpu": 0}}
+ "update_method": "old",
+ "updates_by_session_and_gpu": {
+  "61": {"warmup": [{"session": 1, "gpu": 1, "first": 1, "last": 16}], "grpo": [{"session": 1, "gpu": 1, "first": 1, "last": 64}], "positive": [{"session": 1, "gpu": 1, "first": 1, "last": 51}, {"session": 2, "gpu": 0, "first": 52, "last": 64}]},
+  "62": {"warmup": [{"session": 1, "gpu": 0, "first": 1, "last": 16}], "grpo": [{"session": 1, "gpu": 0, "first": 1, "last": 47}, {"session": 2, "gpu": 1, "first": 48, "last": 64}], "positive": [{"session": 1, "gpu": 0, "first": 1, "last": 64}]},
+  "63": {"warmup": [{"session": 2, "gpu": 0, "first": 1, "last": 16}], "grpo": [{"session": 2, "gpu": 0, "first": 1, "last": 64}], "positive": [{"session": 2, "gpu": 0, "first": 1, "last": 64}]},
+  "64": {"warmup": [{"session": 2, "gpu": 1, "first": 1, "last": 16}], "grpo": [{"session": 2, "gpu": 1, "first": 1, "last": 64}], "positive": [{"session": 2, "gpu": 1, "first": 1, "last": 64}]},
+  "65": {"warmup": [{"session": 2, "gpu": 0, "first": 1, "last": 16}], "grpo": [{"session": 2, "gpu": 0, "first": 1, "last": 64}], "positive": [{"session": 2, "gpu": 0, "first": 1, "last": 64}]},
+  "66": {"warmup": [{"session": 2, "gpu": 1, "first": 1, "last": 16}], "grpo": [{"session": 2, "gpu": 1, "first": 1, "last": 64}], "positive": [{"session": 2, "gpu": 1, "first": 1, "last": 64}]},
+  "67": {"warmup": [{"session": 2, "gpu": 0, "first": 1, "last": 16}], "grpo": [{"session": 2, "gpu": 0, "first": 1, "last": 21}, {"session": 3, "gpu": 1, "first": 22, "last": 64}], "positive": [{"session": 3, "gpu": 1, "first": 1, "last": 64}]},
+  "68": {"warmup": [{"session": 2, "gpu": 1, "first": 1, "last": 16}], "grpo": [{"session": 3, "gpu": 0, "first": 1, "last": 64}], "positive": [{"session": 2, "gpu": 1, "first": 1, "last": 17}, {"session": 3, "gpu": 0, "first": 18, "last": 64}]},
+  "69": {"warmup": [{"session": 3, "gpu": 1, "first": 1, "last": 16}], "grpo": [{"session": 3, "gpu": 1, "first": 1, "last": 64}], "positive": [{"session": 3, "gpu": 1, "first": 1, "last": 25}, {"session": 4, "gpu": 0, "first": 26, "last": 64}]},
+  "70": {"warmup": [{"session": 3, "gpu": 0, "first": 1, "last": 16}], "grpo": [{"session": 3, "gpu": 0, "first": 1, "last": 25}, {"session": 4, "gpu": 1, "first": 26, "last": 64}], "positive": [{"session": 3, "gpu": 0, "first": 1, "last": 64}]}
  }
 }
