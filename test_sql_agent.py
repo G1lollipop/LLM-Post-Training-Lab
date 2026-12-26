@@ -452,6 +452,16 @@ class BatchingTests(ModelFixture):
         together = episode(prompts)
         self.assertTrue(all(len(set(ids[len(p):len(p) + 5])) > 1 for p, ids in zip(prompts, together)))
         self.assertEqual(together, [episode([p])[0] for p in prompts])
+        widths, real = [], self.model.generate
+        most = 2 * max(map(len, together)) - 1         # The longest contexts must go alone.
+
+        def watched(input_ids, **options):
+            widths.append(input_ids.numel())
+            return real(input_ids=input_ids, **options)
+        with patch.object(self.model, "generate", watched), patch.object(training, "INPUT_TOKENS", most):
+            self.assertEqual(episode(prompts), together)
+        self.assertGreater(len(widths), 2)
+        self.assertLessEqual(max(widths), most)
         with torch.no_grad():
             for prompt, ids in zip(prompts, together):
                 whole = self.model(input_ids=torch.tensor([ids]), use_cache=False).logits[0]

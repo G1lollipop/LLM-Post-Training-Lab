@@ -23,6 +23,7 @@ from train_grpo import TEMP, advantages, surrogate
 from train_gsm8k import completion_loss
 
 REPLAY_ROUNDING = 1e-6 # A distance of all weights together that never matters. A usual update is thousands of times longer.
+INPUT_TOKENS = 24_000  # Padded input tokens in one generate(). The check reserved 7.8 GiB + 0.19 for each 1,000, and failed near 37,000.
 PASS_TOKENS = 3_072    # Padded tokens in one training pass. A longer sequence gets a pass of its own.
 
 
@@ -30,7 +31,17 @@ PASS_TOKENS = 3_072    # Padded tokens in one training pass. A longer sequence g
 
 @torch.no_grad()
 def generate(model, tok, contexts, limit, temperature):
-    """Continue token contexts. Returns (tokens with the end token, ended) for each."""
+    """Continue token contexts. Returns (tokens with the end token, ended) for each.
+
+    Too many tokens for the memory are continued in parts, similar lengths together. Greedy texts stay the same, apart from rounding.
+    Samples have the same distribution, but use other random numbers than one large batch would.
+    """
+    parts = list(passes([(c,) for c in contexts], range(len(contexts)), INPUT_TOKENS))
+    if len(parts) > 1:
+        found = {}
+        for part in parts:
+            found.update(zip(part, generate(model, tok, [contexts[i] for i in part], limit, temperature), strict=True))
+        return [found[i] for i in range(len(contexts))]
     stops = tok.convert_tokens_to_ids(list(STOPS))
     width, device = max(map(len, contexts)), next(model.parameters()).device
     ids = torch.tensor([[tok.pad_token_id] * (width - len(c)) + c for c in contexts], device=device)
