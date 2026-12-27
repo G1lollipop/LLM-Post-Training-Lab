@@ -7,8 +7,8 @@
 Run a JSON test suite from the command line:
 
 ```bash
-python -m sql_verifier path/to/cases.json
-python -m sql_verifier path/to/cases.json --timeout 0.5 --max-rows 5000 --max-bytes 5242880 --max-sql-length 100000 --json
+python src/sql_verifier.py path/to/cases.json
+python src/sql_verifier.py path/to/cases.json --timeout 0.5 --max-rows 5000 --max-bytes 5242880 --max-sql-length 100000 --json
 ```
 
 Exit codes:
@@ -19,6 +19,7 @@ Exit codes:
 Programmatic usage:
 
 ```python
+# With the folder src on the Python path
 from sql_verifier import DatabaseSpec, VerifierConfig, verify_sql
 
 result = verify_sql(

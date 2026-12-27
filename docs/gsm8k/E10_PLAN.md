@@ -1,6 +1,6 @@
 # E10 | Does the 64-step GRPO gain replicate?
 
-Fixed on 21 December 2026, before any E10 run. [`e10_plan.json`](e10_plan.json) holds the same choices in machine-readable form. The code checks its hash, so changing the plan after a run starts makes that run unusable.
+Fixed on 21 December 2026, before any E10 run. [`e10_plan.json`](../../src/e10_plan.json) holds the same choices in machine-readable form. The code checks its hash, so changing the plan after a run starts makes that run unusable.
 
 **Question.** E8 took SFT-3000 from 86 to 93 of 192 with 64 GRPO updates (p = .248, one training run). Does the same recipe beat SFT-3000 on average across new training seeds, on questions no compared model has used?
 
@@ -9,7 +9,7 @@ Fixed on 21 December 2026, before any E10 run. [`e10_plan.json`](e10_plan.json) 
 | Training seeds | 43, 44, 45, 46, 47. Question selection stays at seed 42, so every run sees the E8 questions in the E8 order |
 | Scored checkpoint | Step 64 only |
 | Reference | SFT-3000, scored again in the same environment |
-| Primary set | 2,048 fresh questions (`fresh` in [`e10_ids.json`](e10_ids.json)) |
+| Primary set | 2,048 fresh questions (`fresh` in [`e10_ids.json`](../../src/e10_ids.json)) |
 | Secondary sets | The old 192 and 64 development questions, for comparison with E8 |
 | Success | The 95% interval for the mean accuracy change on the primary set lies above zero |
 
@@ -27,7 +27,7 @@ The compared models are SFT-3000 and GRPO runs that start from it. Of the 7,473 
 
 I removed 12 of the 3,065 because they closely reword a used question (word-trigram Jaccard similarity of at least 0.5, ignoring numbers). The rest are sorted by the SHA-256 of `e10:42:` plus the question. The first 2,048 are the primary set. The other 1,005 stay unused for a later experiment.
 
-I checked this by ID against the local records: the E1 training order, the E8 plan, all 64 E8 rollout files and every other JSON file under `results/`. A primary question appears in only one of them, the full E1 training order, always after position 3,128. A CI test checks that the committed ID lists do not overlap and that the E8 and development lists match the hashes published in [`night_results.json`](night_results.json).
+I checked this by ID against the local records: the E1 training order, the E8 plan, all 64 E8 rollout files and every other JSON file under `results/`. A primary question appears in only one of them, the full E1 training order, always after position 3,128. A CI test checks that the committed ID lists do not overlap and that the E8 and development lists match the hashes published in [`night_results.json`](../../reports/night_results.json).
 
 Two limits remain. SFT-7217 trained on these rows, so it must never be scored on them. The base model may have seen GSM8K during pretraining, which affects both sides of the comparison. The official test split stays unread.
 
@@ -38,7 +38,7 @@ For each question, take the change in correctness from SFT-3000, averaged over t
 - **Questions:** the variance of the averaged change across questions, divided by 2,048
 - **Training seeds:** the variance of the five per-run changes, divided by 5
 
-The 95% interval uses a t distribution with Satterthwaite degrees of freedom. `analyze` in [`e10_stats.py`](e10_stats.py) computes it. The verdict follows from the interval alone:
+The 95% interval uses a t distribution with Satterthwaite degrees of freedom. `analyze` in [`e10_stats.py`](../../src/e10_stats.py) computes it. The verdict follows from the interval alone:
 
 | Interval | Verdict |
 |---|---|
@@ -51,7 +51,7 @@ Two points is my choice for the smallest gain worth the extra training. The verd
 
 ### Error rates
 
-`python e10_stats.py` simulates the rule. [`e10_simulation.json`](e10_simulation.json) has every scenario.
+`python src/e10_stats.py` simulates the rule. [`e10_simulation.json`](../../reports/e10_simulation.json) has every scenario.
 
 | True mean gain | Spread between seeds (SD) | Chance of "replicated" |
 |---:|---:|---:|
@@ -71,7 +71,7 @@ Five seeds is a compromise. For a true gain of +2 points, three seeds would dete
 
 ## Reporting
 
-[`e10_report.py`](e10_report.py) reports, for SFT-3000 and each run on each set:
+[`e10_report.py`](../../src/e10_report.py) reports, for SFT-3000 and each run on each set:
 
 - correct answers, gains and losses
 - valid final lines and answers cut off at the 384-token cap
@@ -152,10 +152,10 @@ foreach ($file in 'adapter_model.safetensors', 'adapter_config.json', 'progress.
 }
 
 # 3. Download and verify the model and data on a CPU container.
-uvx --python 3.12 modal@1.7.1 run e10_modal.py::prepare
+uvx --python 3.12 modal@1.7.1 run src/e10_modal.py::prepare
 
 # 4. Start the smoke run.
-uvx --python 3.12 modal@1.7.1 run --detach e10_modal.py::main --stage smoke --run-id smoke-1 --approve-usd 1.32
+uvx --python 3.12 modal@1.7.1 run --detach src/e10_modal.py::main --stage smoke --run-id smoke-1 --approve-usd 1.32
 
 # 5. Fetch the results.
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-e10-runs smoke-1 results/e10-smoke
@@ -166,9 +166,9 @@ The smoke timings project to 48% of the time cap for each seed and 39% for SFT-3
 ### Full run
 
 ```powershell
-uvx --python 3.12 modal@1.7.1 run --detach e10_modal.py::main --stage full --run-id e10-1 --approve-usd 13.72
+uvx --python 3.12 modal@1.7.1 run --detach src/e10_modal.py::main --stage full --run-id e10-1 --approve-usd 13.72
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-e10-runs e10-1 results/e10-1
-.\.venv\Scripts\python.exe e10_report.py results/e10-1 --output e10_results.json
+.\.venv\Scripts\python.exe src/e10_report.py results/e10-1 --output reports/e10_results.json
 ```
 
 The first command returns once the jobs are submitted. They keep running on Modal, and each one records its state in `ledger.json` on the `llm-lab-e10-runs` volume. Fetch the results after all six are done.
@@ -177,11 +177,11 @@ Repeat the first command with the same `--run-id` to resume. Finished parts are 
 
 ### Colab fallback
 
-The training core does not import Modal. On a Linux GPU with native BF16 (L4 or A100, not T4) and Python 3.12, install `e10_requirements.txt` with `uv pip install --index-strategy unsafe-best-match`. Place the model, train file and adapter at the paths used in the [README](README.md#install), with the run directory on persistent storage, then run:
+The training core does not import Modal. On a Linux GPU with native BF16 (L4 or A100, not T4) and Python 3.12, install `src/e10_requirements.txt` with `uv pip install --index-strategy unsafe-best-match`. Place the model, train file and adapter at the paths used in the [README](../../README.md#install), with the run directory on persistent storage, then run:
 
 ```bash
-python e10_job.py --run /content/drive/MyDrive/e10-1 --job sft
-python e10_job.py --run /content/drive/MyDrive/e10-1 --job seed-43   # then 44 to 47
+python src/e10_job.py --run /content/drive/MyDrive/e10-1 --job sft
+python src/e10_job.py --run /content/drive/MyDrive/e10-1 --job seed-43   # then 44 to 47
 ```
 
 All six jobs must use one platform and one GPU type. The report rejects a mixture.

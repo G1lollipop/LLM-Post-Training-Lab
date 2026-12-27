@@ -17,16 +17,16 @@ Every row has its own questions and setup. Scores cannot be compared between row
 
 | Experiment | What we learned | Decision |
 |---|---|---|
-| [E0 and E1](EXPERIMENTS.md#e1--completion-only-supervised-fine-tuning) · Prompt, scorer and SFT | The original 0.8B solved 66 of 192 questions, SFT-3000 and SFT-7217 both 86. | Keep the smaller checkpoint. Freeze prompt and scorer. |
-| [E2](EXPERIMENTS.md#e2--offline-preference-optimization) and [E3](EXPERIMENTS.md#e3--online-group-relative-policy-optimization) · Short DPO and GRPO | DPO: 86, with 9 gains and 9 losses. Eight GRPO updates: 83. | No measured gain. Always report paired counts, because net scores hide changed answers. |
-| [E4](EXPERIMENTS.md#e4--group-size-under-a-fixed-sampling-budget) to [E6](EXPERIMENTS.md#e6--does-sampling-improve-online-grpo) · Better use of samples | Better selection gave 41 mixed groups instead of 33, but 85 against 84 correct. | Use mixed groups as a diagnostic. Judge learning by accuracy. |
-| [E7 to E9](OVERNIGHT.md) · Longer GRPO and KL | 64 updates scored 93 against 86, p = .248. KL settings scored 87 to 88. Two runs without KL, same seed, scored 85 and 88. | Repeat the 64-update run. Stop the KL sweep. |
-| [E10](EXPERIMENTS.md#e10--does-the-grpo-gain-replicate) · Replication | +6.09 points on 2,048 fresh questions (95%: +4.56 to +7.62), five seeds. Answers 11% longer. | Replicated. Use GRPO after SFT if accuracy matters more than length. |
-| [Official GSM8K test](EXPERIMENTS.md#official-gsm8k-test-split) | +6.34 points on 1,319 questions (95%: +4.12 to +8.55). | Replicated. The question is closed for this recipe, and the split is not used again. |
-| [E11](E11_ANALYSIS.md) · Longer answers | Mostly extra calculation steps, not repetition. Exploratory. | No length or repetition penalty. |
-| [E12](E12_RESULTS.md) · One calculator call | GRPO improved on supervised traces by 13.6 points (95%: +0.5 to +26.6), but not clearly on more supervised training (+3.1, -16.4 to +22.6). | Always include a control with more supervised data. Do not repeat this design with more seeds alone. |
-| [E13](E13_RESULTS.md) · GRPO or only the correct samples, 2B, generated SQL | +1.5 points on new structures (95%: -3.3 to +6.2), ten seeds. | Inconclusive, not equal. No seeds are added to rescue it. |
-| [E14](E14_RESULTS.md) · More structures or more examples, 0.8B, generated SQL | +14.4 points for more structures (95%: +7.5 to +21.3). | Variety of tasks matters more here. The plan's next step was more templates. The move to public data replaced it. |
+| [E0 and E1](docs/EXPERIMENTS.md#e1--completion-only-supervised-fine-tuning) · Prompt, scorer and SFT | The original 0.8B solved 66 of 192 questions, SFT-3000 and SFT-7217 both 86. | Keep the smaller checkpoint. Freeze prompt and scorer. |
+| [E2](docs/EXPERIMENTS.md#e2--offline-preference-optimization) and [E3](docs/EXPERIMENTS.md#e3--online-group-relative-policy-optimization) · Short DPO and GRPO | DPO: 86, with 9 gains and 9 losses. Eight GRPO updates: 83. | No measured gain. Always report paired counts, because net scores hide changed answers. |
+| [E4](docs/EXPERIMENTS.md#e4--group-size-under-a-fixed-sampling-budget) to [E6](docs/EXPERIMENTS.md#e6--does-sampling-improve-online-grpo) · Better use of samples | Better selection gave 41 mixed groups instead of 33, but 85 against 84 correct. | Use mixed groups as a diagnostic. Judge learning by accuracy. |
+| [E7 to E9](docs/gsm8k/OVERNIGHT.md) · Longer GRPO and KL | 64 updates scored 93 against 86, p = .248. KL settings scored 87 to 88. Two runs without KL, same seed, scored 85 and 88. | Repeat the 64-update run. Stop the KL sweep. |
+| [E10](docs/EXPERIMENTS.md#e10--does-the-grpo-gain-replicate) · Replication | +6.09 points on 2,048 fresh questions (95%: +4.56 to +7.62), five seeds. Answers 11% longer. | Replicated. Use GRPO after SFT if accuracy matters more than length. |
+| [Official GSM8K test](docs/EXPERIMENTS.md#official-gsm8k-test-split) | +6.34 points on 1,319 questions (95%: +4.12 to +8.55). | Replicated. The question is closed for this recipe, and the split is not used again. |
+| [E11](docs/gsm8k/E11_ANALYSIS.md) · Longer answers | Mostly extra calculation steps, not repetition. Exploratory. | No length or repetition penalty. |
+| [E12](docs/calculator/E12_RESULTS.md) · One calculator call | GRPO improved on supervised traces by 13.6 points (95%: +0.5 to +26.6), but not clearly on more supervised training (+3.1, -16.4 to +22.6). | Always include a control with more supervised data. Do not repeat this design with more seeds alone. |
+| [E13](docs/sql-generated/E13_RESULTS.md) · GRPO or only the correct samples, 2B, generated SQL | +1.5 points on new structures (95%: -3.3 to +6.2), ten seeds. | Inconclusive, not equal. No seeds are added to rescue it. |
+| [E14](docs/sql-generated/E14_RESULTS.md) · More structures or more examples, 0.8B, generated SQL | +14.4 points for more structures (95%: +7.5 to +21.3). | Variety of tasks matters more here. The plan's next step was more templates. The move to public data replaced it. |
 
 The early proposals for E10 to E12 were replaced by fixed plans or the offline analysis. They are in [an older version of this page](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/131127a/ROADMAP.md).
 
@@ -34,11 +34,11 @@ The early proposals for E10 to E12 were replaced by fixed plans or the offline a
 
 **Question:** does RL with a real database tool improve Qwen3.5-2B-Base beyond supervised training on the same questions, and how close does it come to the official 2B?
 
-- **Data:** the original public Spider databases, [checked and split](SPIDER_CHECK.md) before any model was scored.
-- **Agent:** up to three `execute_sql` calls. The last query that ran is the answer ([design](SQL_AGENT.md)).
+- **Data:** the original public Spider databases, [checked and split](docs/sql-spider/SPIDER_CHECK.md) before any model was scored.
+- **Agent:** up to three `execute_sql` calls. The last query that ran is the answer ([design](docs/sql-spider/SQL_AGENT.md)).
 - **Runs:** SFT, then GRPO, against a control that gets the same questions as supervised data. Five seeds.
-- **Main number:** GRPO minus the control on Spider dev, scored once with the official test suites. The [plan](SQL_MAIN_PLAN.md) fixes the verdict rules and what each outcome allows us to say.
-- **Status:** the first start stopped in its memory test, before any GRPO update ([cause and fix](SQL_MAIN_MEMORY.md)). This experiment has no result of a trained model yet. The plan expects final numbers around 31 December 2026, and at the latest about 4 January 2027.
+- **Main number:** GRPO minus the control on Spider dev, scored once with the official test suites. The [plan](docs/sql-spider/SQL_MAIN_PLAN.md) fixes the verdict rules and what each outcome allows us to say.
+- **Status:** the first start stopped in its memory test, before any GRPO update ([cause and fix](docs/sql-spider/SQL_MAIN_MEMORY.md)). This experiment has no result of a trained model yet. The plan expects final numbers around 31 December 2026, and at the latest about 4 January 2027.
 
 BIRD is optional. It stays closed until its databases are pinned, and it gets no verdict.
 

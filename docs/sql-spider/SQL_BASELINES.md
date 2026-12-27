@@ -52,7 +52,7 @@ The job scores four untrained models greedily on **the 528 held-out questions th
 **The owner decides about the start.** `setup` downloads about 9 GB of pinned models and the pinned public copy of Spider, compares all pins with their sources first, checks every hash, and starts nothing. It refuses to run while the job runs.
 
 ```powershell
-D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe sql_baselines.py setup D:\Workspace\sql-baselines-2 --from D:\Workspace\sql-baselines
+D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe src/sql_baselines.py setup D:\Workspace\sql-baselines-2 --from D:\Workspace\sql-baselines
 # Then double-click CONTINUE.cmd in that folder. Scores so far:
 D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe D:\Workspace\sql-baselines-2\code\sql_baselines.py report D:\Workspace\sql-baselines-2
 ```

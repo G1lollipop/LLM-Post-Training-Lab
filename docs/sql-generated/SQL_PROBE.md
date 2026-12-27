@@ -15,7 +15,7 @@ The later experiment asks: when only the final answer can be checked, is online 
 
 ## The two arms
 
-Both arms use one training loop ([`sql_train.py`](sql_train.py)). Start, tasks, order, sampling, updates, optimiser and learning rate are the same. Only `weights()` differs. For 8 samples:
+Both arms use one training loop ([`sql_train.py`](../../src/sql_train.py)). Start, tasks, order, sampling, updates, optimiser and learning rate are the same. Only `weights()` differs. For 8 samples:
 
 | Correct samples | `grpo`: correct / wrong, in total | `positive`: correct / wrong, in total |
 |---:|---:|---:|
@@ -51,7 +51,7 @@ Recorded for every update: positive and negative weight sums, gradient norm befo
 | Updates in the probe | 3 in `fit`, 16 in `learnable` | 3 per arm |
 | Other | LoRA rank 8, AdamW, clip 1 | The same, temperature 0.8, at most 160 tokens |
 
-- Seed 9001 is only for the probe. Thinking is off. Model revisions and file hashes are in [`sql_probe.json`](sql_probe.json).
+- Seed 9001 is only for the probe. Thinking is off. Model revisions and file hashes are in [`sql_probe.json`](../../src/sql_probe.json).
 - The longest prompt has 246 tokens and the longest correct query 88, so the cap of 160 leaves room.
 - **Development tasks only.** The tasks are built on the owner's computer, and the cloud gets only a file with the warm-up, practice and development sets. The code that can make the final tasks is never uploaded. A test runs the uploaded files without it.
 - **Checks on the task file.** `sql_score.load_file` compares the file with the hash in the plan, and every set with its own saved hash in `sql_tasks.json`. It refuses final sets by name, and a relabelled final set fails the hash. Only tasks that pass can be scored, and only unchanged. Tests cover each case.
@@ -103,21 +103,21 @@ Run them from a clean checkout of the merged commit, one at a time. Steps 2 to 4
 
 ```powershell
 # 0. Free. Prints the estimates and hard stops, without contacting Modal.
-.\.venv\Scripts\python.exe sql_probe.py
+.\.venv\Scripts\python.exe src/sql_probe.py
 
 # 1. Free. Builds the task file on this computer in about two minutes.
-.\.venv\Scripts\python.exe sql_probe.py --build results/sql-probe/tasks.json
+.\.venv\Scripts\python.exe src/sql_probe.py --build results/sql-probe/tasks.json
 
 # 2. CPU only. Uploads the task file, tests the scoring on Linux, then downloads and checks both public models.
-uvx --python 3.12 modal@1.7.1 run sql_probe_modal.py::main --job prepare --approve-usd 0.33
+uvx --python 3.12 modal@1.7.1 run src/sql_probe_modal.py::main --job prepare --approve-usd 0.33
 
 # 3. Fit, then read its report before approving the next jobs.
-uvx --python 3.12 modal@1.7.1 run --detach sql_probe_modal.py::main --job fit --approve-usd 0.88
+uvx --python 3.12 modal@1.7.1 run --detach src/sql_probe_modal.py::main --job fit --approve-usd 0.88
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-sql-probe-runs sql-probe-1/fit/report.json results/sql-probe/fit.json
 
 # 4. Learnable, one command per model.
-uvx --python 3.12 modal@1.7.1 run --detach sql_probe_modal.py::main --job learnable-0.8b --approve-usd 0.77
-uvx --python 3.12 modal@1.7.1 run --detach sql_probe_modal.py::main --job learnable-2b --approve-usd 0.99
+uvx --python 3.12 modal@1.7.1 run --detach src/sql_probe_modal.py::main --job learnable-0.8b --approve-usd 0.77
+uvx --python 3.12 modal@1.7.1 run --detach src/sql_probe_modal.py::main --job learnable-2b --approve-usd 0.99
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-sql-probe-runs sql-probe-1 results/sql-probe/runs
 ```
 

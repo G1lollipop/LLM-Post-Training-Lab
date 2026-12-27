@@ -25,6 +25,7 @@ A task is a dict: `id`, `structure`, `schema_name`, `schema` (`CREATE TABLE` tex
 ## Loading
 
 ```python
+# With the folder src on the Python path
 from sql_tasks import load_practice, load_final, messages
 from sql_score import score
 
@@ -34,7 +35,7 @@ results = score(tasks[:1], ["SELECT ..."])    # [{"score": 0, "status": "syntax_
 ```
 
 - `load_practice` never returns final tasks. `load_final(name, final_evaluation=True)` is only for the final evaluation of finished models.
-- Both compare the set with its saved hash. **A training seed needs a saved hash first:** add it to `SEEDS` in `sql_tasks.py` and run `python sql_tasks.py --write` before the first model run. Seeds 0 and 9001 (the [probe](SQL_PROBE.md)) have one now.
+- Both compare the set with its saved hash. **A training seed needs a saved hash first:** add it to `SEEDS` in `sql_tasks.py` and run `python src/sql_tasks.py --write` before the first model run. Seeds 0 and 9001 (the [probe](SQL_PROBE.md)) have one now.
 - A cloud job has no generator. `sql_score.load_file` lets it score practice and development tasks from a file, if the file and every set in it match their saved hashes. It refuses final sets.
 - `messages` and `score` accept only tasks that a load function returned in the same process, with nothing changed. Unknown, altered or relabelled tasks raise an error.
 - This guards against accidents. It keeps nothing secret, because the generator is public.
@@ -61,7 +62,7 @@ Structures are compared by a coarse skeleton that ignores table, column and alia
 | Two tables, nested | 6 | 2 | 4 | anti-join, one kind but not another |
 | Three tables | 8 | 2 | 5 | totals over two joins, "each of its" |
 
-`python sql_tasks.py --check` rebuilds every set and compares it with the saved hashes (about 1.5 minutes). CI checks the split hashes and one complete set. The file also records the Python and SQLite versions it was made with.
+`python src/sql_tasks.py --check` rebuilds every set and compares it with the saved hashes (about 1.5 minutes). CI checks the split hashes and one complete set. The file also records the Python and SQLite versions it was made with.
 
 **`final_new` mostly tests recombination, not 35 independent new skills.** A reviewer labelled each final structure before any model run. The labels are in `sql_tasks.json`, and results will be reported for each class.
 

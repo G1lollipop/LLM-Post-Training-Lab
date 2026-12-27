@@ -1,6 +1,6 @@
 # E12 results | GRPO improved calculator use, but not clearly more than extra examples
 
-Pilot run on 21-22 December 2026, following [`E12_PLAN.md`](E12_PLAN.md) without changes. All numbers are in [`e12_results.json`](e12_results.json).
+Pilot run on 21-22 December 2026, following [`E12_PLAN.md`](E12_PLAN.md) without changes. All numbers are in [`e12_results.json`](../../reports/e12_results.json).
 
 **Verdict under the fixed rule: GRPO improves on supervised traces.** Success on hard tasks rose by 13.6 points, 95% interval +0.5 to +26.6. All three seeds improved (+7.6, +20.3, +12.9). The lower end is barely above zero, so the size of the gain is uncertain.
 
@@ -65,7 +65,7 @@ The plan allows proposing a larger run after a clear gain. The gain passed the r
 ## Reproduce
 
 ```powershell
-python e12_report.py results/e12/pilot-1
+python src/e12_report.py results/e12/pilot-1
 ```
 
 The report checks every hash and replays every saved episode. Raw predictions and adapters stay local, under `results/`, which Git ignores.

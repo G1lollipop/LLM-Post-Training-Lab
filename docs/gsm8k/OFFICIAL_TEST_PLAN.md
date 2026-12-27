@@ -1,8 +1,8 @@
 # One-time evaluation on the official GSM8K test split
 
-Proposed on 21 December 2026. **The final run finished on 21 December 2026.** The [experiment log](EXPERIMENTS.md#official-gsm8k-test-split) has the results. The text below is the plan as approved before the run.
+Proposed on 21 December 2026. **The final run finished on 21 December 2026.** The [experiment log](../EXPERIMENTS.md#official-gsm8k-test-split) has the results. The text below is the plan as approved before the run.
 
-[`official_test_plan.json`](official_test_plan.json) holds the same choices in machine-readable form. Its SHA-256, with LF line endings, is `2dbf92fa545522fdeb38cb7ac0562d6a0243e5b3bc1ee96ec608afe9ecf6faa3`. A CI test compares the two files. Every job records the hash and refuses to continue if the plan or code changes.
+[`official_test_plan.json`](../../src/official_test_plan.json) holds the same choices in machine-readable form. Its SHA-256, with LF line endings, is `2dbf92fa545522fdeb38cb7ac0562d6a0243e5b3bc1ee96ec608afe9ecf6faa3`. A CI test compares the two files. Every job records the hash and refuses to continue if the plan or code changes.
 
 **Question.** On the 1,319 official test questions, do the five E10 GRPO models still beat SFT-3000?
 
@@ -73,7 +73,7 @@ SFT-3000 is one training run. Its interval against the original model does not c
 
 The last two rows pair laptop scores for the original model with A10 scores, for planning only. On those 192 questions the differences were about 10 and 13 points, far larger than the half-widths.
 
-`python official_test_report.py simulate` runs the primary rule with the variation measured in E10: 18% of outcomes change against SFT-3000 and two runs disagree on 15%. [`official_test_simulation.json`](official_test_simulation.json) has every scenario.
+`python src/official_test_report.py simulate` runs the primary rule with the variation measured in E10: 18% of outcomes change against SFT-3000 and two runs disagree on 15%. [`official_test_simulation.json`](../../reports/official_test_simulation.json) has every scenario.
 
 | True mean gain | Chance of "replicated", spread between seeds 0 / 0.5 / 1 point |
 |---:|---:|
@@ -128,16 +128,16 @@ foreach ($file in 'adapter_model.safetensors', 'adapter_config.json', 'progress.
 }
 
 # 2. Rehearse the whole path on old training questions. This cannot open the test file.
-.\.venv\Scripts\modal.exe run --detach official_test_modal.py::main --stage rehearsal --approve-usd 3.05 --rehearsal-id rehearsal-2
+.\.venv\Scripts\modal.exe run --detach src/official_test_modal.py::main --stage rehearsal --approve-usd 3.05 --rehearsal-id rehearsal-2
 
 # 3. The one-time run. Repeat the same command to resume.
-.\.venv\Scripts\modal.exe run --detach official_test_modal.py::main --stage final --approve-usd 4.80
+.\.venv\Scripts\modal.exe run --detach src/official_test_modal.py::main --stage final --approve-usd 4.80
 
 # 4. Fetch the scores, not the answers, then check and print them.
 foreach ($file in 'report.json', 'flags.json') {
     uvx --python 3.12 modal@1.7.1 volume get llm-lab-official-test-runs "final-1/$file" "results/official-test/$file"
 }
-.\.venv\Scripts\python.exe official_test_report.py show results/official-test
+.\.venv\Scripts\python.exe src/official_test_report.py show results/official-test
 ```
 
 ### First rehearsal, 21 December 2026
