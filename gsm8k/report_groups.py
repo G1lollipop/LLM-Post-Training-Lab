@@ -5,7 +5,10 @@ import json
 from math import comb
 from pathlib import Path
 from random import Random
+import sys
 from statistics import fmean
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))   # The shared code.
 
 from evaluate_gsm8k import DEFAULT_MODEL, _question_hash
 from gsm8k_metrics import parse_gold
@@ -151,7 +154,7 @@ def report(root, previous):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--previous", type=Path, default=Path("grpo_results.json"))
+    parser.add_argument("--previous", type=Path, default=Path("reports/grpo_results.json"))
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     data = json.dumps(report(args.root, args.previous), indent=2, allow_nan=False)

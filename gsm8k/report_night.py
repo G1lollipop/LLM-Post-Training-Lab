@@ -6,8 +6,12 @@ import json
 import math
 from pathlib import Path
 import random
+import sys
 
 from transformers import AutoTokenizer
+SRC = Path(__file__).resolve().parents[1] / "src"
+sys.path.insert(0, str(SRC))   # The shared code.
+
 from gsm8k_metrics import parse_gold, parse_prediction
 from night_worker import (DEFAULT_MODEL, BATCH, GROUP, CAP, SEED, _question_hash,
                           check, checksum, inputs, read, render_prompt)
@@ -89,7 +93,7 @@ def bootstrap(before,after):
 def report(root):
     plan = read(root/"plan.json")
     manifest,dev,selection = inputs()
-    check(plan["inputs"]==manifest and all(checksum(Path(k+".py"))==v for k,v in plan["code"].items()),
+    check(plan["inputs"]==manifest and all(checksum(Path(__file__).with_name("run_night.py") if k=="run_night" else SRC/(k+".py"))==v for k,v in plan["code"].items()),
           "Input or code drift")
     summary = read(root/"summary.json")
     jobs = summary["jobs"]

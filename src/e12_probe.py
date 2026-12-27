@@ -108,7 +108,7 @@ def main():
                                        group=4 if grouped else 1, sample=0.8 if grouped else None)[0]
                 seconds.append(round(time.perf_counter() - began, 1))
             result = dict(model=name, part=part, split=args.split, cap=args.cap, tasks_sha256=set_hash(chosen),
-                          code={f: checksum(f) for f in ("e12_env.py", "e12_tasks.py", "e12_rollout.py")},
+                          code={f: checksum(Path(__file__).with_name(f)) for f in ("e12_env.py", "e12_tasks.py", "e12_rollout.py")},
                           seconds=seconds, peak_bytes=torch.cuda.max_memory_allocated(),
                           summary=summarize(records, part != "off"), records=records)
             _atomic_json(path, result)

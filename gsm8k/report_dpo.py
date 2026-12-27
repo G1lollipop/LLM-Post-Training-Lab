@@ -2,6 +2,9 @@
 import argparse
 import json
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))   # The shared code.
 
 from evaluate_gsm8k import DEFAULT_MODEL, load_training_examples, select_dev_holdout
 from fetch_gsm8k import DESTINATION

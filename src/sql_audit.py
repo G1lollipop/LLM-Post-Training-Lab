@@ -23,8 +23,8 @@ from sql_score import score
 from sql_structures import SCHEMAS, TOKEN
 from sql_tasks import FINAL, TRAINING, build, connect, database, load_final, load_practice, run, same, table_sql, wrong_queries
 
-PARTS = Path(__file__).with_name("results") / "sql_audit"
-REPORT = Path(__file__).with_name("sql_audit.json")
+PARTS = Path(__file__).resolve().parents[1] / "results/sql_audit"
+REPORT = Path(__file__).resolve().parents[1] / "reports/sql_audit.json"
 SETS = ("warmup", "dev_new", "dev_seen", "final_new", "final_seen")
 DOUBLE = 6             # Queries with two mistakes per task. The database selection never sees them.
 SEPARATE = ("two mistakes", "wrong column", "wrong unit")   # Not used by the generator, so reported separately.

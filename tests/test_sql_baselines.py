@@ -102,7 +102,8 @@ class PauseTests(unittest.TestCase):
         folder.mkdir(exist_ok=True)
         (folder / "pause.txt").unlink(missing_ok=True)                         # As CONTINUE.cmd does.
         with open(folder / "log.txt", "ab") as log:
-            process = subprocess.Popen([sys.executable, __file__, "child", str(folder), mode], stdout=log, stderr=log, cwd=program.HERE)
+            process = subprocess.Popen([sys.executable, __file__, "child", str(folder), mode], stdout=log, stderr=log, cwd=program.HERE,
+                                       env=dict(os.environ, PYTHONPATH=os.pathsep.join([str(program.HERE), os.environ.get("PYTHONPATH", "")])))
         cls.started.append(process)
         return process
 

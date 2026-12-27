@@ -91,7 +91,7 @@ class StatisticsTests(unittest.TestCase):
 
 
 class RecordTests(unittest.TestCase):
-    results, published = read("e11_results.json"), read("e10_results.json")["results"]["fresh"]
+    results, published = read("reports/e11_results.json"), read("reports/e10_results.json")["results"]["fresh"]
 
     def test_labels(self):
         labels = read(e11.LABELS)

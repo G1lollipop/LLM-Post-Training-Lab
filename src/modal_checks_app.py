@@ -132,7 +132,7 @@ def main(part: str, job: str, approve_usd: float = 0.0):
         speed.spawn(approve_usd, script)
         print("Submitted. A repeated command returns a finished result without running again.")
     elif job == "prepare":
-        path = HERE / "results/sql-probe/tasks.json"
+        path = HERE.parent / "results/sql-probe/tasks.json"
         check(path.exists(), "Not started. Build the task file first with sql_probe.py --build")
         build(path, LARGE["seed"], LARGE["tasks_sha256"])      # Only checks the existing file.
         print(prepare_large.remote(approve_usd, path.read_bytes()))

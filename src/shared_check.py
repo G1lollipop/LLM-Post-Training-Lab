@@ -106,7 +106,7 @@ def build(folder, owner, rehearse=False):
     files["sql_tasks.json"] = json.dumps(dict(sets={key: dict(sha256=task_hash(tasks))}))
     files["warmup.json"] = json.dumps([[prompts[t["id"]], t["sql"]] for t in warm])
     if rehearse:
-        source = (HERE / "test_e12.py").read_text(encoding="utf-8")
+        source = (HERE.parent / "tests/test_e12.py").read_text(encoding="utf-8")
         tiny = next(n for n in ast.parse(source).body if getattr(n, "name", "") == "tiny_model")
         files["tiny.py"] = ("import json, sys\nfrom pathlib import Path\nimport torch\nimport e10_data\n\n\n"
                             + ast.get_source_segment(source, tiny) + "\n\n\ntiny_model(Path(sys.argv[1]))\n")

@@ -2,8 +2,11 @@
 import argparse
 import time
 from pathlib import Path
+import sys
 
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))   # The shared code.
 
 from evaluate_gsm8k import _atomic_json, _atomic_jsonl, _prepare_output
 from preference_data import CAP, COUNT, SEED, checksum, load_policy, source

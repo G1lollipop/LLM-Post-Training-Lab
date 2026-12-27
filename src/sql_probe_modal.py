@@ -104,7 +104,7 @@ def main(job: str, approve_usd: float = 0.0):
     check(not git_revision().endswith("-dirty"), "Not started. Commit or discard local changes first")
     if job == "prepare":
         plan = read(PLAN)
-        path = HERE / "results/sql-probe/tasks.json"
+        path = HERE.parent / "results/sql-probe/tasks.json"
         check(path.exists(), "Not started. Build the task file first with sql_probe.py --build")
         build(path, plan["seed"], plan["tasks_sha256"])  # Only checks the existing file.
         print(prepare.remote(path.read_bytes(), approve_usd))

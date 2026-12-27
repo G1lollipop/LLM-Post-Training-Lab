@@ -111,7 +111,7 @@ class SavedResultTests(unittest.TestCase):
     """The committed aggregates must agree with each other and with e12_results.json."""
     @classmethod
     def setUpClass(cls):
-        cls.data, cls.e12 = read(d.HERE / "e12_diagnosis.json"), read(d.HERE / "e12_results.json")
+        cls.data, cls.e12 = read(d.REPORTS / "e12_diagnosis.json"), read(d.REPORTS / "e12_results.json")
 
     def test_template_table_gives_the_published_contrasts(self):
         table = self.data["templates"]

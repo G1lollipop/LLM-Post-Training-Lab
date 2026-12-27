@@ -8,7 +8,7 @@ import e13_stats as e
 from e10_data import HERE, read
 from e10_stats import interval
 
-SAVED = read(HERE / "e13_simulation.json")
+SAVED = read(HERE.parent / "reports/e13_simulation.json")
 
 
 def saved(table, **key):
@@ -98,7 +98,7 @@ class RuleTests(unittest.TestCase):
 
 class SimulationTests(unittest.TestCase):
     def test_spreads_come_from_e12(self):
-        contrasts = read(HERE / "e12_diagnosis.json")["contrasts"]
+        contrasts = read(HERE.parent / "reports/e12_diagnosis.json")["contrasts"]
         for name, values in e.E12.items():
             parts = contrasts[name]["hard"]["components"]
             np.testing.assert_allclose(values, [parts["template"], parts["seed"], parts["interaction"], 2 * parts["noise"]])
