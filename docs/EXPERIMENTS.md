@@ -1,10 +1,10 @@
 # Experiment log
 
-The full account of experiments E0 to E6, a summary of E7 to E9, the E10 replication, the official test evaluation, and the synthetic optimizer benchmark. E11 to E14 have their own pages, linked in the table below. Start with the [README](README.md) for the question, the headline results and installation. The [E7-E9 report](OVERNIGHT.md) covers the overnight run in detail, and the [roadmap](ROADMAP.md) lists the decisions and the next experiments.
+The full account of experiments E0 to E6, a summary of E7 to E9, the E10 replication, the official test evaluation, and the synthetic optimizer benchmark. E11 to E14 have their own pages, linked in the table below. Start with the [README](../README.md) for the question, the headline results and installation. The [E7-E9 report](gsm8k/OVERNIGHT.md) covers the overnight run in detail, and the [roadmap](../ROADMAP.md) lists the decisions and the next experiments.
 
 **Data.** Scores for E0 to E10 are on questions held out from the GSM8K train file. Both development slices were reused many times. E10 adds 2,048 fresh questions from the same file. The [official test split](#official-gsm8k-test-split) was used once, after E10. Statements in earlier sections that it was unused were true at that time.
 
-**Reproducibility.** Adapters, raw predictions and training logs are not published. Files under `results/` in the commands below exist only after you generate them. See [what a clean clone can reproduce](README.md#what-a-clean-clone-can-reproduce).
+**Reproducibility.** Adapters, raw predictions and training logs are not published. Files under `results/` in the commands below exist only after you generate them. See [what a clean clone can reproduce](../README.md#what-a-clean-clone-can-reproduce).
 
 | Experiment | Question | Outcome |
 | --- | --- | --- |
@@ -18,16 +18,16 @@ The full account of experiments E0 to E6, a summary of E7 to E9, the E10 replica
 | [E7-E9](#e7-e9--cold-start-extended-grpo-and-kl) | What do a longer run and a KL penalty change? | 93 of 192 after 64 updates (p = .248), and no established KL benefit |
 | [E10](#e10--does-the-grpo-gain-replicate) | Does the 64-update GRPO gain hold up in new runs? | Replicated: +6.09 points on 2,048 fresh questions, 95% interval +4.56 to +7.62, with 11% longer answers |
 | [Official test](#official-gsm8k-test-split) | Does the gain hold on the official test split? | Replicated: +6.34 points on 1,319 questions, 95% interval +4.12 to +8.55, with 9% longer answers |
-| [E11](E11_ANALYSIS.md) | Why are answers longer after GRPO? | Qwen3.5-0.8B, exploratory analysis of the E10 answers: +11.1 tokens (11.2%), 95% interval +6.7 to +15.5. Mostly extra calculation steps, not repetition. No length or repetition penalty |
-| [E12](E12_RESULTS.md) | What do a calculator, supervised traces and GRPO each add? | Qwen3.5-0.8B on generated word problems: GRPO improves on the traces, +13.6 points on hard tasks, 95% interval +0.5 to +26.6. Not clearly more than 64 further supervised updates: +3.1 points, -16.4 to +22.6 |
-| [E13](E13_RESULTS.md) | Is online GRPO better than learning only from correct samples? | Qwen3.5-2B at a shared rate of 3e-5: inconclusive, +1.5 points on new SQL structures, 95% interval -3.3 to +6.2 |
-| [E14](E14_RESULTS.md) | More query structures, or more examples of the same ones? | Qwen3.5-0.8B: structures help more, +14.4 points on unseen SQL structures, 95% interval +7.5 to +21.3 |
+| [E11](gsm8k/E11_ANALYSIS.md) | Why are answers longer after GRPO? | Qwen3.5-0.8B, exploratory analysis of the E10 answers: +11.1 tokens (11.2%), 95% interval +6.7 to +15.5. Mostly extra calculation steps, not repetition. No length or repetition penalty |
+| [E12](calculator/E12_RESULTS.md) | What do a calculator, supervised traces and GRPO each add? | Qwen3.5-0.8B on generated word problems: GRPO improves on the traces, +13.6 points on hard tasks, 95% interval +0.5 to +26.6. Not clearly more than 64 further supervised updates: +3.1 points, -16.4 to +22.6 |
+| [E13](sql-generated/E13_RESULTS.md) | Is online GRPO better than learning only from correct samples? | Qwen3.5-2B at a shared rate of 3e-5: inconclusive, +1.5 points on new SQL structures, 95% interval -3.3 to +6.2 |
+| [E14](sql-generated/E14_RESULTS.md) | More query structures, or more examples of the same ones? | Qwen3.5-0.8B: structures help more, +14.4 points on unseen SQL structures, 95% interval +7.5 to +21.3 |
 
 ## First runs side by side
 
 One training run per method, all on Qwen3.5-0.8B. The sections below describe each run.
 
-![Correct answers out of 192: original 66, SFT-3000 86, SFT-7217 86, DPO 86, GRPO with 8 updates 83, GRPO with 64 updates 93](results_summary.svg)
+![Correct answers out of 192: original 66, SFT-3000 86, SFT-7217 86, DPO 86, GRPO with 8 updates 83, GRPO with 64 updates 93](../reports/results_summary.svg)
 
 | Model | Primary slice (192) | Secondary slice (64) | Gains / losses vs SFT-3000 (192) | Exact paired p | Tokens generated (192) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -48,15 +48,15 @@ A short SFT run gave the clearest gain here: 41 questions gained and 21 lost aga
 
 ## GSM8K development baseline
 
-After following the [install steps](README.md#install), run these commands from the repository root.
+After following the [install steps](../README.md#install), run these commands from the repository root.
 
 ```powershell
-.\.venv\Scripts\python.exe fetch_gsm8k.py
-.\.venv\Scripts\python.exe evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --output results/gsm8k-dev
-.\.venv\Scripts\python.exe evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --prompt-version v2 --output results/gsm8k-dev-v2
-.\.venv\Scripts\python.exe evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --prompt-version v3 --output results/gsm8k-v3
-.\.venv\Scripts\python.exe evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --prompt-version v3 --thinking --output results/gsm8k-v3-thinking
-.\.venv\Scripts\python.exe audit_gsm8k.py --paired results/gsm8k-dev results/gsm8k-dev-v2 results/gsm8k-v3 results/gsm8k-v3-thinking
+.\.venv\Scripts\python.exe src/fetch_gsm8k.py
+.\.venv\Scripts\python.exe src/evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --output results/gsm8k-dev
+.\.venv\Scripts\python.exe src/evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --prompt-version v2 --output results/gsm8k-dev-v2
+.\.venv\Scripts\python.exe src/evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --prompt-version v3 --output results/gsm8k-v3
+.\.venv\Scripts\python.exe src/evaluate_gsm8k.py --limit 64 --batch-size 32 --max-new-tokens 384 --prompt-version v3 --thinking --output results/gsm8k-v3-thinking
+.\.venv\Scripts\python.exe src/audit_gsm8k.py --paired results/gsm8k-dev results/gsm8k-dev-v2 results/gsm8k-v3 results/gsm8k-v3-thinking
 ```
 
 The download helper verifies the SHA-256 of the [pinned OpenAI training split](https://github.com/openai/grade-school-math/blob/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/train.jsonl). The official test split stays untouched. Sort the 7,473 unique questions by the SHA-256 of the UTF-8 string `42:` followed by the original question. Reserve the first 256 for development. The initial run uses the first 64 of these in order.
@@ -87,8 +87,8 @@ E0.4 kept the v3 user message and enabled native thinking. All 64 generations re
 The follow-up uses the first 16 questions in the same fixed order. The long run processes a single partial batch of 16. The original runs used batches of 32, so batch composition also differs.
 
 ```powershell
-.\.venv\Scripts\python.exe evaluate_gsm8k.py --limit 16 --batch-size 32 --max-new-tokens 2048 --prompt-version v3 --output results/gsm8k-v3-thinking-2048 --thinking
-.\.venv\Scripts\python.exe audit_gsm8k.py --paired --limit 16 results/gsm8k-v3 results/gsm8k-v3-thinking results/gsm8k-v3-thinking-2048
+.\.venv\Scripts\python.exe src/evaluate_gsm8k.py --limit 16 --batch-size 32 --max-new-tokens 2048 --prompt-version v3 --output results/gsm8k-v3-thinking-2048 --thinking
+.\.venv\Scripts\python.exe src/audit_gsm8k.py --paired --limit 16 results/gsm8k-v3 results/gsm8k-v3-thinking results/gsm8k-v3-thinking-2048
 ```
 
 On this prefix, v3 without thinking scored 4/16 at 384 tokens. With thinking enabled, all 16 generations exhausted both the 384-token and 2,048-token budgets without emitting the closing marker. Increasing the budget alone did not recover a final answer in this greedy decoding probe. The cause remains open. Use E0.3 as the reference for the first SFT comparison and keep the other 192 development questions separate for a fresh check.
@@ -107,19 +107,19 @@ Run after staging the dataset, model and E0.3 baseline. Use a fresh training dir
 
 ```powershell
 $env:HF_HUB_OFFLINE = '1'
-.\.venv\Scripts\python.exe train_gsm8k.py --until 7217
+.\.venv\Scripts\python.exe src/train_gsm8k.py --until 7217
 foreach ($size in 100,500,1000,3000,7217) {
-    .\.venv\Scripts\python.exe evaluate_gsm8k.py --adapter "results/sft/$size" --prompt-version v3 --batch-size 32 --limit 64 --max-new-tokens 384 --output "results/sft/eval-$size"
+    .\.venv\Scripts\python.exe src/evaluate_gsm8k.py --adapter "results/sft/$size" --prompt-version v3 --batch-size 32 --limit 64 --max-new-tokens 384 --output "results/sft/eval-$size"
     if ($LASTEXITCODE -ne 0) { throw "Evaluation failed for $size" }
 }
-.\.venv\Scripts\python.exe report_sft.py --output results/sft/report.json
+.\.venv\Scripts\python.exe src/report_sft.py --output results/sft/report.json
 ```
 
 The report verifies the training split, model and adapter checksums, rendered prompts, question order, decoding settings and strict scores. The local `steps.jsonl` log records training loss and gradient norm for each update. The adapter folders contain inference weights and progress metadata. They do not include optimizer state for resuming training.
 
 ### SFT results
 
-The RTX 5060 Laptop GPU completed 361 updates on 672,712 target tokens in 26 min 10 s, excluding setup and evaluation. Peak PyTorch allocation was 3.03 GiB. The adapter trained 5,411,328 parameters. [Aggregate results and hashes](sft_results.json) record each checkpoint. Gains and losses compare strict correctness on the same questions against E0.3.
+The RTX 5060 Laptop GPU completed 361 updates on 672,712 target tokens in 26 min 10 s, excluding setup and evaluation. Peak PyTorch allocation was 3.03 GiB. The adapter trained 5,411,328 parameters. [Aggregate results and hashes](../reports/sft_results.json) record each checkpoint. Gains and losses compare strict correctness on the same questions against E0.3.
 
 | Examples | Updates | Strict correct | Valid final line | Capped | Gains / losses | Mean new tokens |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -146,7 +146,7 @@ The follow-up evaluates the original model and the two selected checkpoints on d
 
 Both adapters solved 68 questions in common, each solved 18 the other missed, and both missed 88. The exact two-sided McNemar test gives p = 1.0 for the 18 versus 18 discordant pairs. This tie does not establish equivalence or an optimal training size. Both checkpoints come from one training trajectory.
 
-Against the original model, SFT-3000 gained 41 and lost 21 correct answers. SFT-7217 gained 39 and lost 19. The corresponding exploratory p-values are 0.015 and 0.012, unadjusted for multiple comparisons. Allowing a trailing period left all three scores unchanged. See [validation results and hashes](validation_results.json). Keep these development results separate from the earlier checkpoint selection scores.
+Against the original model, SFT-3000 gained 41 and lost 21 correct answers. SFT-7217 gained 39 and lost 19. The corresponding exploratory p-values are 0.015 and 0.012, unadjusted for multiple comparisons. Allowing a trailing period left all three scores unchanged. See [validation results and hashes](../reports/validation_results.json). Keep these development results separate from the earlier checkpoint selection scores.
 
 Run after the E1 sweep. The offset skips the first 64 questions without changing their order or IDs.
 
@@ -154,10 +154,10 @@ Run after the E1 sweep. The offset skips the first 64 questions without changing
 foreach ($size in 0,3000,7217) {
     $extra = @()
     if ($size) { $extra = @('--adapter', "results/sft/$size") }
-    .\.venv\Scripts\python.exe evaluate_gsm8k.py --offset 64 --limit 192 --batch-size 32 --prompt-version v3 --max-new-tokens 384 --output "results/validation/$size" @extra
+    .\.venv\Scripts\python.exe src/evaluate_gsm8k.py --offset 64 --limit 192 --batch-size 32 --prompt-version v3 --max-new-tokens 384 --output "results/validation/$size" @extra
     if ($LASTEXITCODE -ne 0) { throw "Validation failed for $size" }
 }
-.\.venv\Scripts\python.exe report_validation.py --output results/validation/report.json
+.\.venv\Scripts\python.exe src/report_validation.py --output results/validation/report.json
 ```
 
 ## E2 · Offline preference optimization
@@ -176,11 +176,11 @@ Run after E1 and its validation. Each stage expects a fresh output directory. Th
 
 ```powershell
 $env:HF_HUB_OFFLINE = '1'
-.\.venv\Scripts\python.exe preference_data.py
-.\.venv\Scripts\python.exe train_dpo.py
-.\.venv\Scripts\python.exe evaluate_gsm8k.py --adapter results/dpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --limit 64 --output results/dpo/eval64
-.\.venv\Scripts\python.exe evaluate_gsm8k.py --adapter results/dpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --offset 64 --limit 192 --output results/dpo/eval192
-.\.venv\Scripts\python.exe report_dpo.py --output results/dpo/report.json
+.\.venv\Scripts\python.exe src/preference_data.py
+.\.venv\Scripts\python.exe gsm8k/train_dpo.py
+.\.venv\Scripts\python.exe src/evaluate_gsm8k.py --adapter results/dpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --limit 64 --output results/dpo/eval64
+.\.venv\Scripts\python.exe src/evaluate_gsm8k.py --adapter results/dpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --offset 64 --limit 192 --output results/dpo/eval192
+.\.venv\Scripts\python.exe gsm8k/report_dpo.py --output results/dpo/report.json
 ```
 
 ### Preference coverage
@@ -204,7 +204,7 @@ The 17 optimizer updates moved 62 of 65 training margins above zero relative to 
 | 001–064 | 32/64 (50.0%) | 32/64 (50.0%) | 3 / 3 | 3 → 3 |
 | 065–256 | 86/192 (44.8%) | 86/192 (44.8%) | 9 / 9 | 9 → 6 |
 
-The DPO pilot showed no net accuracy gain on either development slice. Both paired comparisons have equal numbers of gains and losses. On IDs 065–256 the number of valid final lines increased from 183 to 186. These results describe one seed, 65 pairs and 17 updates. They do not establish equivalence or isolate the effects of sampling, data volume or DPO hyperparameters. See the [aggregate report](dpo_results.json) for paired counts, training settings and weight hashes.
+The DPO pilot showed no net accuracy gain on either development slice. Both paired comparisons have equal numbers of gains and losses. On IDs 065–256 the number of valid final lines increased from 183 to 186. These results describe one seed, 65 pairs and 17 updates. They do not establish equivalence or isolate the effects of sampling, data volume or DPO hyperparameters. See the [aggregate report](../reports/dpo_results.json) for paired counts, training settings and weight hashes.
 
 ## E3 · Online group relative policy optimization
 
@@ -222,10 +222,10 @@ Run after E2. Training writes per-batch tokens, outcomes, metrics and a separate
 
 ```powershell
 $env:HF_HUB_OFFLINE = '1'
-.\.venv\Scripts\python.exe train_grpo.py
-.\.venv\Scripts\python.exe evaluate_gsm8k.py --adapter results/grpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --limit 64 --output results/grpo/eval64
-.\.venv\Scripts\python.exe evaluate_gsm8k.py --adapter results/grpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --offset 64 --limit 192 --output results/grpo/eval192
-.\.venv\Scripts\python.exe report_grpo.py --output results/grpo/report.json
+.\.venv\Scripts\python.exe src/train_grpo.py
+.\.venv\Scripts\python.exe src/evaluate_gsm8k.py --adapter results/grpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --limit 64 --output results/grpo/eval64
+.\.venv\Scripts\python.exe src/evaluate_gsm8k.py --adapter results/grpo/adapter --batch-size 32 --prompt-version v3 --max-new-tokens 384 --offset 64 --limit 192 --output results/grpo/eval192
+.\.venv\Scripts\python.exe gsm8k/report_grpo.py --output results/grpo/report.json
 ```
 
 ### Comparison limits
@@ -254,7 +254,7 @@ Of 128 questions, 62 (48.4%) produced uniform rewards. Only 47 questions were sh
 | SFT-3000 → DPO | 32/64 (50.0%) | 86/192 (44.8%) | 6 |
 | SFT-3000 → GRPO | 28/64 (43.8%) | 83/192 (43.2%) | 12 |
 
-On the 192-question slice, GRPO gained six correct answers and lost nine against SFT-3000 (two-sided exact McNemar p = 0.607). Against DPO it gained five and lost eight (p = 0.581). On the first 64 questions, it gained zero and lost four against SFT-3000. These exploratory comparisons show no measured gain for this single eight-update run. They cannot establish that GRPO is generally worse. The [aggregate report](grpo_results.json) includes per-step diagnostics, training configuration, hashes and paired outcomes. The official GSM8K test split remains unused.
+On the 192-question slice, GRPO gained six correct answers and lost nine against SFT-3000 (two-sided exact McNemar p = 0.607). Against DPO it gained five and lost eight (p = 0.581). On the first 64 questions, it gained zero and lost four against SFT-3000. These exploratory comparisons show no measured gain for this single eight-update run. They cannot establish that GRPO is generally worse. The [aggregate report](../reports/grpo_results.json) includes per-step diagnostics, training configuration, hashes and paired outcomes. The official GSM8K test split remains unused.
 
 ## E4 · Group size under a fixed sampling budget
 
@@ -282,13 +282,13 @@ Run after the SFT sweep. The report uses the checked-in E3 aggregate for the his
 
 ```powershell
 $env:HF_HUB_OFFLINE = '1'
-.\.venv\Scripts\python.exe sample_groups.py
-.\.venv\Scripts\python.exe report_groups.py --output results/group-size/report.json
+.\.venv\Scripts\python.exe gsm8k/sample_groups.py
+.\.venv\Scripts\python.exe gsm8k/report_groups.py --output results/group-size/report.json
 ```
 
 ### E4 results
 
-The local GPU generated 202,063 tokens in 28 min 1 s, excluding setup, with 4.68 GiB peak PyTorch allocation. Of 2,048 responses, 606 were correct, 1,403 were numerically wrong, 32 hit the cap and seven failed the format check. The [aggregate report](group_size_results.json) contains the full reward histogram, sampling settings, checksums and paired intervals.
+The local GPU generated 202,063 tokens in 28 min 1 s, excluding setup, with 4.68 GiB peak PyTorch allocation. Of 2,048 responses, 606 were correct, 1,403 were numerically wrong, 32 hit the cap and seven failed the format check. The [aggregate report](../reports/group_size_results.json) contains the full reward histogram, sampling settings, checksums and paired intervals.
 
 | G | Mixed / total groups | Uniform, observed | Uniform, random grouping expectation | Tokens in mixed groups | Distinct questions with mixed rewards |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -329,11 +329,11 @@ How many distinct training questions yield at least one correct and one unsucces
 
 These are randomization ranges conditional on one frozen rollout pool. They do not quantify uncertainty across models or training runs. No weights were updated, no new completions generated and no development or official test questions scored in E5. The results cannot establish a downstream accuracy or wall-clock advantage.
 
-Run after E2 and E4 with their original local artifacts. The [aggregate report](sampling_results.json) includes both input hashes, paired comparisons, token costs and the analytic fixed-size expectations.
+Run after E2 and E4 with their original local artifacts. The [aggregate report](../reports/sampling_results.json) includes both input hashes, paired comparisons, token costs and the analytic fixed-size expectations.
 
 ```powershell
 $env:HF_HUB_OFFLINE = '1'
-.\.venv\Scripts\python.exe replay_sampling.py --output results/group-size/replay.json
+.\.venv\Scripts\python.exe gsm8k/replay_sampling.py --output results/group-size/replay.json
 ```
 
 ## E6 · Does sampling improve online GRPO?
@@ -363,7 +363,7 @@ Previously zero refers to questions with zero correct responses in E2. Mixed mea
 
 Relative to random selection, exploration produced eight more mixed groups and 32.4% more mixed groups per 10,000 generated tokens. On the primary slice it gained six correct answers and lost five (two-sided exact McNemar p = 1.0). Two gains came from previously invalid final lines. History alone gained eight and lost eight. On the secondary slice, exploration gained two and lost five against random. No arm exceeded SFT-3000 on either slice.
 
-The [aggregate report](e6_results.json) records one seed and four updates per arm. The observed coverage advantage did not translate into a consistent accuracy gain. The two development slices were used in earlier experiments. The official test split remains unused. Selection, rollout randomness and changing policies can all affect the observed training signals.
+The [aggregate report](../reports/e6_results.json) records one seed and four updates per arm. The observed coverage advantage did not translate into a consistent accuracy gain. The two development slices were used in earlier experiments. The official test split remains unused. Selection, rollout randomness and changing policies can all affect the observed training signals.
 
 ### Reproduce E6
 
@@ -371,13 +371,13 @@ Use the original E2 sampling artifacts, SFT-3000 adapter, training manifest and 
 
 ```powershell
 $env:HF_HUB_OFFLINE = '1'
-.\.venv\Scripts\python.exe run_e6.py
-.\.venv\Scripts\python.exe report_e6.py --output results/e6/report.json
+.\.venv\Scripts\python.exe gsm8k/run_e6.py
+.\.venv\Scripts\python.exe gsm8k/report_e6.py --output results/e6/report.json
 ```
 
 ## E7-E9 | Cold start, extended GRPO and KL
 
-The [morning report](OVERNIGHT.md) links [aggregate results](night_results.json) and [learning curves](night_curves.svg). All measurements use train-derived development data.
+The [morning report](gsm8k/OVERNIGHT.md) links [aggregate results](../reports/night_results.json) and [learning curves](../reports/night_curves.svg). All measurements use train-derived development data.
 
 | Question | Observation |
 |---|---|
@@ -402,7 +402,7 @@ Generated tokens rose from 20,199 to 23,572 (+16.7%) at the same 384-token cap. 
 
 ### Reproduce the overnight run
 
-Use the [Windows environment](README.md#install) with the pinned local model, train file, E1 adapters, v3 manifest and both SFT-3000 greedy baselines. The supervisor restricts execution to GPU 0 on an RTX 5060 Laptop. Start in a fresh run directory. The same command resumes interrupted work within its original eight-hour window. Check for surviving workers before resuming. The last 30 minutes are reserved for verification. Source or input changes invalidate the frozen plan.
+Use the [Windows environment](../README.md#install) with the pinned local model, train file, E1 adapters, v3 manifest and both SFT-3000 greedy baselines. The supervisor restricts execution to GPU 0 on an RTX 5060 Laptop. Start in a fresh run directory. The same command resumes interrupted work within its original eight-hour window. Check for surviving workers before resuming. The last 30 minutes are reserved for verification. Source or input changes invalidate the frozen plan.
 
 ```powershell
 $env:HF_HUB_OFFLINE = '1'
@@ -410,21 +410,22 @@ $env:HF_HUB_DISABLE_PROGRESS_BARS = '1'
 $python = '.\.venv\Scripts\python.exe'
 $run = 'results/overnight/my-reproduction'
 & $python -m unittest -q
-& $python run_night.py $run
+Copy-Item reports/sft_results.json .   # night_worker.py reads it from the current folder. Delete the copy afterwards.
+& $python gsm8k/run_night.py $run
 # Supplemental same-seed repeat after a complete queue, within the same deadline.
-& $python repeat_control.py $run
-& $python audit_states.py $run control 64
-foreach ($arm in 'kl01','kl04','kl001') { & $python audit_states.py $run $arm 16 }
-& $python audit_states.py "$run/repeat" control 16
-& $python report_night.py $run "$run/aggregate.json"
-& $python plot_night.py "$run/aggregate.json" "$run/curves.svg"
+& $python gsm8k/repeat_control.py $run
+& $python gsm8k/audit_states.py $run control 64
+foreach ($arm in 'kl01','kl04','kl001') { & $python gsm8k/audit_states.py $run $arm 16 }
+& $python gsm8k/audit_states.py "$run/repeat" control 16
+& $python gsm8k/report_night.py $run "$run/aggregate.json"
+& $python gsm8k/plot_night.py "$run/aggregate.json" "$run/curves.svg"
 ```
 
 The audit and plot commands above assume all arms and the repeat completed. To re-audit the recorded run alone, use `results/overnight/20261218T0610Z` and start at the audit commands. The JSON writer requires a new output file. See `results/overnight/latest.json` for the last run directory and its `status.json`, `events.jsonl` and `summary.json` for job evidence. Keep local states and raw generations under ignored `results/`.
 
 ## E10 · Does the GRPO gain replicate?
 
-E8 took SFT-3000 from 86 to 93 of 192 in one training run (p = .248). E10 repeated the recipe with five new training seeds and scored step 64 on 2,048 questions that no compared model had used. The [plan](E10_PLAN.md) fixed the seeds, questions and decision rule before any run. The aggregate results are in [e10_results.json](e10_results.json).
+E8 took SFT-3000 from 86 to 93 of 192 in one training run (p = .248). E10 repeated the recipe with five new training seeds and scored step 64 on 2,048 questions that no compared model had used. The [plan](gsm8k/E10_PLAN.md) fixed the seeds, questions and decision rule before any run. The aggregate results are in [e10_results.json](../reports/e10_results.json).
 
 ### Primary result
 
@@ -471,7 +472,7 @@ Peak allocated memory was 5.2 GB in training and 5.5 GB in scoring. The six jobs
 
 - **No early looks.** Only job states and timings were read until all six jobs had finished. All six finished on the first attempt, without a restart after a failure.
 - **Independent check.** Separate code that imports nothing from this repository rescored every answer from the raw text. It found no score differences and the same estimate, interval and verdict. It also confirmed the question lists, their order, the seeds and the adapter hashes.
-- **The seeds, questions, recipe and decision rule did not change.** The job time and cost limits were lowered after the smoke run and before this run, as the [plan](E10_PLAN.md#spending-limits) records.
+- **The seeds, questions, recipe and decision rule did not change.** The job time and cost limits were lowered after the smoke run and before this run, as the [plan](gsm8k/E10_PLAN.md#spending-limits) records.
 - **Seed 46 made 63 weight updates, not 64.** At step 44 all 16 groups had four equal rewards, so there was no gradient. The E8 code skips the weight update in that case. `updates` in the result file counts steps.
 - **Predictions changed more than the plan assumed.** Each run changed the outcome of 17% to 19% of questions, against 14% in the power simulation. Two runs disagreed on 14% to 16%, against 12%. This makes the simulated detection rates somewhat too optimistic. The interval uses the measured variation, so it is not affected.
 
@@ -479,15 +480,15 @@ Peak allocated memory was 5.2 GB in training and 5.5 GB in scoring. The six jobs
 
 The verdict covers this recipe and this one SFT-3000 checkpoint. All questions come from the GSM8K train file, and the base model may have seen them during pretraining. The official test split stays unread. The original model was not scored on the fresh questions, so E10 does not measure the SFT gain. The five new adapters are not published.
 
-The [plan](E10_PLAN.md#full-run) has the commands. The run needs the original SFT-3000 adapter and a paid Modal account. The report step needs the raw predictions, which stay local:
+The [plan](gsm8k/E10_PLAN.md#full-run) has the commands. The run needs the original SFT-3000 adapter and a paid Modal account. The report step needs the raw predictions, which stay local:
 
 ```powershell
-.\.venv\Scripts\python.exe e10_report.py results/e10-1 --output e10_results.json
+.\.venv\Scripts\python.exe src/e10_report.py results/e10-1 --output reports/e10_results.json
 ```
 
 ## Official GSM8K test split
 
-This evaluation asked whether the five E10 models still beat SFT-3000 on the official test questions. The [plan](OFFICIAL_TEST_PLAN.md) fixed the models, data, scoring and decision rule before anyone opened the test file. It ran once, on 21 December 2026, with no new training. The aggregate results are in [official_test_results.json](official_test_results.json).
+This evaluation asked whether the five E10 models still beat SFT-3000 on the official test questions. The [plan](gsm8k/OFFICIAL_TEST_PLAN.md) fixed the models, data, scoring and decision rule before anyone opened the test file. It ran once, on 21 December 2026, with no new training. The aggregate results are in [official_test_results.json](../reports/official_test_results.json).
 
 ### Results
 
@@ -556,10 +557,10 @@ Each method and requested sequence budget runs in its own Python subprocess. The
 
 ### Run the benchmark
 
-Download the pinned model first ([install steps](README.md#install)). For an offline run, pass `--local-files-only`.
+Download the pinned model first ([install steps](../README.md#install)). For an offline run, pass `--local-files-only`.
 
 ```powershell
-.\.venv\Scripts\python.exe benchmark.py `
+.\.venv\Scripts\python.exe gsm8k/benchmark.py `
   --model .models\Qwen3.5-0.8B `
   --revision 2fc06364715b967f1860aea9cf38778875588b17 `
   --methods sft,dpo,grpo `
@@ -591,14 +592,14 @@ These short runs used the RTX 5060 Laptop GPU (8,518,041,600 bytes reported), BF
 | SFT | 2,048 | 4.788 | 2,048 | 3.82 / 4.28 |
 | DPO | 2,048 | 6.513 | 4,096 | 6.02 / 6.80 |
 
-The GRPO 128/G=2 and 256/G=4 completions were all clipped at `max_completion_length` (`clipped_ratio=1.0`), with no EOS-terminated completions in those runs. Their times include rollout generation within the installed TRL callback interval and are not decode-only throughput. These samples establish that these exact short runs completed; they do not establish stable limits or repeatability. The run JSONs were `results/pilot.json`, `results/group4.json`, `results/context.json`, and `results/context2048.json`. They were launched from a local model directory; the JSON did not record a resolved commit. The download command in the [install steps](README.md#install) pins the snapshot for future runs.
+The GRPO 128/G=2 and 256/G=4 completions were all clipped at `max_completion_length` (`clipped_ratio=1.0`), with no EOS-terminated completions in those runs. Their times include rollout generation within the installed TRL callback interval and are not decode-only throughput. These samples establish that these exact short runs completed; they do not establish stable limits or repeatability. The run JSONs were `results/pilot.json`, `results/group4.json`, `results/context.json`, and `results/context2048.json`. They were launched from a local model directory; the JSON did not record a resolved commit. The download command in the [install steps](../README.md#install) pins the snapshot for future runs.
 
 Reproduce the configurations (timings may differ with GPU thermal/power state and CUDA nondeterminism):
 
 ```powershell
-.\.venv\Scripts\python.exe benchmark.py --model .models\Qwen3.5-0.8B --local-files-only --methods sft,dpo --lengths 128,1024,2048 --steps 2 --warmup-steps 1 --seed 42 --output results\reproduce-sft-dpo.json
-.\.venv\Scripts\python.exe benchmark.py --model .models\Qwen3.5-0.8B --local-files-only --methods grpo --lengths 128 --grpo-generations 2 --batch-size 1 --steps 2 --warmup-steps 1 --seed 42 --output results\reproduce-grpo-g2.json
-.\.venv\Scripts\python.exe benchmark.py --model .models\Qwen3.5-0.8B --local-files-only --methods grpo --lengths 256 --grpo-generations 4 --batch-size 1 --steps 2 --warmup-steps 1 --seed 42 --output results\reproduce-grpo-g4.json
+.\.venv\Scripts\python.exe gsm8k/benchmark.py --model .models\Qwen3.5-0.8B --local-files-only --methods sft,dpo --lengths 128,1024,2048 --steps 2 --warmup-steps 1 --seed 42 --output results\reproduce-sft-dpo.json
+.\.venv\Scripts\python.exe gsm8k/benchmark.py --model .models\Qwen3.5-0.8B --local-files-only --methods grpo --lengths 128 --grpo-generations 2 --batch-size 1 --steps 2 --warmup-steps 1 --seed 42 --output results\reproduce-grpo-g2.json
+.\.venv\Scripts\python.exe gsm8k/benchmark.py --model .models\Qwen3.5-0.8B --local-files-only --methods grpo --lengths 256 --grpo-generations 4 --batch-size 1 --steps 2 --warmup-steps 1 --seed 42 --output results\reproduce-grpo-g4.json
 ```
 
 ### Interpreting benchmark results

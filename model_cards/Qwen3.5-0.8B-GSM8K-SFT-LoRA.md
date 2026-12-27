@@ -105,7 +105,7 @@ On the primary slice this adapter solved 41 questions that the original model mi
 
 ### Official GSM8K test split
 
-The project used the official test split once, with models, scoring and decision rule [fixed in advance](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/main/OFFICIAL_TEST_PLAN.md). All models ran on an NVIDIA A10 in batches of 64, with the prompt and decoding above.
+The project used the official test split once, with models, scoring and decision rule [fixed in advance](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/main/docs/gsm8k/OFFICIAL_TEST_PLAN.md). All models ran on an NVIDIA A10 in batches of 64, with the prompt and decoding above.
 
 | Model | Correct (of 1,319) | Change | Gains / losses | Lenient score | Valid final lines | Hit the 384-token cap | Mean tokens | Correct per 1,000 tokens |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

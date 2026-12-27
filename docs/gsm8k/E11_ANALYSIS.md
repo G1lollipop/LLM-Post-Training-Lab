@@ -4,7 +4,7 @@
 
 **Recommendation: drop the length and repetition penalties.** Do not spend a training run on either. A repetition penalty would target something that did not increase on average. A length penalty would push against extra working that goes along with the accuracy gain, although this analysis cannot show that the working causes the gain.
 
-This is exploratory. It uses the saved E10 predictions, whose questions have already been used once. Nothing was trained or generated, and the official test split was not read. All results are associations. The numbers are in [e11_results.json](e11_results.json).
+This is exploratory. It uses the saved E10 predictions, whose questions have already been used once. Nothing was trained or generated, and the official test split was not read. All results are associations. The numbers are in [e11_results.json](../../reports/e11_results.json).
 
 ## How to read the numbers
 
@@ -66,7 +66,7 @@ Loops and missing final lines did not increase on average:
 
 ### Detectors and their errors
 
-[e11_detectors.py](e11_detectors.py) was committed before any counting and not changed afterwards.
+[e11_detectors.py](../../gsm8k/e11_detectors.py) was committed before any counting and not changed afterwards.
 
 - **Step:** a line, or a sentence if a line holds several. The final line does not count.
 - **Calculation:** an equals sign with a number after it and, before it, an operator joining two operands.
@@ -74,7 +74,7 @@ Loops and missing final lines did not increase on average:
 - **Loop:** three identical copies in a row covering at least 60 characters, or four sentences that each reuse, for at least the third time, the same wording with any numbers.
 - **Missing final line:** the E10 scorer finds no valid `#### number` line.
 
-I checked them on a random sample of 100 answers, split across four strata and shuffled. One reader, who also wrote the detectors, labelled all of them before seeing any detector output. The labels are in [e11_labels.json](e11_labels.json), and there was no second reader. Steps and calculations were counted on the 74 answers that were not loops and could be counted in full.
+I checked them on a random sample of 100 answers, split across four strata and shuffled. One reader, who also wrote the detectors, labelled all of them before seeing any detector output. The labels are in [e11_labels.json](../../reports/e11_labels.json), and there was no second reader. Steps and calculations were counted on the 74 answers that were not loops and could be counted in full.
 
 | Detector | Result of the check |
 |---|---|
@@ -149,8 +149,8 @@ GRPO is no less efficient overall. E10 measured 4.67 correct answers per 1,000 t
 CPU only, about 15 seconds. It needs the local E10 predictions, the pinned train file and the model's tokenizer file.
 
 ```powershell
-.\.venv\Scripts\python.exe e11_analysis.py results/e10-1 --output e11_results.json
-.\.venv\Scripts\python.exe -m unittest test_e11 -v
+.\.venv\Scripts\python.exe gsm8k/e11_analysis.py results/e10-1 --output reports/e11_results.json
+.\.venv\Scripts\python.exe -m unittest tests.test_e11 -v
 ```
 
 The script checks the E10 file hashes and rebuilds the published E10 counts before it analyses anything. Finished answers were counted in E10 with three tokens that the saved text does not show. This is the same for every model, so it does not affect the changes. With that allowance, my recount of the saved text is within one token for all but 6 of 12,288 answers.

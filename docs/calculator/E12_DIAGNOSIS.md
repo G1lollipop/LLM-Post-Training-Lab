@@ -2,7 +2,7 @@
 
 **This analysis is post hoc and exploratory.** I chose the questions after seeing the E12 scores, so nothing here changes the E12 verdict. It uses saved records only: no training, model run or GPU. The 22 evaluation templates are used up and must not guide the choice of new tasks.
 
-Numbers are in [`e12_diagnosis.json`](e12_diagnosis.json), from [`e12_diagnosis.py`](e12_diagnosis.py). Hard tasks unless stated: 528 per seed, 24 per template.
+Numbers are in [`e12_diagnosis.json`](../../reports/e12_diagnosis.json), from [`e12_diagnosis.py`](../../src/e12_diagnosis.py). Hard tasks unless stated: 528 per seed, 24 per template.
 
 ## Main findings
 
@@ -152,9 +152,9 @@ No reported score is wrong. Three statements need context:
 ## Reproduce
 
 ```powershell
-python e12_diagnosis.py results/e12/pilot-1 --output e12_diagnosis.json
-python e12_diagnosis.py results/e12/pilot-1 --template 19
-python -m unittest test_e12_diagnosis
+python src/e12_diagnosis.py results/e12/pilot-1 --output reports/e12_diagnosis.json
+python src/e12_diagnosis.py results/e12/pilot-1 --template 19
+python -m unittest tests.test_e12_diagnosis
 ```
 
 The first command takes under a minute. It replays every trained-arm evaluation episode and stops if a contrast differs from `e12_results.json`. The second prints the expressions written for one template. The tests do not need the raw records.

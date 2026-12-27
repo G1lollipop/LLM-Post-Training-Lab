@@ -1,6 +1,6 @@
 # E14 plan | More different structures, or more examples of the same ones?
 
-24 December 2026. Nothing has run on a GPU. [`e14_plan.json`](e14_plan.json) holds the same choices for the runner.
+24 December 2026. Nothing has run on a GPU. [`e14_plan.json`](../../src/e14_plan.json) holds the same choices for the runner.
 
 **Question.** A model is trained on a fixed number of examples. For query structures it never saw, is it better to spend them on more different structures or on more examples of fewer structures?
 
@@ -24,7 +24,7 @@
 - **Same structures in all arms, on average:** in each fold, the 40 structures split into four sets of 10. Each of the four replicates gives another set to `base` and `examples`. A lucky choice of 10 structures therefore cannot decide the result.
 - **Balance:** folds and sets are dealt by skeleton family and hash. Family counts differ by at most one between folds, and between the sets of a fold.
 - **Pairing:** the three arms of a fold and replicate share the starting LoRA and the 80 examples of `base`.
-- **Same schemas in all arms:** 8 tasks do not divide evenly over 6, 5 or 3 schemas, so each structure starts at another schema, and training and scoring start independently. In the finished file, `examples` and `structures` differ by at most 0.4 points in the share of any schema, and `base` by at most 1.9 (`python e14_design.py --shares <file>`). The runner refuses a task file in which two arms differ by more than 2 points, overall or for queries with one, two or three tables.
+- **Same schemas in all arms:** 8 tasks do not divide evenly over 6, 5 or 3 schemas, so each structure starts at another schema, and training and scoring start independently. In the finished file, `examples` and `structures` differ by at most 0.4 points in the share of any schema, and `base` by at most 1.9 (`python src/e14_design.py --shares <file>`). The runner refuses a task file in which two arms differ by more than 2 points, overall or for queries with one, two or three tables.
 - **Training:** the warm-up update of the SQL trainer, unchanged. LoRA rank 8, bfloat16, 16 examples per update, learning rate 1e-4.
 - **Data:** new questions on the six training schemas, from the existing generator. Saved task hashes stay as they are.
 - **Scoring:** 8 new tasks per structure, one greedy answer of at most 160 tokens. Correct means right on all 8 databases. A capped answer scores 0. Every structure has equal weight.
@@ -100,13 +100,13 @@ Only after the review has passed. Use a clean checkout of the reviewed commit.
 
 ```powershell
 $lab = "D:/Workspace/LLM-Post-Training-Lab"
-& "$lab/.venv/Scripts/python.exe" e14_run.py                                   # Shows the plan, starts nothing
-& "$lab/.venv/Scripts/python.exe" e14_run.py --inputs $lab --owner-approved    # Start, and later resume
+& "$lab/.venv/Scripts/python.exe" src/e14_run.py                                   # Shows the plan, starts nothing
+& "$lab/.venv/Scripts/python.exe" src/e14_run.py --inputs $lab --owner-approved    # Start, and later resume
 
 New-Item "$lab/results/e14-variety/night-1/STOP"                               # Stop from any window, or press Ctrl+C
 Remove-Item "$lab/results/e14-variety/night-1/STOP"                            # Before resuming
 
-& "$lab/.venv/Scripts/python.exe" e14_stats.py --report "$lab/results/e14-variety/night-1"
+& "$lab/.venv/Scripts/python.exe" src/e14_stats.py --report "$lab/results/e14-variety/night-1"
 ```
 
 - **Stopping:** the worker finishes its current step and exits. After 45 seconds it is killed. If the window is closed or the runner dies, the worker notices and stops by itself.
@@ -115,7 +115,7 @@ Remove-Item "$lab/results/e14-variety/night-1/STOP"                            #
 - **Load:** below-normal priority and two logical CPU cores, also for the scoring process.
 - **Refuses to start** if 3,000 MiB or more of GPU memory is in use, on another GPU, with uncommitted or unpushed files, or with changed code, tasks or model.
 - **Writes only** below `results/e14-variety`. A folder that is not from exactly this job is refused.
-- **Task file:** `results/e14-variety/tasks-2.json`, built separately before the run, without the GPU and in about ten minutes on one core: `python e14_design.py --build <file>`. The runner never builds it. It checks the hash from the plan and stops if the file is missing. The older `tasks.json` had uneven schemas and is not used.
+- **Task file:** `results/e14-variety/tasks-2.json`, built separately before the run, without the GPU and in about ten minutes on one core: `python src/e14_design.py --build <file>`. The runner never builds it. It checks the hash from the plan and stops if the file is missing. The older `tasks.json` had uneven schemas and is not used.
 - **Sleep:** the runner blocks idle sleep only. Keep the lid open and the charger connected. Time asleep counts toward the 6 hours.
 
 ## Not verified
@@ -127,6 +127,6 @@ Remove-Item "$lab/results/e14-variety/night-1/STOP"                            #
 ## Reproduce
 
 ```powershell
-python e14_stats.py --simulate e14_simulation.json   # One to two minutes on one core
-python -m unittest test_e14
+python src/e14_stats.py --simulate reports/e14_simulation.json   # One to two minutes on one core
+python -m unittest tests.test_e14
 ```

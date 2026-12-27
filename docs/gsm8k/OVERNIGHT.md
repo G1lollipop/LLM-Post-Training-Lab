@@ -1,10 +1,10 @@
 # E7-E9 | Morning research report
 
-Run `20261218T0610Z` on 18 December 2026. [Aggregate evidence](night_results.json) includes all batch measurements and paired counts. Raw completions, optimizer states, model weights and logs stay under the ignored run directory.
+Run `20261218T0610Z` on 18 December 2026. [Aggregate evidence](../../reports/night_results.json) includes all batch measurements and paired counts. Raw completions, optimizer states, model weights and logs stay under the ignored run directory.
 
 **Main finding.** After 64 GRPO updates the model solved 93/192 development questions, up from 86 at SFT-3000. The paired difference was +3.65 percentage points with 17 gains and 10 losses (two-sided exact McNemar p = 0.248). At 32 updates it solved only 83. This single trajectory provides a reason to replicate the final checkpoint comparison. It does not establish a reliable benefit.
 
-![Training and development curves](night_curves.svg)
+![Training and development curves](../../reports/night_curves.svg)
 
 ## Protocol and isolation
 

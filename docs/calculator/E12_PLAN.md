@@ -1,6 +1,6 @@
 # E12 | Can online RL improve calculator use beyond supervised examples?
 
-Fixed on 21 December 2026, before any E12 training. [`e12_plan.json`](e12_plan.json) holds the same choices in machine-readable form. Every result records its hash and the hashes of the code, so changing either after the start makes the run unusable.
+Fixed on 21 December 2026, before any E12 training. [`e12_plan.json`](../../src/e12_plan.json) holds the same choices in machine-readable form. Every result records its hash and the hashes of the code, so changing either after the start makes the run unusable.
 
 **Question.** On word problems with large numbers, how much does Qwen3.5-0.8B gain from (1) having a calculator, (2) seeing supervised examples of its use and (3) practising with online GRPO?
 
@@ -28,7 +28,7 @@ Each step adds one thing, so the differences answer the three questions in order
 
 ## Environment
 
-The model sees the calculator through its own tool-call chat format. It may answer directly, or make one call, read the result and answer. [`e12_env.py`](e12_env.py) defines the rules:
+The model sees the calculator through its own tool-call chat format. It may answer directly, or make one call, read the result and answer. [`e12_env.py`](../../src/e12_env.py) defines the rules:
 
 - **Calculator.** A small parser for numbers, `+ - * /` and brackets, with exact fractions. It never uses `eval`. Limits on length, nesting and number size bound the work, so no timeout is needed.
 - **Observations.** `{"type": "result", ...}` or `{"type": "error", "code": ...}`. A badly formed call gets an error and uses up the one call.
@@ -46,7 +46,7 @@ No final template closely rewords another split's template (word-trigram similar
 
 ## Probe
 
-Inference only, on 21 December 2026, local RTX 5060, train-split templates with separate numbers. Greedy rows use 72 hard and 48 easy tasks. Sampled rows use 48 hard tasks with 4 samples each. [`e12_probe.json`](e12_probe.json) has the full counts.
+Inference only, on 21 December 2026, local RTX 5060, train-split templates with separate numbers. Greedy rows use 72 hard and 48 easy tasks. Sampled rows use 48 hard tasks with 4 samples each. [`e12_probe.json`](../../reports/e12_probe.json) has the full counts.
 
 | Measurement | Original | SFT-3000 |
 |---|---:|---:|
@@ -96,7 +96,7 @@ Tasks from one template are not independent, so templates count as the sample, n
 
 All other comparisons are reported with intervals but cannot change the verdict. No verdict is given until every arm is finished, and jobs log timing only.
 
-**Power** ([`e12_simulation.json`](e12_simulation.json)). With a 2-point spread between seeds and a 6-point spread between templates, both assumed:
+**Power** ([`e12_simulation.json`](../../reports/e12_simulation.json)). With a 2-point spread between seeds and a 6-point spread between templates, both assumed:
 
 | True gain | Chance of "improves" |
 |---:|---:|
@@ -144,8 +144,8 @@ The A10 figures are estimates. They divide the local time by 2.8, the speed rati
 From a clean checkout of the pushed commit. `--inputs` is the folder with `.models` and `results/sft/3000`.
 
 ```powershell
-D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe e12_run.py --stage pilot --output results/e12/pilot-1 --inputs D:/Workspace/LLM-Post-Training-Lab --stop-at 09:00
-D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe e12_report.py results/e12/pilot-1 --output e12_results.json
+D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe src/e12_run.py --stage pilot --output results/e12/pilot-1 --inputs D:/Workspace/LLM-Post-Training-Lab --stop-at 09:00
+D:\Workspace\LLM-Post-Training-Lab\.venv\Scripts\python.exe src/e12_report.py results/e12/pilot-1 --output reports/e12_results.json
 ```
 
 Repeat the first command to resume. It saves after every update, stops cleanly at `--stop-at`, gives way when another program uses the GPU, and keeps the computer awake only while it runs.

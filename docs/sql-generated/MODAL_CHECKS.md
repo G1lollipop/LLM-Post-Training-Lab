@@ -12,7 +12,7 @@ Code: merge commit `8309979`. Together they cost **$0.50** (billing report).
 
 | Part | Question | Where |
 |---|---|---|
-| A, `speed` | Are the fast update and the shared-prompt sampler of [`sql_shared.py`](sql_shared.py) correct and fast enough on T4s? | Modal, two T4s in one container |
+| A, `speed` | Are the fast update and the shared-prompt sampler of [`sql_shared.py`](../../src/sql_shared.py) correct and fast enough on T4s? | Modal, two T4s in one container |
 | B, `4b` | Does Qwen3.5-4B fit on an A10 in bfloat16, and can it learn the SQL tasks? | Modal, one A10 at a time |
 
 ## A. Speed
@@ -21,7 +21,7 @@ Code: merge commit `8309979`. Together they cost **$0.50** (billing report).
 
 `sql_shared.py` now sets `max_tokens=500`. `sql_method.py`, and with it E13, keeps 700.
 
-**Why tokens alone mislead.** The linear attention pads the prompt and every answer to blocks of 64 tokens. Six answers of 76 tokens fill 768 places, eight of 50 only 512. [`pass_memory.py`](pass_memory.py) therefore runs the real 2B code without weights and counts the live tensors. It is 0.15 to 0.23 GiB below all eight passes measured on Kaggle T4s on 23 December.
+**Why tokens alone mislead.** The linear attention pads the prompt and every answer to blocks of 64 tokens. Six answers of 76 tokens fill 768 places, eight of 50 only 512. [`pass_memory.py`](../../src/pass_memory.py) therefore runs the real 2B code without weights and counts the live tensors. It is 0.15 to 0.23 GiB below all eight passes measured on Kaggle T4s on 23 December.
 
 | Largest pass within 500 tokens, GiB | Prompts from 109 tokens, as in this check | From 100 tokens |
 |---|---:|---:|
@@ -44,7 +44,7 @@ Code: merge commit `8309979`. Together they cost **$0.50** (billing report).
 
 ### How it runs
 
-[`shared_check.py`](shared_check.py) runs as for Kaggle: the same bundle, with the same steps, seed, limits, float32 and verdict rules. Only the place differs:
+[`shared_check.py`](../../src/shared_check.py) runs as for Kaggle: the same bundle, with the same steps, seed, limits, float32 and verdict rules. Only the place differs:
 
 - The pinned packages are already in the image, and the pinned 2B model is on a volume. So `e13_kernel.install` is replaced by a link to that model.
 - The results go to a volume, saved about every 30 seconds.
@@ -75,7 +75,7 @@ The phases of the [SQL probe](SQL_PROBE.md) run unchanged, with 4B instead of 2B
 - Finished phases, updates and evaluation batches are skipped when a command is repeated.
 - The probe also ran 3 `positive` updates in `fit`. They are left out here, to save money.
 
-**The model is pinned** in [`check_4b.json`](check_4b.json): revision `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a` of `Qwen/Qwen3.5-4B`, with a SHA-256 for every file that is used. Its chat template differs from that of 2B, but gives the same prompt for all 1,544 tasks of the task file.
+**The model is pinned** in [`check_4b.json`](../../src/check_4b.json): revision `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a` of `Qwen/Qwen3.5-4B`, with a SHA-256 for every file that is used. Its chat template differs from that of 2B, but gives the same prompt for all 1,544 tasks of the task file.
 
 ### 2B for comparison: not run again
 
@@ -123,11 +123,11 @@ From a clean checkout of the merged commit, one at a time. Run each GPU job only
 
 ```powershell
 # Free. Prints estimates and hard stops, without contacting Modal.
-.\.venv\Scripts\python.exe modal_checks.py
+.\.venv\Scripts\python.exe src/modal_checks.py
 
 # Second run of A. The model is still on the volume, so `prepare` is not needed. If it is gone, `speed` stops within a
 # minute and says so. Then run `--job prepare --approve-usd 0.31` first.
-uvx --python 3.12 modal@1.7.1 run --detach modal_checks_app.py::main --part speed --job speed --approve-usd 1.79
+uvx --python 3.12 modal@1.7.1 run --detach src/modal_checks_app.py::main --part speed --job speed --approve-usd 1.79
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-checks-runs modal-speed-2/speed results/modal-checks/speed-2
 ```
 

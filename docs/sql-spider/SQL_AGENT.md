@@ -91,10 +91,10 @@ If one of the first two fails, the session ends at once. It also ends when a ste
 **Only a real GPU run can show** the scores, the signal for GRPO, the seconds, the peak memory (8.9 GiB calculated for the largest pass; the same method gave 5.9 where 6.6 were measured), and whether the setup works on Kaggle. The memory limit of the query process held on Ubuntu under WSL, but was not tried on Kaggle.
 
 ```text
-python -m unittest test_sql_agent                                          # no data needed
-python sql_agent_check.py show                                             # estimate and plan hash
-python sql_agent_check.py build FOLDER --owner NAME --approve PLAN_HASH    # writes a private kernel, uploads nothing
-python sql_agent_check.py report FOLDER/sql-agent-check                    # after downloading the output
+python -m unittest tests.test_sql_agent                                          # no data needed
+python src/sql_agent_check.py show                                             # estimate and plan hash
+python src/sql_agent_check.py build FOLDER --owner NAME --approve PLAN_HASH    # writes a private kernel, uploads nothing
+python src/sql_agent_check.py report FOLDER/sql-agent-check                    # after downloading the output
 ```
 
 `build` prints the push command, which **only the owner runs**. If a session stops early, build again with `--part 2`: it continues from the output of part 1. The kernel downloads both pinned models and the public copy of Spider, and checks every hash. It unpacks no dev or test file. Spider: Yu et al., EMNLP 2018, CC BY-SA 4.0. Published traces need the same credit and license.
@@ -123,11 +123,11 @@ Rates from [modal.com/pricing](https://modal.com/pricing), read on 25 December 2
 - **Not proven:** anything on a real T4, the time, that 20 GiB of host memory are enough. By calculation: 7.6 GiB for the weights in float32, about 2 for the libraries, and 8.5 if gVisor keeps both model files in memory and counts them, so 18 at most, and that Modal restarts a moved call as described.
 
 ```text
-python sql_agent_check.py pins                                             # compares all pins with Hugging Face, about 20 MB
-python sql_agent_modal.py                                                  # rates and limits, contacts nothing
-uvx --python 3.12 modal@1.7.1 run --detach sql_agent_modal_app.py::main --approve PLAN_HASH --approve-usd 5
+python src/sql_agent_check.py pins                                             # compares all pins with Hugging Face, about 20 MB
+python src/sql_agent_modal.py                                                  # rates and limits, contacts nothing
+uvx --python 3.12 modal@1.7.1 run --detach src/sql_agent_modal_app.py::main --approve PLAN_HASH --approve-usd 5
 uvx --python 3.12 modal@1.7.1 volume get llm-lab-sql-agent-runs check-1/check results/sql-agent-check
-python sql_agent_check.py report results/sql-agent-check/check/sql-agent-check
+python src/sql_agent_check.py report results/sql-agent-check/check/sql-agent-check
 ```
 
 `uvx` is part of [uv](https://docs.astral.sh/uv/), which must be installed and on the PATH. **Only the owner decides about the start with `modal run`.** It needs a clean checkout of the merged commit. App `llm-lab-sql-agent`, volumes `llm-lab-sql-agent-inputs` and `llm-lab-sql-agent-runs`, Dict `llm-lab-sql-agent-claims`: all new, and nothing else in the account is touched. Uploaded: this repository's code. The models and Spider go from Hugging Face directly to Modal.

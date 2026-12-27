@@ -1,6 +1,6 @@
 # E13 plan | Is online GRPO better than learning only from correct samples?
 
-Proposal of 22 December 2026, revised for Kaggle on 23 December. Nothing has run and nothing is approved. [`e13_plan.json`](e13_plan.json) holds the same choices for the later runner.
+Proposal of 22 December 2026, revised for Kaggle on 23 December. Nothing has run and nothing is approved. [`e13_plan.json`](../../src/e13_plan.json) holds the same choices for the later runner.
 
 **Question.** When only the final answer can be checked, is online GRPO better than `positive`, which learns only from the correct samples, with the same tasks, sampling and number of updates?
 
@@ -264,8 +264,8 @@ Modal with an A10 in bfloat16, as in version `c699256` of this plan: $14.78 expe
 ## Reproduce
 
 ```powershell
-python e13_stats.py --output e13_simulation.json   # About a minute with two processes, longer on a busy computer
-python -m unittest test_e13_plan
+python src/e13_stats.py --output reports/e13_simulation.json   # About a minute with two processes, longer on a busy computer
+python -m unittest tests.test_e13_plan
 ```
 
-[`e13_simulation.json`](e13_simulation.json) has every simulated number and all calculated hours. Each chance comes from 20,000 trials, or 8,000 for 20 seeds and for the verdicts in the learning-rate table, so it is accurate to about one point.
+[`e13_simulation.json`](../../reports/e13_simulation.json) has every simulated number and all calculated hours. Each chance comes from 20,000 trials, or 8,000 for 20 seeds and for the verdicts in the learning-rate table, so it is accurate to about one point.
