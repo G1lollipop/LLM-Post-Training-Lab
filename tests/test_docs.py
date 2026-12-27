@@ -1,6 +1,7 @@
 """The front pages: their numbers match the committed result files, and their links lead somewhere."""
 import json
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 import unittest
@@ -89,10 +90,11 @@ class LinkTests(unittest.TestCase):
                 if re.match(r"https?:", target):
                     continue
                 name, _, anchor = target.partition("#")
+                name = posixpath.normpath(posixpath.join(posixpath.dirname(page), name)) if name else page    # Links start at the page.
                 with self.subTest(page, link=target):
-                    self.assertIn(name or page, tracked)
+                    self.assertIn(name, tracked)
                     if anchor:
-                        self.assertIn(anchor, anchors(text(name or page)))
+                        self.assertIn(anchor, anchors(text(name)))
 
 
 if __name__ == "__main__":

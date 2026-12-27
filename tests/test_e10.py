@@ -159,7 +159,7 @@ class JobTests(unittest.TestCase):
         limits = e10_modal.LIMITS
         self.assertEqual(limits["parallel_jobs"], 2)
         self.assertAlmostEqual(e10_job.worst_case(e10_job.job_names("full")), 13.72, places=2)
-        pins = {line.strip() for line in Path("e10_requirements.txt").read_text().splitlines()}
+        pins = {line.strip() for line in Path("src/e10_requirements.txt").read_text().splitlines()}
         for name, version in read("reports/night_results.json")["versions"].items():
             self.assertIn(f"{name}=={version}", pins)
 
