@@ -1,9 +1,12 @@
 """Verify trusted local restart snapshots and exported milestone weights on CPU."""
 import argparse
 from pathlib import Path
+import sys
 
 import torch
 from safetensors.torch import load_file
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))   # The shared code.
 
 from night_worker import BATCH, check, checksum, read
 

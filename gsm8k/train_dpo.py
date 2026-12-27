@@ -4,10 +4,13 @@ import json
 import time
 from collections import Counter
 from pathlib import Path
+import sys
 
 import torch
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))   # The shared code.
 
 from evaluate_gsm8k import _atomic_json, _prepare_output, _question_hash, render_prompt
 from gsm8k_metrics import parse_gold, parse_prediction

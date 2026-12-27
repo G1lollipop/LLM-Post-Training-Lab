@@ -1116,7 +1116,7 @@ class RuleTests(unittest.TestCase):
         self.assertRaises(ValueError, stats.analyze, zero, zero[:2], names, 0.03)
 
     def test_the_saved_simulation_is_that_of_the_code(self):
-        saved = read(stats.HERE / "sql_main_simulation.json")
+        saved = read(stats.HERE.parent / "reports/sql_main_simulation.json")
         self.assertEqual(saved["spreads"], {k: list(v) for k, v in stats.SPREADS.items()})
         row = next(r for r in saved["power"] if (r["where"], r["seeds"], r["spread"], r["effect"]) == ("spider_dev", 5, "middle", 0.08))
         again = stats.simulate(0.08, "middle", 5)

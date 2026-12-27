@@ -14,7 +14,7 @@ import re
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 OWNER = "G1lollipop"
 BASE = "Qwen/Qwen3.5-0.8B"
 BASE_REVISION = "2fc06364715b967f1860aea9cf38778875588b17"
@@ -77,7 +77,7 @@ def sha256(path):
 def recorded_weights(release):
     """Look up the adapter hash in the committed result files."""
     name, *keys = release.record
-    value = json.loads((ROOT / name).read_bytes())
+    value = json.loads((ROOT / "reports" / name).read_bytes())
     for key in keys:
         value = value[key]
     return value
@@ -146,7 +146,7 @@ def load_check(folder, base):
     from safetensors.torch import load_file
     from transformers import AutoModelForCausalLM
 
-    pinned = json.loads((ROOT / "sft_results.json").read_bytes())["base_weights"]
+    pinned = json.loads((ROOT / "reports/sft_results.json").read_bytes())["base_weights"]
     for name, digest in pinned.items():
         check(sha256(Path(base) / name) == digest, "Base model does not match the pinned weights")
     model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.bfloat16, local_files_only=True,

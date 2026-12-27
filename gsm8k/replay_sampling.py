@@ -4,7 +4,10 @@ from collections import Counter
 import json
 from pathlib import Path
 from random import Random
+import sys
 from statistics import fmean
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))   # The shared code.
 
 from evaluate_gsm8k import DEFAULT_MODEL
 from gsm8k_metrics import parse_gold

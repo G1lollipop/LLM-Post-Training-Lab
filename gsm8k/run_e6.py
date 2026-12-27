@@ -6,6 +6,9 @@ from random import Random
 import subprocess
 import sys
 
+SRC = Path(__file__).resolve().parents[1] / "src"
+sys.path.insert(0, str(SRC))   # The shared code.
+
 from evaluate_gsm8k import DEFAULT_MODEL, _atomic_json, _prepare_output, _question_hash
 from gsm8k_metrics import parse_gold
 from preference_data import GROUP, ROOT as DPO, SEED, source
@@ -59,7 +62,7 @@ def run(root):
         for arm in ARMS:
             folder = root / arm
             print("Evaluating", arm, size, flush=True)
-            subprocess.run([sys.executable, "evaluate_gsm8k.py", "--adapter", str(folder / "adapter"),
+            subprocess.run([sys.executable, str(SRC / "evaluate_gsm8k.py"), "--adapter", str(folder / "adapter"),
                             "--batch-size", "32", "--prompt-version", "v3", "--max-new-tokens", "384",
                             "--offset", str(offset), "--limit", str(size),
                             "--output", str(folder / f"eval{size}")], check=True)

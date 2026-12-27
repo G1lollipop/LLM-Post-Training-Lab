@@ -36,7 +36,7 @@ class DataTests(unittest.TestCase):
                          dict(seen=3128, train=1024, dev=256, fresh=2048))
         hashes = {k: e10_data.order_hash(v) for k, v in self.ids.items()}
         self.assertEqual(hashes, self.plan["data"]["order_sha256"])
-        recorded = read("night_results.json")
+        recorded = read("reports/night_results.json")
         self.assertEqual({k: hashes[k] for k in ("train", "dev")}, recorded["order_sha256"])
         self.assertEqual(self.plan["data"]["dataset_sha256"], recorded["dataset"])
         self.assertEqual(self.plan["model"]["sft_files"]["adapter_model.safetensors"], recorded["sft"]["3000"][0])
@@ -82,7 +82,7 @@ class StatsTests(unittest.TestCase):
         self.assertGreater(e10_stats.simulate(seeds=5, questions=2048, effect=0.05, trials=50)["pass_rate"], 0.9)
 
     def test_committed_simulation_supports_the_plan(self):
-        rows = read("e10_simulation.json")
+        rows = read("reports/e10_simulation.json")
         chosen = [r for r in rows if (r["seeds"], r["questions"], r["effect"]) == (5, 2048, 0)]
         self.assertEqual(len(chosen), 4)
         self.assertLess(max(r["pass_rate"] for r in chosen), 0.03)
@@ -160,7 +160,7 @@ class JobTests(unittest.TestCase):
         self.assertEqual(limits["parallel_jobs"], 2)
         self.assertAlmostEqual(e10_job.worst_case(e10_job.job_names("full")), 13.72, places=2)
         pins = {line.strip() for line in Path("e10_requirements.txt").read_text().splitlines()}
-        for name, version in read("night_results.json")["versions"].items():
+        for name, version in read("reports/night_results.json")["versions"].items():
             self.assertIn(f"{name}=={version}", pins)
 
 
@@ -256,7 +256,7 @@ class TinyRunTests(unittest.TestCase):
 
     def test_seed_42_keeps_every_recorded_e8_setting(self):
         recipe = e10_train.settings(42, read(e10_data.IDS)["train"])
-        recorded = json.loads((e10_data.HERE / "night_results.json").read_bytes())
+        recorded = json.loads((e10_data.HERE.parent / "reports/night_results.json").read_bytes())
         for key, value in recorded["settings"].items():
             if key != "sft_sha256":  # The tiny adapter stands in for SFT-3000 here.
                 self.assertEqual(recipe[key], value, key)

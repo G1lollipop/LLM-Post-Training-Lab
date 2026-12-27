@@ -38,7 +38,7 @@ def blob(data):
 
 class PlanTests(unittest.TestCase):
     def test_document_and_machine_plan_agree(self):
-        text = Path("OFFICIAL_TEST_PLAN.md").read_text(encoding="utf-8")
+        text = Path("docs/gsm8k/OFFICIAL_TEST_PLAN.md").read_text(encoding="utf-8")
         self.assertIn(official_test.plan_hash(), text)
         for value in (PLAN["test_file"]["git_blob_sha1"], PLAN["test_file"]["revision"], PLAN["run_id"]):
             self.assertIn(value, text)
@@ -48,11 +48,11 @@ class PlanTests(unittest.TestCase):
     def test_models_are_the_recorded_ones(self):
         self.assertEqual([m["role"] for m in PLAN["models"].values()],
                          ["original", "sft"] + ["grpo"] * 5 + ["descriptive"])
-        recorded = read("e10_results.json")
+        recorded = read("reports/e10_results.json")
         for seed in range(43, 48):
             self.assertEqual(PLAN["models"][f"grpo-seed-{seed}"]["files"]["adapter_model.safetensors"],
                              recorded["jobs"][f"seed-{seed}"]["training"]["adapter_sha256"])
-        e10 = read("e10_plan.json")["model"]["sft_files"]
+        e10 = read("src/e10_plan.json")["model"]["sft_files"]
         self.assertLessEqual(e10.items(), PLAN["models"]["sft-3000"]["files"].items())
         self.assertEqual({k: recorded["environment"][k] for k in PLAN["environment"]}, PLAN["environment"])
         self.assertEqual(recorded["environment"]["sources"], PLAN["e10_sources"])
@@ -60,7 +60,7 @@ class PlanTests(unittest.TestCase):
         official_test.sources()  # Fails if a file that E10 hashed has changed.
 
     def test_committed_simulation_supports_the_plan(self):
-        rows = read("official_test_simulation.json")
+        rows = read("reports/official_test_simulation.json")
         self.assertEqual(len(rows), len(reporting.scenarios()))
         self.assertTrue(all((r["seeds"], r["questions"]) == (5, 1319) for r in rows))
         self.assertLess(max(r["pass_rate"] for r in rows if r["effect"] == 0), 0.03)
@@ -69,7 +69,7 @@ class PlanTests(unittest.TestCase):
 
 class ResultTests(unittest.TestCase):
     def test_published_tables_match_the_recorded_run(self):
-        data = read("official_test_results.json")
+        data = read("reports/official_test_results.json")
         self.assertEqual((data["stage"], data["plan_sha256"], list(data["models"])),
                          ("final", official_test.plan_hash(), NAMES))
         reference, labels = data["models"]["sft-3000"]["correct"], {"original": "| Original Qwen3.5-0.8B |",
@@ -78,7 +78,7 @@ class ResultTests(unittest.TestCase):
         cards = {p.name: p for p in Path("model_cards").glob("*.md")}
         sft, grpo = (cards[f"Qwen3.5-0.8B-GSM8K-{k}-LoRA.md"] for k in ("SFT", "GRPO"))
         published, ours = "grpo-e8-seed-42", "| **This adapter ("
-        names = {Path("EXPERIMENTS.md"): dict(labels, **{published: "| Published GRPO adapter"}),
+        names = {Path("docs/EXPERIMENTS.md"): dict(labels, **{published: "| Published GRPO adapter"}),
                  grpo: dict(labels, **{published: ours}), sft: {"original": labels["original"], "sft-3000": ours}}
         primary = data["primary"]
         for path, rows in names.items():
@@ -94,7 +94,7 @@ class ResultTests(unittest.TestCase):
                     self.assertEqual([c.strip() for c in line.split("|")[2:-1]], [
                         f"{m['correct']:,} ({m['accuracy']:.1%})", *change, f"{m['lenient_correct']:,}", f"{m['valid']:,}",
                         str(m["capped"]), f"{m['mean_tokens']:.1f}", f"{m['correct_per_1000_tokens']:.2f}"])
-        text = Path("EXPERIMENTS.md").read_text(encoding="utf-8")
+        text = Path("docs/EXPERIMENTS.md").read_text(encoding="utf-8")
         for r in (*data["secondary"].values(), *data["lenient_descriptive"].values()):
             self.assertIn(f"{100 * r['low']:+.2f} to {100 * r['high']:+.2f}", text)
 

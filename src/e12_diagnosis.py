@@ -20,7 +20,7 @@ from e12_env import CalculatorError, evaluate
 from e12_stats import analyze
 from e12_tasks import TEMPLATES, shape
 
-HERE = Path(__file__).resolve().parent
+REPORTS = Path(__file__).resolve().parents[1] / "reports"
 ARMS = ("traces", "more", "online")
 BANDS = ("hard", "easy")
 PAIRS = dict(online_vs_traces=("online", "traces"), online_vs_more=("online", "more"), more_vs_traces=("more", "traces"))
@@ -252,7 +252,7 @@ def carry_over(start, end):
 def diagnose(run):
     from e12_data import tasks_for
     from e12_tasks import overlap
-    saved, seeds, split = read(HERE / "e12_results.json"), (51, 52, 53), overlap()
+    saved, seeds, split = read(REPORTS / "e12_results.json"), (51, 52, 53), overlap()
     templates, novel = split["templates"]["eval"], split["eval_templates_with_new_structure"]
     train = split["templates"]["train"]
     tasks, rows = {t["id"]: t for t in tasks_for("final")}, load(run, saved)
@@ -336,7 +336,7 @@ def diagnose(run):
 def patterns(run, template, band="hard"):
     """Most common expressions of one template per arm and seed, with one real expression for each."""
     from e12_data import tasks_for
-    tasks, rows = {t["id"]: t for t in tasks_for("final")}, load(run, read(HERE / "e12_results.json"))
+    tasks, rows = {t["id"]: t for t in tasks_for("final")}, load(run, read(REPORTS / "e12_results.json"))
     print(TEMPLATES[template][1], "|", TEMPLATES[template][2])
     for (seed, arm), records in sorted(rows.items(), key=lambda kv: (ARMS.index(kv[0][1]), kv[0][0])):
         found, example = Counter(), {}

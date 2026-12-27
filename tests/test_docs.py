@@ -5,12 +5,12 @@ import re
 import subprocess
 import unittest
 
-ROOT = Path(__file__).resolve().parent
-PAGES = ("README.md", "ROADMAP.md", "EXPERIMENTS.md")
+ROOT = Path(__file__).resolve().parents[1]
+PAGES = ("README.md", "ROADMAP.md", "docs/EXPERIMENTS.md")
 
 
 def read(name):
-    return json.loads((ROOT / name).read_bytes())
+    return json.loads((ROOT / "reports" / name).read_bytes())
 
 
 def text(name):
@@ -60,13 +60,13 @@ class NumberTests(unittest.TestCase):
             self.expect(row("ROADMAP.md", name), "{} points".format(change(result, 2)[0]), "(95%: {1} to {2})".format(*change(result, 2)))
 
     def test_e11_and_e12(self):
-        for page, start in (("README.md", "| [E12]"), ("ROADMAP.md", "| [E12]"), ("EXPERIMENTS.md", "| [E12]")):
+        for page, start in (("README.md", "| [E12]"), ("ROADMAP.md", "| [E12]"), ("docs/EXPERIMENTS.md", "| [E12]")):
             data, line = read("e12_results.json"), row(page, start)
             for result in (data["primary"], data["contrasts"]["online_vs_more"]["hard"]):
                 delta, low, high = change(result)
                 self.expect(line, delta.lstrip("+"), f"{low} to {high}")
         tokens = read("e11_results.json")["change"]["all"]["tokens_change"]
-        self.expect(row("EXPERIMENTS.md", "| [E11]"), f"{tokens['value']:+.1f} tokens", f"{tokens['low']:+.1f} to {tokens['high']:+.1f}")
+        self.expect(row("docs/EXPERIMENTS.md", "| [E11]"), f"{tokens['value']:+.1f} tokens", f"{tokens['low']:+.1f} to {tokens['high']:+.1f}")
 
     def test_e13_and_e14(self):
         e13, e14 = read("e13_results.json")["sets"]["final_new/all_eight"], read("e14_results.json")

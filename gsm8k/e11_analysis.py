@@ -6,10 +6,13 @@ import os
 from pathlib import Path
 import random
 import re
+import sys
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "-1"  # An empty value does not hide the GPU on Windows.
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))   # The shared code.
 
 from e10_data import HERE, IDS, PLAN, check, read
 from e10_report import describe, load_set
@@ -20,7 +23,8 @@ from report_validation import exact_mcnemar
 
 RUNS = [f"seed-{seed}" for seed in range(43, 48)]
 MODELS = ["sft", *RUNS]
-LABELS = HERE / "e11_labels.json"
+REPORTS = HERE.parent / "reports"
+LABELS = REPORTS / "e11_labels.json"
 STRATA = dict(loop=20, repeat=20, long=20, other=40)
 LONG = 200
 END_TOKENS = 3  # Finished answers were counted with three tokens that the saved text does not show.
@@ -31,7 +35,7 @@ QUANTILES = (5, 10, 25, 50, 75, 90, 95, 99)
 
 def load_rows(root):
     """The primary-set answers of all six models, checked against the published E10 results."""
-    ids, published = read(IDS)["fresh"], read(HERE / "e10_results.json")
+    ids, published = read(IDS)["fresh"], read(REPORTS / "e10_results.json")
     rows = {}
     for name in MODELS:
         sha = (read(PLAN)["model"]["sft_files"]["adapter_model.safetensors"] if name == "sft"
@@ -322,7 +326,7 @@ def main():
                           np.array([g.count("<<") for g in gold])),
         training_samples=rollouts(args.run),
         capped_on_old_questions={name: dict(sft=v["sft"]["capped"], runs=[v["runs"][run]["capped"] for run in RUNS])
-                                 for name, v in read(HERE / "e10_results.json")["results"].items() if name != "fresh"})
+                                 for name, v in read(REPORTS / "e10_results.json")["results"].items() if name != "fresh"})
     if args.output:
         _atomic_json(args.output, result)
     else:

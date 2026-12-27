@@ -181,7 +181,7 @@ class StatsTests(unittest.TestCase):
         self.assertLess(found["structures help more"] + found["examples help more"], 0.06)
 
     def test_published_simulation(self):
-        saved = read(Path(design.__file__).with_name("e14_simulation.json"))
+        saved = read(Path(design.__file__).parents[1] / "reports/e14_simulation.json")
         self.assertEqual(saved["hours"], {k: stats.hours(k) for k in ("expected", "slow")})
         self.assertLess(saved["hours"]["slow"], read(design.PLAN)["limits"]["active_hours"])
         self.assertEqual(saved["power"][12], stats.simulate(0, "middle", 4))

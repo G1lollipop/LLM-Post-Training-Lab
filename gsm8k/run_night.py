@@ -10,6 +10,9 @@ import subprocess
 import sys
 import time
 
+SRC = Path(__file__).resolve().parents[1] / "src"
+sys.path.insert(0, str(SRC))   # The shared code.
+
 from night_worker import SIZES, inputs, read, checksum, check, torch, _atomic_json
 
 
@@ -32,7 +35,7 @@ def freeze(root):
                "evaluate_gsm8k", "gsm8k_metrics", "fetch_gsm8k"]
     plan = dict(**b, stop=deadline-1800, gpu=gpu, python=sys.version, inputs=manifest,
                 versions={p:version(p) for p in ("torch","peft","transformers","numpy")},
-                code={p:checksum(Path(p+".py")) for p in sources},
+                code={p:checksum(Path(__file__) if p=="run_night" else SRC/(p+".py")) for p in sources},
                 arms={"control":0., "kl01":.01, "kl04":.04, "kl001":.001},
                 milestones=[8,16,32,64], ablation_steps=16,
                 scoring=dict(limit=[192,64], cap=384, batch=32, greedy=True))
@@ -79,13 +82,13 @@ def queue(root):
             if size:
                 cost = score_cost(size)
                 out = folder / f"eval{size}-{end}-{attempt}"
-                args = ["evaluate_gsm8k.py","--adapter",str(adapter),"--batch-size","32",
+                args = [str(SRC/"evaluate_gsm8k.py"),"--adapter",str(adapter),"--batch-size","32",
                         "--prompt-version","v3","--max-new-tokens","384","--offset",str(64 if size==192 else 0),
                         "--limit",str(size),"--output",str(out)]
             else:
                 completed = len(list(folder.glob("state-*.pt")))
                 cost = max(0,end-completed)*estimate()+25
-                args = ["night_worker.py",str(root),arm,str(end),str(micro)]
+                args = [str(SRC/"night_worker.py"),str(root),arm,str(end),str(micro)]
             if time.time()+cost+reserve > stop:
                 record(label,"skipped", reason="budget", estimate=cost, reserve=reserve)
                 return False

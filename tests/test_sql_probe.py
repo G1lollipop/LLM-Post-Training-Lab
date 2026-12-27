@@ -274,7 +274,7 @@ class ModalTests(unittest.TestCase):
             jobs["fit"].spawn.assert_not_called()
             main("learnable-2b", 2)
             jobs["learnable-2b"].spawn.assert_called_once_with(2)
-            with TemporaryDirectory() as d, patch.object(sql_probe_modal, "HERE", Path(d)):
+            with TemporaryDirectory() as d, patch.object(sql_probe_modal, "HERE", Path(d) / "src"):
                 self.assertRaisesRegex(ValueError, "Build the task file", main, "prepare", 1)
                 (Path(d) / "results/sql-probe").mkdir(parents=True)
                 (Path(d) / "results/sql-probe/tasks.json").write_text("{}")
