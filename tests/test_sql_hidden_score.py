@@ -2,6 +2,7 @@
 report with a stop in between. Small stand-ins for Spider, its suites and the official evaluator. No data and no download."""
 from contextlib import redirect_stdout
 import hashlib
+import importlib.metadata
 import io
 import json
 import os
@@ -136,6 +137,8 @@ class WholeTests(unittest.TestCase):
         for target, name, value in ((full, "PLAN", self.root / "plan.json"), (scoring, "CONFIG", self.root / "config.json"), (program, "PLAN", self.root / "check.json"), (scoring, "MAIN", pins), (spider_data, "load", noted),
                                     (spider_data, "load_part", lambda part: train), (program, "memory_test", lambda: dict(passed=True))):
             self.enterContext(patch.object(target, name, value))
+        version = importlib.metadata.version           # The stand-in for the evaluator does not need sqlparse, and CI does not have it.
+        self.enterContext(patch.object(importlib.metadata, "version", lambda name: "stand-in" if name == "sqlparse" else version(name)))
         self.enterContext(patch.dict(sys.modules))
         self.enterContext(patch.dict(os.environ))
         self.enterContext(pilot.on_cpu())
