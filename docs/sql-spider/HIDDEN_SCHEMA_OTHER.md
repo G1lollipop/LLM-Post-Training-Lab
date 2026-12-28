@@ -9,11 +9,12 @@ For seeds that do not fit into the Kaggle hours. **Every start needs the owner's
 ## Modal
 
 ```text
-python src/sql_hidden_modal.py                                                        # Cost. Contacts nothing
-modal run --detach src/sql_hidden_modal.py::main --runs RUNS --seed 302 --approve HASH --approve-usd 6.75
-modal run src/sql_hidden_modal.py::status --seed 302                                  # Attempts, cost and the bill
-modal run src/sql_hidden_modal.py::fetch --runs RUNS --seed 302                       # Copies what is finished
+uvx --python 3.12 --with numpy==2.5.5 modal@1.7.1 run --detach src/sql_hidden_modal.py::main --runs RUNS --seed 302 --approve HASH --approve-usd 6.75
+uvx --python 3.12 --with numpy==2.5.5 modal@1.7.1 run src/sql_hidden_modal.py::status --seed 302                                  # Attempts, cost and the bill
+uvx --python 3.12 --with numpy==2.5.5 modal@1.7.1 run src/sql_hidden_modal.py::fetch --runs RUNS --seed 302                       # Copies what is finished
 ```
+
+`uvx` is part of [uv](https://docs.astral.sh/uv/) and must be on the PATH. A start also needs a checkout without local changes.
 
 Two containers at the same time, one T4 each. That costs the same as one container with two T4s, but none waits for the other, and an interruption costs one arm only.
 
