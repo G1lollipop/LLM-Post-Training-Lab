@@ -1,0 +1,33 @@
+{
+ "experiment": "Untrained models without the schema in the prompt, on questions of the RL part of Spider train. Inference only",
+ "gpu": "RTX 5060",
+ "salt": "sql-hidden-check",
+ "questions": 150,
+ "examples": [
+  "train-5333",
+  "train-2332",
+  "train-3372"
+ ],
+ "settings": {
+  "sequences": 8,
+  "dtype": "bfloat16",
+  "seed": 1,
+  "tokens_at_once": 7000,
+  "alone_from": 2500,
+  "answer": "last query"
+ },
+ "minutes": 80,
+ "parts": {
+  "hidden-official-0": {"model": "official", "examples": false, "schema": "hidden"},
+  "hidden-base-3": {"model": "base", "examples": true, "schema": "hidden"},
+  "hidden-official-3": {"model": "official", "examples": true, "schema": "hidden"},
+  "shown-base-3": {"model": "base", "examples": true, "schema": "shown"},
+  "shown-official-3": {"model": "official", "examples": true, "schema": "shown"},
+  "hidden-base-0": {"model": "base", "examples": false, "schema": "hidden"},
+  "shown-official-0": {"model": "official", "examples": false, "schema": "shown"},
+  "blind-official-3": {"model": "official", "examples": true, "schema": "blind"},
+  "shown-base-0": {"model": "base", "examples": false, "schema": "shown"}
+ },
+ "gpu_gib": 5.2,
+ "gpu_gib_free": 5.5
+}
