@@ -200,12 +200,16 @@ def is_grounded(sample):
     return bool(last["tables"]) and not last["unseen"]
 
 
+def found_all(sample):
+    return set(sample["needed"]) <= set(sample["described"])
+
+
 def failure(sample):
-    """Why an episode earned nothing. Only `table_missing` is a failure of the search."""
+    """Why an episode earned nothing. A failed search comes first, however the episode ended: a needed table was never described."""
+    if not found_all(sample):
+        return "table_missing"
     if sample["status"] in ("out_of_turns", "out_of_tokens", "forged"):
         return "did_not_finish"
-    if not set(sample["needed"]) <= set(sample["described"]):
-        return "table_missing"
     return "failed_query" if sample["status"] in ("sql_error", "no_query", "no_table") else "wrong_result"
 
 
@@ -232,8 +236,11 @@ def lookups(records):
         right_when_grounded=share([s["reward"] for s in grounded], grounded), right_when_guessed=share([s["reward"] for s in guessed], guessed),
         guessed_of_right=share([not is_grounded(s) for s in right], right),
         described=sum(len(s["described"]) for s in samples) / max(len(samples), 1), needed=sum(len(s["needed"]) for s in samples) / max(len(samples), 1),
-        failures={k: share([not s["reward"] and failure(s) == k for s in samples], samples) for k in ("did_not_finish", "table_missing", "failed_query", "wrong_result")},
-        found_all_needed=share([set(s["needed"]) <= set(s["described"]) for s in samples], samples))
+        failures={k: share([not s["reward"] and failure(s) == k for s in samples], samples) for k in ("table_missing", "did_not_finish", "failed_query", "wrong_result")},
+        found_all_needed=share([found_all(s) for s in samples], samples),
+        by_needed_tables={name: dict(questions=len(some), right=share([s["reward"] for s in some], some), found_all_needed=share([found_all(s) for s in some], some),
+                                     table_missing=share([not s["reward"] and not found_all(s) for s in some], some)) for name, some in (
+            ("one", [s for s in samples if len(s["needed"]) == 1]), ("several", [s for s in samples if len(s["needed"]) > 1]))})
 
 
 # ---- Prompt and scripted traces ----

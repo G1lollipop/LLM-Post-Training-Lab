@@ -105,7 +105,7 @@ class LookupTests(Fixture):
         found = lookups([dict(samples=[r]) for r in (looked, guess, late)])
         self.assertEqual([round(found[k], 3) for k in ("grounded", "guessed", "guessed_of_right", "listed_first", "described_first")], [.333, .667, .667, .333, .333])
         self.assertEqual((found["calls"], found["most_calls"]), (2, 3))
-        for turns, reason in (([LIST] * (MAX_CALLS + 1), "did_not_finish"), ([query("SELECT name FROM singer"), DONE], "table_missing"),
+        for turns, reason in (([LIST] * (MAX_CALLS + 1), "table_missing"), ([SINGER] * (MAX_CALLS + 1), "did_not_finish"), ([query("SELECT name FROM singer"), DONE], "table_missing"),
                               ([SINGER, query("SELECT nothing FROM singer"), DONE], "failed_query"), ([SINGER, query("SELECT name FROM singer"), DONE], "wrong_result")):
             self.assertEqual(hidden.failure(self.play(*turns)[0].record()), reason)
 
