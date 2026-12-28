@@ -29,7 +29,7 @@ Questions of the RL part of Spider train, one database for each score, greedy. P
 
 - With 150 questions a score is exact to about ±8 points, with 75 to ±11. The time limit left out the other two conditions with the schema shown, and 3 of 75 questions of 2B-Base with 0 examples.
 - The two settings also differ in the number of calls (8 and 3), so the second table does not show the effect of hiding alone.
-- 2B-Base often repeats one failing query until its calls are used up: 53 of 150 episodes ran the same query three times or more. Why the examples hurt the official model is not known.
+- 2B-Base with 3 examples often repeats itself: 53 of 150 episodes ran one and the same query three times or more, sometimes a right one. Why the examples hurt the official model is not known.
 
 ## 1. Environment
 
@@ -46,7 +46,7 @@ Questions of the RL part of Spider train, one database for each score, greedy. P
 | **`long`, the main control** | then supervised traces of the whole RL part for **the T4 time of `grpo`**, about 200 updates | 5.3 |
 
 - **Scripted traces:** list the tables, describe those in the correct query, run that query. A program derives them from public data, and nothing else is made up. **They need the owner's word,** because the lookup steps are not in Spider.
-- **What they give each arm:** `same` and `long` are told which tables are right, which the correct query gives away. `grpo` never is. That is an advantage of the controls. But traces show no wrong turn and no recovery, which only `grpo` can learn. **So the premise "no gold answer for the steps" holds only for `grpo`.**
+- **What they give each arm:** `same` and `long` are told which tables are right, which the correct query gives away. For its RL questions `grpo` never is. That is an advantage of the controls. But traces show no wrong turn and no recovery, which only `grpo` can learn. **So the premise "no gold answer for the steps" holds only for `grpo`.**
 - **References:** 2B-Base with 3 examples, the official 2B with 0 and with 3.
 
 ## 3. Reward
