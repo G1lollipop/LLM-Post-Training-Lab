@@ -18,19 +18,22 @@
     "hidden-official-0": {
       "questions": 150,
       "score": 0.58,
+      "last_query_right": 0.5866666666666667,
       "statuses": {
         "correct": 87,
-        "out_of_tokens": 8,
-        "out_of_turns": 12,
-        "wrong": 43
+        "out_of_tokens": 5,
+        "out_of_turns": 4,
+        "repeated": 12,
+        "wrong": 42
       },
       "kinds": {
-        "call": 239,
+        "call": 211,
         "describe_table": 228,
         "list_tables": 150,
-        "out_of_tokens": 8,
-        "out_of_turns": 12,
-        "reply": 130,
+        "out_of_tokens": 5,
+        "out_of_turns": 4,
+        "repeated": 12,
+        "reply": 129,
         "several_calls": 18
       },
       "changed": 0.09333333333333334,
@@ -43,35 +46,39 @@
       "right_copied": 0.011494252873563218,
       "generated": {
         "median": 161,
-        "p95": 512,
+        "p95": 488,
         "longest": 512
       },
       "whole_episode": {
         "median": 902,
-        "p95": 1460,
+        "p95": 1400,
         "longest": 2429
       },
       "seconds_per_question": 7.208385970666616,
       "allocated_gib": 4.6113739013671875,
       "reserved_gib": 4.880859375,
       "lookups": {
-        "calls": 4.233333333333333,
+        "calls": 4.046666666666667,
         "most_calls": 8,
-        "queries": 1.5933333333333333,
+        "queries": 1.4066666666666667,
         "listed_first": 1.0,
         "described_first": 0.9866666666666667,
-        "grounded": 0.9,
-        "guessed": 0.1,
-        "right_when_grounded": 0.5851851851851851,
-        "right_when_guessed": 0.5333333333333333,
+        "no_query": 0.0,
+        "repeated": 0.08,
+        "grounded": 0.8733333333333333,
+        "guessed": 0.08666666666666667,
+        "right_when_grounded": 0.6030534351145038,
+        "right_when_guessed": 0.6153846153846154,
         "guessed_of_right": 0.09195402298850575,
+        "different_tables": 0.0,
+        "mixed_after_a_missing_table": 0.0,
         "described": 1.52,
         "needed": 1.4933333333333334,
         "failures": {
           "table_missing": 0.10666666666666667,
-          "did_not_finish": 0.1,
+          "did_not_finish": 0.10666666666666667,
           "failed_query": 0.0,
-          "wrong_result": 0.21333333333333335
+          "wrong_result": 0.20666666666666667
         },
         "found_all_needed": 0.8333333333333334,
         "by_needed_tables": {
@@ -88,6 +95,11 @@
             "table_missing": 0.2033898305084746
           }
         }
+      },
+      "observed_bytes": {
+        "median": 461,
+        "p95": 1025,
+        "longest": 2199
       },
       "right": {
         "train-0002": 1,
@@ -244,20 +256,23 @@
     },
     "hidden-base-3": {
       "questions": 150,
-      "score": 0.34,
+      "score": 0.32666666666666666,
+      "last_query_right": 0.4066666666666667,
       "statuses": {
-        "correct": 51,
-        "out_of_tokens": 14,
-        "out_of_turns": 55,
-        "wrong": 30
+        "correct": 49,
+        "out_of_tokens": 5,
+        "out_of_turns": 2,
+        "repeated": 66,
+        "wrong": 28
       },
       "kinds": {
-        "call": 462,
-        "describe_table": 244,
+        "call": 248,
+        "describe_table": 242,
         "list_tables": 144,
-        "out_of_tokens": 14,
-        "out_of_turns": 55,
-        "reply": 81
+        "out_of_tokens": 5,
+        "out_of_turns": 2,
+        "repeated": 66,
+        "reply": 77
       },
       "changed": 0.02,
       "repaired": 0.0,
@@ -268,42 +283,46 @@
       },
       "right_copied": 0.0,
       "generated": {
-        "median": 233,
-        "p95": 512,
+        "median": 149,
+        "p95": 368,
         "longest": 512
       },
       "whole_episode": {
-        "median": 1818,
-        "p95": 2219,
-        "longest": 2804
+        "median": 1613,
+        "p95": 2025,
+        "longest": 2123
       },
       "seconds_per_question": 11.566157730000171,
       "allocated_gib": 4.555246353149414,
       "reserved_gib": 4.8203125,
       "lookups": {
-        "calls": 5.666666666666667,
+        "calls": 4.226666666666667,
         "most_calls": 8,
-        "queries": 3.08,
-        "listed_first": 0.9466666666666667,
-        "described_first": 0.96,
-        "grounded": 0.8333333333333334,
-        "guessed": 0.14,
-        "right_when_grounded": 0.392,
-        "right_when_guessed": 0.09523809523809523,
-        "guessed_of_right": 0.0392156862745098,
-        "described": 1.6133333333333333,
+        "queries": 1.6533333333333333,
+        "listed_first": 0.92,
+        "described_first": 0.9333333333333333,
+        "no_query": 0.02666666666666667,
+        "repeated": 0.44,
+        "grounded": 0.6866666666666666,
+        "guessed": 0.04,
+        "right_when_grounded": 0.4563106796116505,
+        "right_when_guessed": 0.3333333333333333,
+        "guessed_of_right": 0.04081632653061224,
+        "different_tables": 0.0,
+        "mixed_after_a_missing_table": 0.0,
+        "described": 1.6066666666666667,
         "needed": 1.4933333333333334,
         "failures": {
           "table_missing": 0.22666666666666666,
-          "did_not_finish": 0.2733333333333333,
+          "did_not_finish": 0.29333333333333333,
           "failed_query": 0.0,
-          "wrong_result": 0.16
+          "wrong_result": 0.15333333333333332
         },
         "found_all_needed": 0.76,
         "by_needed_tables": {
           "one": {
             "questions": 91,
-            "right": 0.4065934065934066,
+            "right": 0.38461538461538464,
             "found_all_needed": 0.8901098901098901,
             "table_missing": 0.10989010989010989
           },
@@ -314,6 +333,11 @@
             "table_missing": 0.4067796610169492
           }
         }
+      },
+      "observed_bytes": {
+        "median": 455,
+        "p95": 889,
+        "longest": 1805
       },
       "right": {
         "train-0002": 0,
@@ -367,7 +391,7 @@
         "train-1857": 1,
         "train-1914": 1,
         "train-1920": 1,
-        "train-1973": 1,
+        "train-1973": 0,
         "train-1975": 1,
         "train-2104": 0,
         "train-2129": 0,
@@ -397,7 +421,7 @@
         "train-3605": 0,
         "train-3621": 0,
         "train-3730": 0,
-        "train-3762": 1,
+        "train-3762": 0,
         "train-3773": 1,
         "train-3810": 0,
         "train-3827": 0,
@@ -471,19 +495,20 @@
     "hidden-official-3": {
       "questions": 75,
       "score": 0.4266666666666667,
+      "last_query_right": 0.4266666666666667,
       "statuses": {
         "correct": 32,
-        "out_of_tokens": 2,
-        "out_of_turns": 15,
-        "wrong": 26
+        "out_of_turns": 4,
+        "repeated": 14,
+        "wrong": 25
       },
       "kinds": {
-        "call": 181,
+        "call": 125,
         "describe_table": 98,
         "list_tables": 62,
-        "out_of_tokens": 2,
-        "out_of_turns": 15,
-        "reply": 58,
+        "out_of_turns": 4,
+        "repeated": 14,
+        "reply": 57,
         "unknown_table": 13
       },
       "changed": 0.17333333333333334,
@@ -495,29 +520,33 @@
       },
       "right_copied": 0.0,
       "generated": {
-        "median": 160,
-        "p95": 495,
-        "longest": 512
+        "median": 156,
+        "p95": 345,
+        "longest": 389
       },
       "whole_episode": {
-        "median": 1617,
-        "p95": 1991,
-        "longest": 2209
+        "median": 1597,
+        "p95": 1964,
+        "longest": 1990
       },
       "seconds_per_question": 9.23886449599949,
       "allocated_gib": 4.555116653442383,
       "reserved_gib": 4.81640625,
       "lookups": {
-        "calls": 4.72,
+        "calls": 3.973333333333333,
         "most_calls": 8,
-        "queries": 2.4133333333333336,
+        "queries": 1.6666666666666667,
         "listed_first": 0.7066666666666667,
         "described_first": 0.7466666666666667,
-        "grounded": 0.7333333333333333,
-        "guessed": 0.26666666666666666,
-        "right_when_grounded": 0.4727272727272727,
-        "right_when_guessed": 0.3,
+        "no_query": 0.0,
+        "repeated": 0.18666666666666668,
+        "grounded": 0.68,
+        "guessed": 0.13333333333333333,
+        "right_when_grounded": 0.5098039215686274,
+        "right_when_guessed": 0.6,
         "guessed_of_right": 0.1875,
+        "different_tables": 0.0,
+        "mixed_after_a_missing_table": 0.0,
         "described": 1.3066666666666666,
         "needed": 1.56,
         "failures": {
@@ -541,6 +570,11 @@
             "table_missing": 0.4375
           }
         }
+      },
+      "observed_bytes": {
+        "median": 390,
+        "p95": 864,
+        "longest": 1247
       },
       "right": {
         "train-0002": 1,
@@ -623,6 +657,7 @@
     "shown-base-3": {
       "questions": 75,
       "score": 0.44,
+      "last_query_right": 0.44,
       "statuses": {
         "correct": 33,
         "out_of_tokens": 2,
@@ -658,6 +693,7 @@
       "allocated_gib": 4.550851345062256,
       "reserved_gib": 4.75,
       "lookups": null,
+      "observed_bytes": null,
       "right": {
         "train-0002": 1,
         "train-0021": 1,
@@ -739,21 +775,24 @@
     "hidden-base-0": {
       "questions": 72,
       "score": 0.2222222222222222,
+      "last_query_right": 0.2361111111111111,
       "statuses": {
         "correct": 16,
-        "out_of_tokens": 14,
-        "out_of_turns": 15,
-        "wrong": 27
+        "out_of_tokens": 6,
+        "out_of_turns": 2,
+        "repeated": 26,
+        "wrong": 22
       },
       "kinds": {
-        "call": 217,
-        "describe_table": 105,
+        "call": 132,
+        "describe_table": 104,
         "list_tables": 72,
-        "out_of_tokens": 14,
-        "out_of_turns": 15,
-        "reply": 43
+        "out_of_tokens": 6,
+        "out_of_turns": 2,
+        "repeated": 26,
+        "reply": 38
       },
-      "changed": 0.06944444444444445,
+      "changed": 0.05555555555555555,
       "repaired": 0.027777777777777776,
       "first_query_failed": {
         "failed": 16,
@@ -762,36 +801,40 @@
       },
       "right_copied": 0.0,
       "generated": {
-        "median": 326,
+        "median": 222,
         "p95": 512,
         "longest": 512
       },
       "whole_episode": {
-        "median": 1167,
-        "p95": 2063,
+        "median": 1001,
+        "p95": 1712,
         "longest": 2704
       },
       "seconds_per_question": 10.186323184721308,
       "allocated_gib": 4.596504211425781,
       "reserved_gib": 4.865234375,
       "lookups": {
-        "calls": 5.472222222222222,
+        "calls": 4.277777777777778,
         "most_calls": 8,
-        "queries": 3.013888888888889,
+        "queries": 1.8333333333333333,
         "listed_first": 1.0,
         "described_first": 1.0,
-        "grounded": 0.7777777777777778,
-        "guessed": 0.2222222222222222,
-        "right_when_grounded": 0.25,
-        "right_when_guessed": 0.125,
+        "no_query": 0.0,
+        "repeated": 0.3611111111111111,
+        "grounded": 0.6666666666666666,
+        "guessed": 0.1388888888888889,
+        "right_when_grounded": 0.2916666666666667,
+        "right_when_guessed": 0.2,
         "guessed_of_right": 0.125,
-        "described": 1.4583333333333333,
+        "different_tables": 0.0,
+        "mixed_after_a_missing_table": 0.0,
+        "described": 1.4444444444444444,
         "needed": 1.5833333333333333,
         "failures": {
           "table_missing": 0.3333333333333333,
-          "did_not_finish": 0.18055555555555555,
+          "did_not_finish": 0.2361111111111111,
           "failed_query": 0.0,
-          "wrong_result": 0.2638888888888889
+          "wrong_result": 0.20833333333333334
         },
         "found_all_needed": 0.6388888888888888,
         "by_needed_tables": {
@@ -808,6 +851,11 @@
             "table_missing": 0.625
           }
         }
+      },
+      "observed_bytes": {
+        "median": 442,
+        "p95": 1557,
+        "longest": 2529
       },
       "right": {
         "train-0002": 0,
@@ -887,6 +935,7 @@
     "shown-official-0": {
       "questions": 75,
       "score": 0.4266666666666667,
+      "last_query_right": 0.4266666666666667,
       "statuses": {
         "correct": 32,
         "out_of_tokens": 3,
@@ -921,6 +970,7 @@
       "allocated_gib": 4.591920375823975,
       "reserved_gib": 4.84765625,
       "lookups": null,
+      "observed_bytes": null,
       "right": {
         "train-0002": 1,
         "train-0021": 0,
@@ -1003,10 +1053,10 @@
   "same_questions": {
     "base-3": {
       "questions": 75,
-      "hidden": 0.32,
+      "hidden": 0.29333333333333333,
       "shown": 0.44,
       "only_hidden_right": 2,
-      "only_shown_right": 11
+      "only_shown_right": 13
     },
     "official-0": {
       "questions": 75,

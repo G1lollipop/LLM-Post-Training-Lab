@@ -20,4 +20,4 @@ Run everything from the root of the repository, for example `python src/evaluate
 | Spider data and query runner | `spider_*` |
 | Multi-turn SQL agent | `sql_agent`, `sql_agent_train`, `sql_agent_check`, `sql_agent_modal*`, `sql_baselines` |
 | Main SQL experiment | `sql_main*`, `plot_sql_main` (chart of its results, not hashed) |
-| SQL agent that must look up the schema (plan and check, no training) | `sql_hidden*`, `spider_copies` |
+| SQL agent that must look up the schema (plan, check and pilot, not trained yet) | `sql_hidden*`, `spider_copies` |
