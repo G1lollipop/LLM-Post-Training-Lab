@@ -23,7 +23,7 @@ Kaggle must have 4.5 hours left before a new seed. A seed that goes on asks only
 - **`download` shows how both arms ended**, and the end of the log after a crash. It shows no score.
 - **Two crashes of an arm at the same place stop further starts.** Look for the cause, then repeat with `--reason TEXT`.
 - **The next session goes on from the output with the most saved work.** A session that trained nothing only counts its time.
-- **A seed on another machine** has the folder `RUNS/seed-N`. Kaggle then leaves it out, and `add` takes its result from there. Its code must have the same hashes, and the report names the machine of every run.
+- **A seed on [another machine](HIDDEN_SCHEMA_OTHER.md)** has the folder `RUNS/seed-N`. Kaggle then leaves it out, and `add` takes its result from there. Its code must have the same hashes, and the report names the machine of every run.
 
 ## Scoring on the local card
 
