@@ -8,6 +8,7 @@ awake. Needs the signed-in `colab` command, on Windows inside WSL.
 """
 import argparse
 from pathlib import Path
+import subprocess
 import sys
 from unittest.mock import patch
 
@@ -39,8 +40,16 @@ def run(runs, seed, arm, approve, session=None):
     else:
         job = folder / f"job-{arm}.py"
         job.write_text(script(seed, arm), encoding="utf-8", newline="\n")
-        code = sql_main_colab.run(job, other.arm_store(runs, seed, arm).parent, session or f"hidden-s{seed}-{arm}")
-        print({0: f"{arm} is finished", 75: f"{arm} is not finished. The same command goes on"}.get(code, f"Something went wrong ({code}). Read the log in {folder / 'arms' / arm}"))
+        try:
+            code = sql_main_colab.run(job, other.arm_store(runs, seed, arm).parent, session or f"hidden-s{seed}-{arm}")
+        except (ValueError, subprocess.TimeoutExpired):                        # No runtime, for example. Then the seed is not blocked for other machines.
+            try:
+                other.release(runs, seed, "Colab")
+            except ValueError as error:
+                print(error)
+            raise
+        print({0: f"{arm} is finished", 75: f"{arm} is not finished. The same command goes on"}.get(code, f"Something went wrong ({code}). Read the log in {folder / 'arms' / arm}. "
+                                                                                                         "If nothing was trained, `sql_hidden_other.py release` frees the seed"))
     if all(other.finished(runs, seed, a) for a in full.ARMS):
         other.merge(runs, seed)
     return code
@@ -56,5 +65,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         sys.exit(run(args.runs, args.seed, args.arm, args.approve, args.session))
-    except ValueError as error:
+    except (ValueError, subprocess.TimeoutExpired) as error:
         sys.exit(str(error))
