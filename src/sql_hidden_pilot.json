@@ -8,10 +8,11 @@
   "examples-0": [],
   "examples-3": ["train-5333", "train-2332", "train-3372"]
  },
- "rollouts": {"questions": 96, "least": 48, "sequences": 32, "group": 4, "temperature": 0.8, "dtype": "float32", "seed": 290},
+ "rollouts": {"questions": 96, "sequences": 32, "group": 4, "temperature": 0.8, "dtype": "float32", "seed": 290},
  "grpo": {"updates": 8, "batch": 8, "group": 4, "lr": 3e-05, "temperature": 0.8, "sequences": 32, "dtype": "float32"},
  "questions_sha256": {"rollouts": "19ac6554a749e61b52505d7e1baf854e0ed4bc9eac88c6414e5f8110652aca04", "grpo": "9f283d5d11bd310bf1368cd942c504960d21f4a7852c034180393f08eaae290b"},
- "limits": {"hours": 2.4, "hard_seconds": 9000, "stop_margin_seconds": 480, "update_reserve_seconds": 400},
+ "limits": {"hours": 2.4, "hard_seconds": 9000, "stop_margin_seconds": 480, "update_reserve_seconds": 500},
+ "least": {"questions": 80, "updates": 4},
  "replay_tolerance": 0.02,
  "gates": {
   "table_missing": ["min", 0.20],

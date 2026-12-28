@@ -9,6 +9,7 @@ sql_hidden_kaggle.py submits it. No command here uses GPU hours of Kaggle.
 
 Each card: a memory test with the longest episode that can happen, sampled episodes of the untrained model, then GRPO updates. Everything is saved
 after each batch and each update. If a session breaks off, the next one goes on, and the time of all sessions together is limited.
+A prompt is judged from the updates it has finished. If its card is too slow, it fails. If its card crashes, the other prompt still gets its answer.
 No question of dev, test or the held-out part is unpacked. The session itself is that of sql_main.py, which stays unchanged.
 """
 import argparse
@@ -33,6 +34,7 @@ import sql_main
 
 PLAN = HERE / "sql_hidden_pilot.json"
 NAME = "hidden-pilot"
+FILES = "files.json"            # Written last. With it a download can tell whether it is complete.
 LOG_SECONDS = 60               # Between two notes of the used time.
 DRY = "SQL_HIDDEN_DRY_RUN"     # Set only by dry(). The lanes then use the CPU and scripted answers.
 def plan_hash():
@@ -132,6 +134,12 @@ def fresh_adapter(folder, model_path, plan, tasks, examples):
     return folder / "start"
 
 
+def note_steps(folder):
+    """The measurements of the finished updates, readable without torch. train() itself writes them only after the last update."""
+    import torch
+    _atomic_json(folder / "steps.json", dict(steps=torch.load(max(folder.glob("state-*.pt")), map_location="cpu", weights_only=False)["steps"]))      # Our own file.
+
+
 def lane(name, folder, models, deadline, plan):
     """One prompt: memory, rollouts, updates. Goes on where the last session ended."""
     import sql_agent_train as training
@@ -141,6 +149,8 @@ def lane(name, folder, models, deadline, plan):
     folder.mkdir(parents=True, exist_ok=True)
     if (folder / "failed.json").exists():
         raise SystemExit(program.STOP)
+    if (folder / "grpo/metrics.json").exists():        # Finished. More rollouts now would change a result that is known.
+        return
     last, limit = deadline - plan["limits"]["stop_margin_seconds"], plan["gates"]["reserved_gib"][1]
     os.environ["E13_STOP_AT"] = str(last)              # Read by pause_point before every update.
     with HiddenRunner() as runner:
@@ -158,13 +168,12 @@ def lane(name, folder, models, deadline, plan):
                     program.play_all(folder / "rollouts", models / "base", None, [dict(t, schema="") for t in rollouts], plan["rollouts"], clock, runner,
                                      examples=examples, group=plan["rollouts"]["group"], temperature=plan["rollouts"]["temperature"])
                 except SystemExit:
-                    done = sum(len(b["records"]) for b in program.batches(folder, "rollouts"))
-                    print("No more time for rollouts:", done, "questions", flush=True)
-                    if done < plan["rollouts"]["least"]:
-                        raise
+                    print("No more time for rollouts", flush=True)          # The updates go on. They measure the time, and bring questions too.
                 training.release()
-                move = None if os.environ.get(DRY) else dict(card=plan["card"], tolerance=plan["replay_tolerance"], saved=lambda step: None)
-                training.train(folder / "grpo", "grpo", models / "base", plan["seed"], updates, plan["grpo"], runner, start, move=move)
+                training.train(folder / "grpo", "grpo", models / "base", plan["seed"], updates, plan["grpo"], runner, start,
+                               move=dict(card=plan["card"], tolerance=plan["replay_tolerance"], saved=lambda step: note_steps(folder / "grpo")))
+                if sum(len(b["records"]) for b in program.batches(folder, "rollouts")) + len(updates) < plan["least"]["questions"]:
+                    raise SystemExit(program.PAUSED)   # Hardly any time was left for rollouts.
         except (ValueError, RuntimeError) as error:
             if not (sql_main.fault(error) or sql_main.out_of_memory(error) or "longest episode" in str(error)):
                 raise                                  # From outside. The next session goes on.
@@ -185,8 +194,18 @@ def work(store, models, name, deadline):
 
 # ---- A session ----
 
+def log_of(store):
+    return read(store / "log.json") if (store / "log.json").exists() else []
+
+
 def spent(store):
-    return sum(s["seconds"] for s in read(store / "log.json")) if (store / "log.json").exists() else 0
+    """Seconds of all sessions. `lost`: of sessions before this one that left no results."""
+    return sum(s["seconds"] + s.get("lost", 0) for s in log_of(store))
+
+
+def contents(store):
+    """{file: hash} of everything that a session leaves, without the logs, which grow until its end."""
+    return {p.relative_to(store).as_posix(): checksum(p) for p in sorted(store.rglob("*")) if p.is_file() and p.suffix != ".log" and p.name not in ("log.json", FILES, "report.json")}
 
 
 def session(tmp, began, options):
@@ -200,12 +219,13 @@ def session(tmp, began, options):
     store.mkdir(parents=True, exist_ok=True)
     code = {p.name: checksum(p) for p in sorted(tmp.iterdir()) if p.suffix in (".py", ".json")}
     freeze(store / "pilot.json", dict(plan=hashlib.sha256((tmp / PLAN.name).read_bytes().replace(b"\r\n", b"\n")).hexdigest(), code=code))
-    log = read(store / "log.json") if (store / "log.json").exists() else []
-    hours, codes, over = plan["limits"]["hours"] - spent(store) / 3600, None, threading.Event()
+    (store / FILES).unlink(missing_ok=True)            # That of the session before.
+    log, lost = log_of(store), options.get("lost", 0)
+    hours, codes, over = plan["limits"]["hours"] - (spent(store) + lost) / 3600, None, threading.Event()
     check(hours > sql_main.RESERVE / 3600, "The time of the pilot is used up")
 
     def save():
-        _atomic_json(store / "log.json", log + [dict(began=began, seconds=time.time() - began, codes=codes)])
+        _atomic_json(store / "log.json", log + [dict(began=began, seconds=time.time() - began, lost=lost, codes=codes)])
 
     def keep():
         while not over.wait(LOG_SECONDS):              # So a session that dies is counted too.
@@ -219,6 +239,7 @@ def session(tmp, began, options):
         over.set()
         thread.join()
         save()
+        _atomic_json(store / FILES, contents(store))
     return codes
 
 
@@ -230,44 +251,70 @@ def packed():
     """The archive of sql_main with the two files of settings that this pilot reads."""
     import io
     import zipfile
-    memory = io.BytesIO(bundle())
-    with zipfile.ZipFile(memory, "a", zipfile.ZIP_LZMA) as archive:
-        for path in (PLAN, HERE / "sql_hidden_check.json"):
-            archive.writestr(zipfile.ZipInfo(path.name), path.read_text(encoding="utf-8").replace("\r\n", "\n"))
+    memory, inner = io.BytesIO(), zipfile.ZipFile(io.BytesIO(bundle()))
+    files = {name: inner.read(name) for name in inner.namelist()}
+    files.update({p.name: p.read_bytes().replace(b"\r\n", b"\n") for p in (PLAN, HERE / "sql_hidden_check.json")})
+    with zipfile.ZipFile(memory, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(zipfile.ZipInfo(name), data, zipfile.ZIP_LZMA)     # sql_main stores its settings uncompressed.
     return memory.getvalue()
 
 
 # ---- Result ----
 
+def finished_steps(folder):
+    """The measurements of all finished updates. The episodes of an update that broke off do not count."""
+    path = next((p for p in (folder / "grpo/metrics.json", folder / "grpo/steps.json") if p.exists()), None)
+    return read(path)["steps"] if path else []
+
+
 def measured(folder, plan):
-    """The numbers of one prompt, from the rollouts and the episodes of the updates together. After so few updates the model is almost the untrained one."""
+    """The numbers of one prompt, from the rollouts and the episodes of the finished updates together. After so few updates the model is almost the
+    untrained one. None without any episode. A gate without a value is not passed."""
     import sql_hidden
-    first = [r for b in program.batches(folder, "rollouts") for r in b["records"]]
-    later = [[json.loads(line) for line in p.read_text(encoding="utf-8").splitlines()] for p in sorted((folder / "grpo").glob("rollout-*.jsonl"))]
-    steps = read(folder / "grpo/metrics.json")["steps"] if (folder / "grpo/metrics.json").exists() else []
-    if len(first) < plan["rollouts"]["least"] or len(steps) < plan["grpo"]["updates"]:
+    batches, steps = program.batches(folder, "rollouts"), finished_steps(folder)
+    first = [r for b in batches for r in b["records"]]
+    later = [json.loads(line) for s in steps for line in (folder / f"grpo/rollout-{s['step']:03}.jsonl").read_text(encoding="utf-8").splitlines()]
+    records = first + later
+    if not records:
         return None
-    records, second = first + [r for u in later for r in u], [r for u in later for r in u]
     found, samples = sql_hidden.summary(records), [s for r in records for s in r["samples"]]
-    looks, memory = found["lookups"], [s["reserved"] / 2 ** 30 for s in steps] + [read(folder / "worst.json")["reserved_gib"], program.memory_gib(program.batches(folder, "rollouts"))["reserved_gib"]]
+    looks, memory = found["lookups"], [s["reserved"] / 2 ** 30 for s in steps + batches] + [read(folder / "worst.json")["reserved_gib"]]
+    mean = lambda key: sum(s[key] for s in steps) / len(steps) if steps else None
     return dict(
-        questions=len(records), score=found["score"], last_query_right=found["last_query_right"], calls=looks["calls"], tokens=found["tokens"], longest=found["longest"],
+        questions=len(records), updates=len(steps), score=found["score"], last_query_right=found["last_query_right"], calls=looks["calls"], tokens=found["tokens"], longest=found["longest"],
         score_by_update=[s["score"] for s in steps], mixed_after_a_missing_table=looks["mixed_after_a_missing_table"], right=sum(s["reward"] for s in samples),
         mixed_questions=sorted(r["id"] for r in records if 0 < sum(s["reward"] for s in r["samples"]) < len(r["samples"])), asked=sorted(r["id"] for r in records),
-        seconds=dict(rollouts=sum(b["seconds"] for b in program.batches(folder, "rollouts")), sampling=sum(s["sample_s"] for s in steps) / len(steps)),
+        seconds=dict(rollouts=[round(b["seconds"]) for b in batches], updates=[round(s["seconds"]) for s in steps], sampling=mean("sample_s")),
         gates=dict(table_missing=looks["failures"]["table_missing"], different_tables=looks["different_tables"], mixed=found["mixed"],
                    guesses=1.0 if looks["guessed_of_right"] is None else looks["guessed_of_right"],                  # No right answer at all.
-                   repeated=sql_hidden.lookups(second)["repeated"], reserved_gib=max(memory), update_seconds=sum(s["seconds"] for s in steps) / len(steps)))
+                   repeated=sql_hidden.lookups(later)["repeated"] if later else None, reserved_gib=max(memory), update_seconds=mean("seconds")))
 
 
 def judged(values, plan):
-    """{gate: passed} of one prompt."""
-    return {k: (values["gates"][k] >= limit - 1e-9 if side == "min" else values["gates"][k] <= limit + 1e-9) for k, (side, limit) in plan["gates"].items()}
+    """{gate: passed} of one prompt. One that was stopped by the time limit fails the time gate, whatever its finished updates took."""
+    passed = lambda value, side, limit: value is not None and (value >= limit - 1e-9 if side == "min" else value <= limit + 1e-9)
+    return {k: passed(values["gates"][k], side, limit) and not (k == "update_seconds" and values.get("out_of_time")) for k, (side, limit) in plan["gates"].items()}
+
+
+def result_of(store, name, plan):
+    """The numbers of one prompt, dict(error), or None if there is no answer about it: its card or the session broke off too early.
+
+    Out of time counts against the prompt only in the first session. A later one has less time, for reasons that are not the prompt's. There the
+    finished updates decide, as after a crash, if they are enough."""
+    folder, log = store / name, log_of(store)
+    if (folder / "failed.json").exists():
+        return read(folder / "failed.json")
+    codes = (log[0]["codes"] if log else None) or []
+    values, out = measured(folder, plan), dict(zip(plan["prompts"], codes)).get(name) == program.PAUSED
+    if out:
+        return dict(values, out_of_time=True) if values else dict(error="No time for a single batch")
+    return values if values and all(values[k] >= least for k, least in plan["least"].items()) else None
 
 
 def choose(found, plan):
     """The prompt of the full run, or None. 0 examples wins unless it fails, or unless 3 examples has clearly more mixed questions: the examples are
-    demonstrations too, and an experiment without any is the cleaner one."""
+    demonstrations too, and an experiment without any is the cleaner one. A prompt without an answer cannot win."""
     none, three = "examples-0", "examples-3"
     good = {k: v is not None and "error" not in v and all(judged(v, plan).values()) for k, v in found.items()}
     if not good[none] or not good[three]:
@@ -277,17 +324,19 @@ def choose(found, plan):
     return three if mixed[three] - mixed[none] >= plan["choice"]["more_mixed"] - 1e-9 else none
 
 
-def report(store):
-    plan, store, found = read(PLAN), Path(store), {}
-    for name in plan["prompts"]:
-        failed = store / name / "failed.json"
-        found[name] = read(failed) if failed.exists() else measured(store / name, plan)
-    chosen, unfinished = choose(found, plan), [k for k, v in found.items() if v is None]
-    verdict = "incomplete" if unfinished else "go" if chosen else "stop"
+def verdict(store):
+    """go: a prompt passed, even if nothing is known about the other one. stop: both failed. incomplete: none passed, and one has no answer yet."""
+    plan, store = read(PLAN), Path(store)
+    found = {name: result_of(store, name, plan) for name in plan["prompts"]}
+    chosen, unknown = choose(found, plan), [k for k, v in found.items() if v is None]
     updates = next((s["updates"] for s in plan["full_run"]["sizes"] if found[chosen]["gates"]["update_seconds"] <= s["seconds"]), None) if chosen else None
-    result = dict(verdict=verdict, unfinished=unfinished, prompt=chosen if verdict == "go" else None, updates=updates if verdict == "go" else None, hours=spent(store) / 3600,
-                  prompts={k: v if v is None or "error" in v else dict({a: b for a, b in v.items() if a not in ("asked", "mixed_questions")}, passed=judged(v, plan)) for k, v in found.items()})
-    _atomic_json(store / "report.json", result)
+    return dict(verdict="go" if chosen else "incomplete" if unknown else "stop", unknown=unknown, prompt=chosen, updates=updates, hours=spent(store) / 3600,
+                prompts={k: v if v is None or "error" in v else dict({a: b for a, b in v.items() if a not in ("asked", "mixed_questions")}, passed=judged(v, plan)) for k, v in found.items()})
+
+
+def report(store):
+    result = verdict(store)
+    _atomic_json(Path(store) / "report.json", result)
     print(json.dumps(result, indent=1))
     return result
 
@@ -305,7 +354,7 @@ class scripted:
     """Answers for the dry run, chosen by a fixed random order: a right search and query, one without the needed table, or the same call again and again."""
 
     def __init__(self, plan):
-        self.random, self.tasks = random.Random(plan["seed"]), {}
+        self.random, self.tasks, self.card = random.Random(plan["seed"]), {}, plan["card"]
 
     def answer(self, tok, context):
         import sql_hidden
@@ -323,7 +372,7 @@ class scripted:
         import sql_agent_train as training
         import sql_hidden
         torch.set_num_threads(1)
-        original = sql_hidden.prepare
+        original, plan_card = sql_hidden.prepare, self.card
 
         def prepare(*args, **options):
             tasks = original(*args, **options)
@@ -332,7 +381,9 @@ class scripted:
 
         def generate(model, tok, contexts, limit, temperature):
             return [(tok.encode(self.answer(tok, c) + "<|im_end|>", add_special_tokens=False), True) for c in contexts]
-        self.patches = [on_cpu(), patch.object(sql_hidden, "prepare", prepare), patch.object(training, "generate", generate)]
+        machine = training.environment
+        self.patches = [on_cpu(), patch.object(sql_hidden, "prepare", prepare), patch.object(training, "generate", generate),
+                        patch.object(training, "environment", lambda: dict(machine(), gpu=plan_card))]                      # So train() works as on Kaggle.
         for p in self.patches:
             p.__enter__()
 

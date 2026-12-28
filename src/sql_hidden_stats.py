@@ -75,6 +75,9 @@ def smallest(seeds, spread, what, power=0.8):
 # Seconds on a T4. The time of a sampling batch fits the logs of the main experiment (R2 0.99): 0.9 for each generate(), 0.85 for 1,000 padded input
 # tokens, 0.10 for each step of the longest reply. It is applied to the measured greedy episodes of the untrained model, cut by the rule for repeated
 # calls. An update takes 3.46 for 1,000 tokens of the mixed groups. 35% mixed groups are assumed. `rollout`: 8 questions, if 32 are played at once.
+# RANGE: seconds of an update by this fit and by the one of the review. The sampling has about 7 times more steps than in those logs, so it is a guess
+# beyond the measured region. 480 is the review's most likely value with 3 examples.
+RANGE = {"examples-0": (340, 380, 420), "examples-3": (400, 435, 480, 600)}
 SECONDS = {"examples-0": dict(sampling=293, training=43, save=5, rollout=230), "examples-3": dict(sampling=365, training=65, save=5, rollout=329)}
 RUN_OVERHEAD = 0.2     # Hours for the start, the packages and the replay of each run.
 PILOT_HOURS = 4.8      # Of a T4, at most: 2.4 hours on two cards.
@@ -92,11 +95,34 @@ def hours(prompt, updates, seeds=3):
 # ---- Pilot ----
 
 PLAN = read(HERE / "sql_hidden_pilot.json")
+SETUP = 700            # Seconds until the first episode: packages, downloads, memory test. As in the earlier sessions on Kaggle.
+
+
+def full_run(prompt, update, seeds=3):
+    """The number of updates that the pilot would choose at this time of an update, and the T4 hours. None if the prompt fails the time gate."""
+    updates = next((s["updates"] for s in PLAN["full_run"]["sizes"] if update <= s["seconds"]), None)
+    grpo = updates * update / 3600 if updates else None
+    return dict(prompt=prompt, update_seconds=update, updates=updates, grpo=grpo, all=seeds * 2 * (grpo + RUN_OVERHEAD) + PILOT_HOURS if updates else None)
+
+
+def pilot_time(prompt, update):
+    """One card of the pilot, by the same rules as lane(): rollouts while there is time, then the updates. A batch of rollouts is an update without the
+    training."""
+    limits, batch = PLAN["limits"], update - SECONDS[prompt]["training"]
+    last, most = limits["hours"] * 3600 - 300 - limits["stop_margin_seconds"], PLAN["rollouts"]["questions"] * PLAN["rollouts"]["group"] // PLAN["rollouts"]["sequences"]
+    now, batches, updates = SETUP, 0, 0
+    while batches < most and now + 1.3 * batch * (batches > 0) < last - PLAN["grpo"]["updates"] * limits["update_reserve_seconds"]:
+        now, batches = now + batch, batches + 1
+    while updates < PLAN["grpo"]["updates"] and now < last:
+        now, updates = now + update, updates + 1
+    return dict(prompt=prompt, update_seconds=update, rollout_questions=8 * batches, updates=updates, questions=8 * (batches + updates), hours=now / 3600)
 GATES = {k: v for k, v in PLAN["gates"].items() if k not in ("reserved_gib", "update_seconds")}             # Those two are measured almost without error.
 GROUP, ALIKE = 4, 0.4  # Samples of one question, and the assumed correlation of their results.
-CASES = dict(          # Assumed true shares. The first three should go on, the others should stop.
-    as_measured_0_examples=dict(table_missing=0.33, different_tables=0.40, mixed=0.38, guesses=0.12, repeated=0.33),
-    as_measured_3_examples=dict(table_missing=0.23, different_tables=0.30, mixed=0.40, guesses=0.05, repeated=0.36),
+CASES = dict(          # Assumed true shares. The first four should go on, the others should stop. Measured are greedy episodes, one for each question. The pilot counts
+                       # sampled ones, which probably repeat less. `mixed` cannot be measured with one episode, so it is a guess in every case.
+    as_measured_0_examples=dict(table_missing=0.33, different_tables=0.40, mixed=0.38, guesses=0.12, repeated=0.36),
+    as_measured_3_examples=dict(table_missing=0.23, different_tables=0.30, mixed=0.40, guesses=0.05, repeated=0.44),
+    repeats_less_when_sampled=dict(table_missing=0.23, different_tables=0.30, mixed=0.40, guesses=0.05, repeated=0.36),
     just_good_enough=dict(table_missing=0.25, different_tables=0.25, mixed=0.35, guesses=0.14, repeated=0.36),
     no_signal=dict(table_missing=0.33, different_tables=0.40, mixed=0.22, guesses=0.05, repeated=0.33),
     search_solved=dict(table_missing=0.14, different_tables=0.14, mixed=0.38, guesses=0.05, repeated=0.20),
@@ -139,7 +165,9 @@ def everything():
     return dict(questions=sum(TEST), databases=len(TEST), spreads=SPREADS, noise=NOISE, bar=BAR, useful=USEFUL, margin=MARGIN,
                 found_in_80_percent=[dict(seeds=n, spread=s, learned=smallest(n, s, "learned"), better=smallest(n, s, "better")) for s in SPREADS for n in SEEDS],
                 outcomes=[simulate(n, s, gain, more) for s in SPREADS for n in (2, 3, 4) for gain, more in ((0.0, 0.0), (0.10, 0.0), (0.10, 0.05), (0.15, 0.05), (0.15, 0.10))],
-                guard=guard, gates=GATES, pilot_cases=CASES, pilot={n: pilot(n, 64) for n in (128, 160)}, three_examples_chosen=chosen(160),
+                guard=guard, gates=GATES, pilot_cases=CASES, pilot={n: pilot(n, 64) for n in (112, 128, 144, 160)}, pilot_least=pilot(PLAN["least"]["questions"], PLAN["least"]["updates"] * PLAN["grpo"]["batch"]),
+                three_examples_chosen=chosen(128), pilot_time=[pilot_time(p, u) for p, times in RANGE.items() for u in times],
+                full_run=[full_run(p, u) for p, times in RANGE.items() for u in times],
                 hours={p: [hours(p, u, n) for u, n in cases] for p, cases in {"examples-0": ((40, 3), (40, 4), (64, 3)), "examples-3": ((32, 3), (32, 4))}.items()})
 
 
@@ -152,7 +180,9 @@ if __name__ == "__main__":
         for row in result[name]:
             print({k: round(v, 3) if isinstance(v, float) else {m: round(x, 2) for m, x in v.items()} if isinstance(v, dict) else v for k, v in row.items()})
     for name, row in result["pilot"][160].items():
-        print(name, {k: round(v, 2) for k, v in row.items()}, "with 128 questions:", round(result["pilot"][128][name]["all"], 2))
+        print(name, {k: round(v, 2) for k, v in row.items()}, "all with fewer questions:", {n: round(r[name]["all"], 2) for n, r in result["pilot"].items()},
+              round(result["pilot_least"][name]["all"], 2))
+    print(*result["pilot_time"], *result["full_run"], sep="\n")
     print(result["three_examples_chosen"])
     for prompt, rows in result["hours"].items():
         for row in rows:
