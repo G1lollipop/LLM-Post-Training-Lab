@@ -29,7 +29,7 @@ This is a research artifact from [LLM-Post-Training-Lab](https://github.com/G1lo
 
 ## Load and run
 
-Apply an adapter directly to the base model, never on top of another one. Seed 201 is in the root of this repository **because it is the first planned seed, not because of its score**. Seeds 202 to 205 are in the subfolders `seed-202` to `seed-205`. In `bfloat16` the model needs about 5 GB of GPU memory.
+Apply an adapter directly to the base model, never on top of another one. Seed 201 is in the root of this repository **because it is the first planned seed, not because of its score**. Seeds 202 to 205 are in the subfolders `seed-202` to `seed-205`. In `bfloat16` the model needs about 4 GB of GPU memory.
 
 ```shell
 pip install torch==2.11.0 transformers==5.27.1 peft==0.22.0
