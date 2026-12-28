@@ -23,7 +23,9 @@ Five rank-8 LoRA adapters for [Qwen/Qwen3.5-2B-Base](https://huggingface.co/Qwen
 
 The adapters were trained only with supervised learning (SFT) on Spider queries. They are the control of an experiment on GRPO, a reinforcement learning method: they got the same questions as the GRPO adapters, but with the correct query to copy.
 
-@VERDICT@
+> **GRPO was not better than more supervised training here.** On the 1,034 questions of Spider dev, the GRPO adapters solved 51.0% on average and the control with more SFT on the same questions solved 53.5%. The difference is **-2.6 percentage points, 95% interval -5.8 to +0.7**. By the rule fixed before the runs this is **inconclusive**: the estimate is below zero, and the interval does not exclude zero. It does not show that the two are equal. All five GRPO seeds scored below their control, and GRPO used about five times the GPU time.
+>
+> GRPO was 10.3 points above the untrained base model with 3 examples in the prompt (+6.3 to +14.4), and 6.1 points above the official Qwen3.5-2B without thinking and with 3 examples (+2.0 to +10.2). So training beat prompting with examples here. This is not a gain of reinforcement learning, because the control also scored higher than both. It holds only for Spider with this prompt and tool, and it does not make this a better model in general.
 
 This is a research artifact from [LLM-Post-Training-Lab](https://github.com/G1lollipop/LLM-Post-Training-Lab). The GRPO arm is published as [G1lollipop/Qwen3.5-2B-Base-Spider-SQL-GRPO-LoRA](https://huggingface.co/G1lollipop/Qwen3.5-2B-Base-Spider-SQL-GRPO-LoRA).
 
@@ -237,35 +239,37 @@ Every model answered each question once with greedy decoding, in `bfloat16` on o
 
 | Model | Spider dev | Second test |
 | --- | ---: | ---: |
-| GRPO, mean of five seeds | @PENDING@ | 62.0% |
-| **More SFT, mean of five seeds** | **@PENDING@** | **61.7%** |
-| First SFT stage only, mean of five seeds | @PENDING@ | 48.3% |
-| Untrained Qwen3.5-2B-Base, no examples | @PENDING@ | 30.7% |
-| Untrained Qwen3.5-2B-Base, 3 examples in the prompt | @PENDING@ | 49.6% |
-| Official Qwen3.5-2B without thinking, no examples | @PENDING@ | 51.3% |
-| Official Qwen3.5-2B without thinking, 3 examples | @PENDING@ | 55.3% |
+| GRPO, mean of five seeds | 51.0% | 62.0% |
+| **More SFT, mean of five seeds** | **53.5%** | **61.7%** |
+| First SFT stage only, mean of five seeds | 42.4% | 48.3% |
+| Untrained Qwen3.5-2B-Base, no examples | 24.3% | 30.7% |
+| Untrained Qwen3.5-2B-Base, 3 examples in the prompt | 40.6% | 49.6% |
+| Official Qwen3.5-2B without thinking, no examples | 39.6% | 51.3% |
+| Official Qwen3.5-2B without thinking, 3 examples | 44.9% | 55.3% |
 
-Differences in percentage points, with 95% intervals over databases and seeds. Only the first row has a planned verdict:
+Differences in percentage points, with 95% intervals over databases and seeds. Only the first row has a planned verdict, "inconclusive" on both tests:
 
 | Comparison | Spider dev | Second test |
 | --- | ---: | ---: |
-| **GRPO minus more SFT (main comparison)** | @PENDING@ | +0.3 (-3.0 to +3.7) |
-| GRPO minus the first SFT stage | @PENDING@ | +13.8 (+8.0 to +19.5) |
-| More SFT minus the first SFT stage | @PENDING@ | +13.4 (+8.4 to +18.4) |
-| GRPO minus untrained base, no examples | @PENDING@ | +31.4 (+24.8 to +38.0) |
-| GRPO minus untrained base, 3 examples | @PENDING@ | +12.4 (+7.3 to +17.6) |
-| GRPO minus official 2B, no examples | @PENDING@ | +10.7 (+4.9 to +16.6) |
-| GRPO minus official 2B, 3 examples | @PENDING@ | +6.7 (+1.7 to +11.8) |
+| **GRPO minus more SFT (main comparison)** | -2.6 (-5.8 to +0.7) | +0.3 (-3.0 to +3.7) |
+| GRPO minus the first SFT stage | +8.5 (+4.0 to +13.1) | +13.8 (+8.0 to +19.5) |
+| More SFT minus the first SFT stage | +11.1 (+7.0 to +15.1) | +13.4 (+8.4 to +18.4) |
+| GRPO minus untrained base, no examples | +26.7 (+20.9 to +32.5) | +31.4 (+24.8 to +38.0) |
+| GRPO minus untrained base, 3 examples | +10.3 (+6.3 to +14.4) | +12.4 (+7.3 to +17.6) |
+| GRPO minus official 2B, no examples | +11.4 (+6.9 to +15.9) | +10.7 (+4.9 to +16.6) |
+| GRPO minus official 2B, 3 examples | +6.1 (+2.0 to +10.2) | +6.7 (+1.7 to +11.8) |
+
+The plan has no interval for more SFT against the untrained models. As plain differences on Spider dev, outside the plan, more SFT was 12.9 points above the untrained base with 3 examples and 8.6 above the official 2B with 3 examples.
 
 **Every published seed of this repository:**
 
 | Seed | Folder | Spider dev | Second test | SHA-256 of `adapter_model.safetensors` |
 | --- | --- | ---: | ---: | --- |
-| 201 | root | @PENDING@ | 63.1% | `33c81865e575e0989569ef33d117737b117b08d6dd45fa898c48ac3d5b6257f2` |
-| 202 | `seed-202` | @PENDING@ | 62.3% | `b1cf3c71a463a8d714a2a4bc03f7816050f7344459e3da4b694646d14a5db58f` |
-| 203 | `seed-203` | @PENDING@ | 58.9% | `0c50f3c141884a7f4c4011e1c90f654d915df9d12c080589e4bc4f2747b90710` |
-| 204 | `seed-204` | @PENDING@ | 61.7% | `453b2de4ce66c5f6b81dc85bdc63b94bb4c37f5d46f08033636e2cb051382800` |
-| 205 | `seed-205` | @PENDING@ | 62.5% | `85602742663e94d4d5ad8ee43f6c55f077db0f3cba3ea8141432ee91f7609695` |
+| 201 | root | 53.5% | 63.1% | `33c81865e575e0989569ef33d117737b117b08d6dd45fa898c48ac3d5b6257f2` |
+| 202 | `seed-202` | 54.6% | 62.3% | `b1cf3c71a463a8d714a2a4bc03f7816050f7344459e3da4b694646d14a5db58f` |
+| 203 | `seed-203` | 52.8% | 58.9% | `0c50f3c141884a7f4c4011e1c90f654d915df9d12c080589e4bc4f2747b90710` |
+| 204 | `seed-204` | 52.4% | 61.7% | `453b2de4ce66c5f6b81dc85bdc63b94bb4c37f5d46f08033636e2cb051382800` |
+| 205 | `seed-205` | 54.3% | 62.5% | `85602742663e94d4d5ad8ee43f6c55f077db0f3cba3ea8141432ee91f7609695` |
 
 Details: [results](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/main/docs/sql-spider/SQL_MAIN_RESULTS.md), [plan](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/main/docs/sql-spider/SQL_MAIN_PLAN.md), [design of the tool and the reward](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/main/docs/sql-spider/SQL_AGENT.md), [check of the Spider data](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/main/docs/sql-spider/SPIDER_CHECK.md).
 
@@ -281,10 +285,10 @@ Details: [results](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/main
 
 ## Limitations
 
-@RETRY@
+- **The model almost never tries again after a failed query.** The first query failed with an error in 17% to 20% of the Spider dev questions. Seeds 201 to 204 then never ran a different query, on either test. They reply "Done." and the answer is wrong. Seed 205 tried a different query after 9 of 189 failures on Spider dev, and 4 of these questions ended right.
 - **One prompt, SQLite and Spider only.** Other prompts, SQL dialects, languages, larger schemas and several questions in one chat were not tested.
 - **GRPO used about 5 times the GPU time of the control.** No arm shows what more SFT with the same GPU time would give.
-- The reward used one small database for each question, so some wrong queries were rewarded.
+- In the GRPO arm, the reward used one small database for each question, so some wrong queries were rewarded.
 - The base model may have seen Spider during its pretraining.
 - The scores depend on the tool and its rules. Do not compare them directly with published Spider scores.
 - A query can run and still answer the wrong question. Check the result before you use it.
