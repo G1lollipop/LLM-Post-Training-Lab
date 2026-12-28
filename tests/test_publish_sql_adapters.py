@@ -180,7 +180,7 @@ class CardTests(unittest.TestCase):
                 self.assertNotIn("model-index", data)
                 for value in (f'REVISION = "{pub.BASE_REVISION}"', f'ADAPTER = "{release.repo_id}"', "docs/sql-spider/SQL_MAIN_RESULTS.md"):
                     self.assertIn(value, text)
-                self.assertNotIn("PENDING", text)
+                self.assertNotRegex(text, r"@[A-Z]+@")       # Places that are still open.
 
     def test_license_files(self):
         texts = {name: (pub.CARDS / source).read_text(encoding="utf-8") for name, source in pub.LICENSES.items()}
@@ -254,7 +254,7 @@ class CardTests(unittest.TestCase):
         def replies(texts, seen):
             texts = iter(texts)
             def reply(ids, limit):
-                seen.append(ids)
+                seen.append(list(ids))                 # The rollout continues the same list.
                 return ([ord(c) for c in next(texts)] + [1])[:limit]
             return reply
 
