@@ -1,0 +1,117 @@
+{
+ "note": "Saved answers of the main SQL experiment on Spider dev, five seeds. No model was run",
+ "copies": 9,
+ "rows_kept": [
+  0.5,
+  0.7,
+  0.85
+ ],
+ "all_questions": {
+  "questions": 1034,
+  "one_database": {
+   "grpo": 0.5926499032882011,
+   "same": 0.5862669245647969,
+   "grpo_minus_same": {
+    "delta": 0.006382978723,
+    "low": -0.031949650743,
+    "high": 0.044715608189
+   },
+   "wrongly_accepted": {
+    "grpo": 96.6,
+    "same": 67.2
+   },
+   "wrongly_refused": {
+    "grpo": 10.8,
+    "same": 14.4
+   }
+  },
+  "with_copies": {
+   "grpo": 0.5705996131528046,
+   "same": 0.5630560928433269,
+   "grpo_minus_same": {
+    "delta": 0.007543520309,
+    "low": -0.022053966351,
+    "high": 0.037141006969
+   },
+   "wrongly_accepted": {
+    "grpo": 84.4,
+    "same": 53.4
+   },
+   "wrongly_refused": {
+    "grpo": 21.4,
+    "same": 24.6
+   }
+  },
+  "official_suites": {
+   "grpo": 0.5096711798839458,
+   "same": 0.5352030947775629,
+   "grpo_minus_same": {
+    "delta": -0.025531914894,
+    "low": -0.058403413985,
+    "high": 0.007339584197
+   },
+   "wrongly_accepted": {
+    "grpo": 0.0,
+    "same": 0.0
+   },
+   "wrongly_refused": {
+    "grpo": 0.0,
+    "same": 0.0
+   }
+  }
+ },
+ "without_empty_or_zero_results": {
+  "questions": 959,
+  "one_database": {
+   "grpo": 0.5789363920750782,
+   "same": 0.5716371220020855,
+   "grpo_minus_same": {
+    "delta": 0.007299270073,
+    "low": -0.033008822221,
+    "high": 0.047607362367
+   },
+   "wrongly_accepted": {
+    "grpo": 62.0,
+    "same": 40.6
+   },
+   "wrongly_refused": {
+    "grpo": 10.8,
+    "same": 14.4
+   }
+  },
+  "with_copies": {
+   "grpo": 0.5551616266944734,
+   "same": 0.5466110531803963,
+   "grpo_minus_same": {
+    "delta": 0.008550573514,
+    "low": -0.02483540651,
+    "high": 0.041936553538
+   },
+   "wrongly_accepted": {
+    "grpo": 49.8,
+    "same": 26.8
+   },
+   "wrongly_refused": {
+    "grpo": 21.4,
+    "same": 24.6
+   }
+  },
+  "official_suites": {
+   "grpo": 0.5255474452554745,
+   "same": 0.5443169968717414,
+   "grpo_minus_same": {
+    "delta": -0.018769551616,
+    "low": -0.050994634751,
+    "high": 0.013455531519
+   },
+   "wrongly_accepted": {
+    "grpo": 0.0,
+    "same": 0.0
+   },
+   "wrongly_refused": {
+    "grpo": 0.0,
+    "same": 0.0
+   }
+  }
+ }
+}

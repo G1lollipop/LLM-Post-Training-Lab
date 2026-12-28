@@ -1,0 +1,28 @@
+{
+ "experiment": "Pilot of the hidden-schema experiment: GRPO from Qwen3.5-2B-Base with a prompt only, 0 or 3 examples, one on each T4",
+ "status": "Proposal. Starts only with the owner's yes to the hash of this file",
+ "card": "T4",
+ "seed": 290,
+ "salt": "sql-hidden-pilot",
+ "prompts": {
+  "examples-0": [],
+  "examples-3": ["train-5333", "train-2332", "train-3372"]
+ },
+ "rollouts": {"questions": 96, "sequences": 32, "group": 4, "temperature": 0.8, "dtype": "float32", "seed": 290},
+ "grpo": {"updates": 8, "batch": 8, "group": 4, "lr": 3e-05, "temperature": 0.8, "sequences": 32, "dtype": "float32"},
+ "questions_sha256": {"rollouts": "19ac6554a749e61b52505d7e1baf854e0ed4bc9eac88c6414e5f8110652aca04", "grpo": "9f283d5d11bd310bf1368cd942c504960d21f4a7852c034180393f08eaae290b"},
+ "limits": {"hours": 2.4, "hard_seconds": 9000, "stop_margin_seconds": 480, "update_reserve_seconds": 500},
+ "least": {"questions": 80, "updates": 4},
+ "replay_tolerance": 0.02,
+ "gates": {
+  "table_missing": ["min", 0.20],
+  "different_tables": ["min", 0.20],
+  "mixed": ["min", 0.30],
+  "guesses": ["max", 0.20],
+  "repeated": ["max", 0.45],
+  "reserved_gib": ["max", 14.0],
+  "update_seconds": ["max", 450]
+ },
+ "choice": {"more_mixed": 0.10},
+ "full_run": {"seeds": 3, "sizes": [{"updates": 48, "seconds": 300}, {"updates": 40, "seconds": 360}, {"updates": 32, "seconds": 450}]}
+}

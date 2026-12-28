@@ -1,0 +1,43 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5060 Laptop GPU",
+  "dtype": "bfloat16",
+  "weights_gib": 3.54,
+  "longest_possible": {
+    "examples-0": 4370,
+    "examples-3": 5088
+  },
+  "gib": {
+    "update with an episode of 1000": {
+      "peak": 4.02,
+      "reserved": 4.33
+    },
+    "update with an episode of 2000": {
+      "peak": 4.49,
+      "reserved": 4.82
+    },
+    "update with an episode of 3000": {
+      "peak": 5.19,
+      "reserved": 5.7
+    },
+    "update with an episode of 3500": {
+      "peak": 5.66,
+      "reserved": 6.32
+    },
+    "update with an episode of 4370": null,
+    "update with an episode of 5088": null,
+    "sampling 1 x 4338": {
+      "peak": 5.25,
+      "reserved": 5.6
+    },
+    "sampling 1 x 5056": {
+      "peak": 5.78,
+      "reserved": 6.16
+    },
+    "sampling 8 x 1000": {
+      "peak": 4.83,
+      "reserved": 5.41
+    },
+    "sampling 16 x 1000": null,
+    "sampling 24 x 1000": null
+  }
+}
