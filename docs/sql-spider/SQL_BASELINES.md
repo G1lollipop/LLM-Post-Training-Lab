@@ -1,5 +1,7 @@
 # Baselines of the SQL agent on the owner's computer
 
+> **Done on 26 December 2026,** in the new folder. Scores of all four parts: [`sql_baselines_results.json`](../../reports/sql_baselines_results.json), used in [SQL_MAIN_RESULTS.md](SQL_MAIN_RESULTS.md#second-test-held-out-train-questions). The text below was written before the run.
+
 25 December 2026. **Code only. Nothing was started, and no model was loaded on the GPU.** Files: `sql_baselines.py`, `sql_baselines.json`, `test_sql_baselines.py`.
 
 > **Changed on 26 December 2026.** The answer is now the last query that ran, and the prompt says so. The first job was stopped after 124 of 133 batches of 2B-Base without examples (992 questions, 1.7 hours) and stays stopped.

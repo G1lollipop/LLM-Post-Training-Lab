@@ -1,9 +1,9 @@
 # Roadmap
 
-26 December 2026 · E0 to E14 and the official GSM8K test are done · The main SQL experiment is running
+27 December 2026 · E0 to E14, the official GSM8K test and the main SQL experiment are done · Nothing is running
 
-- **Now:** the [main SQL experiment](#now-the-main-sql-experiment) on public data.
-- **Next:** a [tool-calling experiment](#next-tool-calling-on-public-data), also on public data.
+- **Last:** the [main SQL experiment](docs/sql-spider/SQL_MAIN_RESULTS.md) on public data. GRPO was not better than more supervised training on the same questions, although it used about five times the T4 time: -2.6 points (95%: -5.8 to +0.7). **Inconclusive, not equal.** The estimate is below zero, but zero is not excluded.
+- **Next:** a [tool-use task with several steps](#next-a-tool-use-task-with-several-steps-on-public-data). A proposal that the owner has not approved.
 
 ## Directions since 25 December 2026
 
@@ -24,27 +24,25 @@ Every row has its own questions and setup. Scores cannot be compared between row
 | [E10](docs/EXPERIMENTS.md#e10--does-the-grpo-gain-replicate) · Replication | +6.09 points on 2,048 fresh questions (95%: +4.56 to +7.62), five seeds. Answers 11% longer. | Replicated. Use GRPO after SFT if accuracy matters more than length. |
 | [Official GSM8K test](docs/EXPERIMENTS.md#official-gsm8k-test-split) | +6.34 points on 1,319 questions (95%: +4.12 to +8.55). | Replicated. The question is closed for this recipe, and the split is not used again. |
 | [E11](docs/gsm8k/E11_ANALYSIS.md) · Longer answers | Mostly extra calculation steps, not repetition. Exploratory. | No length or repetition penalty. |
-| [E12](docs/calculator/E12_RESULTS.md) · One calculator call | GRPO improved on supervised traces by 13.6 points (95%: +0.5 to +26.6), but not clearly on more supervised training (+3.1, -16.4 to +22.6). | Always include a control with more supervised data. Do not repeat this design with more seeds alone. |
+| [E12](docs/calculator/E12_RESULTS.md) · One calculator call | On hard tasks, GRPO improved on supervised traces by 13.6 points (95%: +0.5 to +26.6), but not clearly on more supervised training (+3.1, -16.4 to +22.6). | Always include a control with more supervised data. Do not repeat this design with more seeds alone. |
 | [E13](docs/sql-generated/E13_RESULTS.md) · GRPO or only the correct samples, 2B, generated SQL | +1.5 points on new structures (95%: -3.3 to +6.2), ten seeds. | Inconclusive, not equal. No seeds are added to rescue it. |
 | [E14](docs/sql-generated/E14_RESULTS.md) · More structures or more examples, 0.8B, generated SQL | +14.4 points for more structures (95%: +7.5 to +21.3). | Variety of tasks matters more here. The plan's next step was more templates. The move to public data replaced it. |
+| [Main SQL experiment](docs/sql-spider/SQL_MAIN_RESULTS.md) · GRPO or more SFT on the same questions, 2B-Base, public Spider data | -2.6 points on Spider dev (95%: -5.8 to +0.7), five seeds. GRPO used about five times the T4 time. Both scored above the untrained base and the official 2B. | Inconclusive, not equal. Retry training on this task is not recommended. Proposed next, not approved: a task where the tool gives needed information. |
 
 The early proposals for E10 to E12 were replaced by fixed plans or the offline analysis. They are in [an older version of this page](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/131127a/ROADMAP.md).
 
-## Now: the main SQL experiment
+## Next: a tool-use task with several steps, on public data
 
-**Question:** does RL with a real database tool improve Qwen3.5-2B-Base beyond supervised training on the same questions, and how close does it come to the official 2B?
+**A proposal. The owner has not approved it.** The task should need several tool calls, and the tool should give information that the model needs and cannot read in the prompt. On Spider the prompt already lists all tables and columns, and every question can be answered with one query. So the tool mostly confirms or rejects a query, and a second call rarely helps.
 
-- **Data:** the original public Spider databases, [checked and split](docs/sql-spider/SPIDER_CHECK.md) before any model was scored.
-- **Agent:** up to three `execute_sql` calls. The last query that ran is the answer ([design](docs/sql-spider/SQL_AGENT.md)).
-- **Runs:** SFT, then GRPO, against a control that gets the same questions as supervised data. Five seeds.
-- **Main number:** GRPO minus the control on Spider dev, scored once with the official test suites. The [plan](docs/sql-spider/SQL_MAIN_PLAN.md) fixes the verdict rules and what each outcome allows us to say.
-- **Status:** the first start stopped in its memory test, before any GRPO update ([cause and fix](docs/sql-spider/SQL_MAIN_MEMORY.md)). This experiment has no result of a trained model yet. The plan expects final numbers around 31 December 2026, and at the latest about 4 January 2027.
+**Nothing is fixed yet:** no dataset, model size, control or budget. It needs its own plan with a decision rule, and the owner's approval, before any training. Two lessons should shape that plan:
 
-BIRD is optional. It stays closed until its databases are pinned, and it gets no verdict.
+- **Check first, without training, that a second call helps.** A small inference test costs little.
+- **Say in advance how compute is compared.** Here GRPO used about five times the T4 time of the control.
 
-## Next: tool calling on public data
+**Not recommended: training the models to try again on this SQL task.** An [exploratory analysis](docs/sql-spider/SQL_MAIN_RESULTS.md#why-the-models-do-not-try-again-exploratory) of the second test found that the only GRPO model that makes another call after an error repaired 12 of 102 of them, which adds 2.3 points to its own score. The five seeds could not reliably detect a gain of that size. The analysis is from one seed, so it is a reason to spend the time elsewhere, not proof that such training fails.
 
-An experiment with a public tool-calling dataset, under the three directions above. **Nothing is fixed yet:** no dataset, model size, control or budget. It needs its own plan with a decision rule, and the owner's approval, before any training. The result of the SQL experiment should shape it.
+BIRD stays closed. It was optional, its databases were never pinned, and it has no score.
 
 ## Rules for every run
 
@@ -58,4 +56,6 @@ An experiment with a public tool-calling dataset, under the three directions abo
 
 [SFT-3000](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-SFT-LoRA) and the [E8 GRPO run](https://huggingface.co/G1lollipop/Qwen3.5-0.8B-GSM8K-GRPO-LoRA) are LoRA adapters on Hugging Face. The [cards in this repository](model_cards/Qwen3.5-0.8B-GSM8K-GRPO-LoRA.md) include the E10 and test results. The copies on Hugging Face change only when the owner approves an update. The published GRPO adapter was not part of E10 and has no score on its fresh questions.
 
-The two adapters alone cannot pass `inputs()` in `night_worker.py`. It checks the weights, config and `progress.json` of all five SFT checkpoints, plus `results/sft/training.json` and `results/gsm8k-v3/manifest.json`. The published configs also name the Hugging Face base model instead of a local folder, so their hashes differ from the ones in the recorded plan.
+The main SQL experiment adds two repositories for Qwen3.5-2B-Base, each with all five seeds: [GRPO](https://huggingface.co/G1lollipop/Qwen3.5-2B-Base-Spider-SQL-GRPO-LoRA) and the [supervised control](https://huggingface.co/G1lollipop/Qwen3.5-2B-Base-Spider-SQL-SFT-LoRA).
+
+The two GSM8K adapters alone cannot pass `inputs()` in `night_worker.py`. It checks the weights, config and `progress.json` of all five SFT checkpoints, plus `results/sft/training.json` and `results/gsm8k-v3/manifest.json`. The published configs also name the Hugging Face base model instead of a local folder, so their hashes differ from the ones in the recorded plan.
