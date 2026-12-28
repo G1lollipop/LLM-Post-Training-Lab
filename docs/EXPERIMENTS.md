@@ -1,10 +1,10 @@
 # Experiment log
 
-The full account of experiments E0 to E6, a summary of E7 to E9, the E10 replication, the official test evaluation, and the synthetic optimizer benchmark. E11 to E14 have their own pages, linked in the table below. Start with the [README](../README.md) for the question, the headline results and installation. The [E7-E9 report](gsm8k/OVERNIGHT.md) covers the overnight run in detail, and the [roadmap](../ROADMAP.md) lists the decisions and the next experiments.
+The full account of experiments E0 to E6, a summary of E7 to E9, the E10 replication, the official test evaluation, and the synthetic optimizer benchmark. E11 to E14 and the main SQL experiment have their own pages, linked in the table below. Start with the [README](../README.md) for the question, the headline results and installation. The [E7-E9 report](gsm8k/OVERNIGHT.md) covers the overnight run in detail, and the [roadmap](../ROADMAP.md) lists the decisions and the next experiments.
 
 **Data.** Scores for E0 to E10 are on questions held out from the GSM8K train file. Both development slices were reused many times. E10 adds 2,048 fresh questions from the same file. The [official test split](#official-gsm8k-test-split) was used once, after E10. Statements in earlier sections that it was unused were true at that time.
 
-**Reproducibility.** Adapters, raw predictions and training logs are not published. Files under `results/` in the commands below exist only after you generate them. See [what a clean clone can reproduce](../README.md#what-a-clean-clone-can-reproduce).
+**Reproducibility.** Raw predictions and training logs are not published, and only [some adapters](../README.md#published-models) are. Files under `results/` in the commands below exist only after you generate them. See [what a clean clone can reproduce](../README.md#what-a-clean-clone-can-reproduce).
 
 | Experiment | Question | Outcome |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ The full account of experiments E0 to E6, a summary of E7 to E9, the E10 replica
 | [E12](calculator/E12_RESULTS.md) | What do a calculator, supervised traces and GRPO each add? | Qwen3.5-0.8B on generated word problems: GRPO improves on the traces, +13.6 points on hard tasks, 95% interval +0.5 to +26.6. Not clearly more than 64 further supervised updates: +3.1 points, -16.4 to +22.6 |
 | [E13](sql-generated/E13_RESULTS.md) | Is online GRPO better than learning only from correct samples? | Qwen3.5-2B at a shared rate of 3e-5: inconclusive, +1.5 points on new SQL structures, 95% interval -3.3 to +6.2 |
 | [E14](sql-generated/E14_RESULTS.md) | More query structures, or more examples of the same ones? | Qwen3.5-0.8B: structures help more, +14.4 points on unseen SQL structures, 95% interval +7.5 to +21.3 |
+| [Main SQL experiment](sql-spider/SQL_MAIN_RESULTS.md) | Does GRPO with a real database tool add more than supervised training on the same questions? | Qwen3.5-2B-Base on public Spider data: inconclusive, -2.6 points on Spider dev, 95% interval -5.8 to +0.7, with about five times the T4 time |
 
 ## First runs side by side
 

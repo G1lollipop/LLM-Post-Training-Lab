@@ -1,0 +1,332 @@
+{
+ "experiment": "Main SQL experiment",
+ "status": "Exploratory. Made after the second test and before the main result was known. Read no answers of Spider dev",
+ "set": "held_out",
+ "note": "Counts of episodes. first_error: the first query failed. further: at least one more query ran, also if it repeats the first text. other_text: at least one more query had another text. correct: the episode ended right. last_output_of_wrong: what the last query of a wrong answer had shown",
+ "models": {
+  "s201-sft": {
+   "episodes": 528,
+   "correct": 238,
+   "first_right": 238,
+   "first_wrong": 153,
+   "first_error": 137,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s202-sft": {
+   "episodes": 528,
+   "correct": 253,
+   "first_right": 253,
+   "first_wrong": 126,
+   "first_error": 149,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s203-sft": {
+   "episodes": 528,
+   "correct": 251,
+   "first_right": 251,
+   "first_wrong": 146,
+   "first_error": 130,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s204-sft": {
+   "episodes": 528,
+   "correct": 257,
+   "first_right": 257,
+   "first_wrong": 140,
+   "first_error": 131,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s205-sft": {
+   "episodes": 528,
+   "correct": 276,
+   "first_right": 276,
+   "first_wrong": 140,
+   "first_error": 112,
+   "further": 1,
+   "further_after_error": 1,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s201-same": {
+   "episodes": 528,
+   "correct": 333,
+   "first_right": 333,
+   "first_wrong": 98,
+   "first_error": 94,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s202-same": {
+   "episodes": 528,
+   "correct": 329,
+   "first_right": 329,
+   "first_wrong": 105,
+   "first_error": 93,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s203-same": {
+   "episodes": 528,
+   "correct": 311,
+   "first_right": 311,
+   "first_wrong": 117,
+   "first_error": 98,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s204-same": {
+   "episodes": 528,
+   "correct": 326,
+   "first_right": 326,
+   "first_wrong": 118,
+   "first_error": 84,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s205-same": {
+   "episodes": 528,
+   "correct": 330,
+   "first_right": 329,
+   "first_wrong": 107,
+   "first_error": 89,
+   "further": 10,
+   "further_after_error": 10,
+   "further_after_error_other_text": 3,
+   "further_after_error_correct": 1
+  },
+  "s201-grpo": {
+   "episodes": 528,
+   "correct": 331,
+   "first_right": 331,
+   "first_wrong": 120,
+   "first_error": 74,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s202-grpo": {
+   "episodes": 528,
+   "correct": 317,
+   "first_right": 317,
+   "first_wrong": 126,
+   "first_error": 84,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s203-grpo": {
+   "episodes": 528,
+   "correct": 319,
+   "first_right": 319,
+   "first_wrong": 123,
+   "first_error": 84,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s204-grpo": {
+   "episodes": 528,
+   "correct": 337,
+   "first_right": 337,
+   "first_wrong": 119,
+   "first_error": 72,
+   "further": 0,
+   "further_after_error": 0,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "s205-grpo": {
+   "episodes": 528,
+   "correct": 334,
+   "first_right": 322,
+   "first_wrong": 104,
+   "first_error": 102,
+   "further": 107,
+   "further_after_error": 102,
+   "further_after_error_other_text": 54,
+   "further_after_error_correct": 12
+  },
+  "base-0": {
+   "episodes": 528,
+   "correct": 162,
+   "first_right": 154,
+   "first_wrong": 273,
+   "first_error": 92,
+   "further": 231,
+   "further_after_error": 91,
+   "further_after_error_other_text": 26,
+   "further_after_error_correct": 1
+  },
+  "base-3": {
+   "episodes": 528,
+   "correct": 262,
+   "first_right": 260,
+   "first_wrong": 159,
+   "first_error": 103,
+   "further": 145,
+   "further_after_error": 103,
+   "further_after_error_other_text": 25,
+   "further_after_error_correct": 3
+  },
+  "official-0": {
+   "episodes": 528,
+   "correct": 271,
+   "first_right": 246,
+   "first_wrong": 208,
+   "first_error": 73,
+   "further": 186,
+   "further_after_error": 73,
+   "further_after_error_other_text": 36,
+   "further_after_error_correct": 12
+  },
+  "official-3": {
+   "episodes": 528,
+   "correct": 292,
+   "first_right": 284,
+   "first_wrong": 171,
+   "first_error": 70,
+   "further": 115,
+   "further_after_error": 70,
+   "further_after_error_other_text": 26,
+   "further_after_error_correct": 4
+  },
+  "sft": {
+   "episodes": 2640,
+   "correct": 1275,
+   "first_right": 1275,
+   "first_wrong": 705,
+   "first_error": 659,
+   "further": 1,
+   "further_after_error": 1,
+   "further_after_error_other_text": 0,
+   "further_after_error_correct": 0
+  },
+  "same": {
+   "episodes": 2640,
+   "correct": 1629,
+   "first_right": 1628,
+   "first_wrong": 545,
+   "first_error": 458,
+   "further": 10,
+   "further_after_error": 10,
+   "further_after_error_other_text": 3,
+   "further_after_error_correct": 1
+  },
+  "grpo": {
+   "episodes": 2640,
+   "correct": 1638,
+   "first_right": 1626,
+   "first_wrong": 592,
+   "first_error": 416,
+   "further": 107,
+   "further_after_error": 102,
+   "further_after_error_other_text": 54,
+   "further_after_error_correct": 12
+  }
+ },
+ "last_output_of_wrong": {
+  "sft": {
+   "error": 659,
+   "empty": 204,
+   "null": 14,
+   "zero": 41,
+   "rows": 446,
+   "nothing": 1
+  },
+  "same": {
+   "error": 455,
+   "empty": 149,
+   "null": 17,
+   "zero": 17,
+   "rows": 364,
+   "nothing": 9
+  },
+  "grpo": {
+   "error": 385,
+   "empty": 154,
+   "null": 20,
+   "zero": 36,
+   "rows": 401,
+   "nothing": 6
+  }
+ },
+ "first_errors_of_grpo": {
+  "no such column": 291,
+  "no such table": 6,
+  "syntax_error": 15,
+  "runtime_error": 31,
+  "ambiguous column": 73
+ },
+ "supervised_examples": {
+  "sft": 2560,
+  "same": 5120,
+  "with_a_second_query": 0
+ },
+ "sampled_in_grpo": {
+  "s201": {
+   "episodes": 4096,
+   "first_error": 1167,
+   "further_after_error": 1,
+   "further_after_error_correct": 1
+  },
+  "s202": {
+   "episodes": 4096,
+   "first_error": 1140,
+   "further_after_error": 0,
+   "further_after_error_correct": 0
+  },
+  "s203": {
+   "episodes": 4096,
+   "first_error": 1208,
+   "further_after_error": 0,
+   "further_after_error_correct": 0
+  },
+  "s204": {
+   "episodes": 4096,
+   "first_error": 1136,
+   "further_after_error": 0,
+   "further_after_error_correct": 0
+  },
+  "s205": {
+   "episodes": 4096,
+   "first_error": 1305,
+   "further_after_error": 1248,
+   "further_after_error_correct": 179
+  }
+ },
+ "start_of_grpo_s205": {
+  "first_update": {
+   "further_after_error": 1,
+   "first_error": 19
+  },
+  "first_8_updates": {
+   "episodes": 256,
+   "first_error": 99,
+   "further_after_error": 44,
+   "further_after_error_correct": 7
+  }
+ }
+}

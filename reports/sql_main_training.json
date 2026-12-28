@@ -1,0 +1,112 @@
+{
+ "experiment": "Main SQL experiment",
+ "plan_sha256": "4a04d1115005b58c3350938a5e392c157f39119f5f37a5f73a5c3b2a92617c2d",
+ "code_commit": "e3fabd4",
+ "note": "Time of the updates only, without starts and saving. Sessions 1 and 2 ran on Kaggle T4s in float32",
+ "first_test": {
+  "passed": true,
+  "updates": 128,
+  "reasons": [],
+  "seconds": 118.82139046249995,
+  "reserved_gib": 12.37890625,
+  "mixed": 0.4375,
+  "right_copied": 0.0
+ },
+ "hours": {
+  "sft": 1.8783066779905544,
+  "grpo": 20.426531143524173,
+  "same": 4.100199966681391
+ },
+ "runs": {
+  "s201-sft": {
+   "updates": 16,
+   "hours": 0.3691456619041667,
+   "reserved_gib": 9.0078125,
+   "session": 1
+  },
+  "s201-grpo": {
+   "updates": 128,
+   "hours": 3.5176199075575014,
+   "reserved_gib": 12.517578125,
+   "session": 1
+  },
+  "s201-same": {
+   "updates": 32,
+   "hours": 0.8018557852733313,
+   "reserved_gib": 9.0390625,
+   "session": 1
+  },
+  "s202-sft": {
+   "updates": 16,
+   "hours": 0.37930337630388894,
+   "reserved_gib": 9.005859375,
+   "session": 1
+  },
+  "s202-grpo": {
+   "updates": 128,
+   "hours": 3.556030256779166,
+   "reserved_gib": 12.53515625,
+   "session": 1
+  },
+  "s202-same": {
+   "updates": 32,
+   "hours": 0.8209865154933358,
+   "reserved_gib": 9.0390625,
+   "session": 1
+  },
+  "s203-sft": {
+   "updates": 16,
+   "hours": 0.36114383522055404,
+   "reserved_gib": 9.02734375,
+   "session": 1
+  },
+  "s203-grpo": {
+   "updates": 128,
+   "hours": 3.669059871520561,
+   "reserved_gib": 12.634765625,
+   "session": 1
+  },
+  "s203-same": {
+   "updates": 32,
+   "hours": 0.7946182666997185,
+   "reserved_gib": 9.1171875,
+   "session": 1
+  },
+  "s204-sft": {
+   "updates": 16,
+   "hours": 0.3744376532100003,
+   "reserved_gib": 9.005859375,
+   "session": 1
+  },
+  "s204-grpo": {
+   "updates": 128,
+   "hours": 3.7403209844136107,
+   "reserved_gib": 12.439453125,
+   "session": 1
+  },
+  "s204-same": {
+   "updates": 32,
+   "hours": 0.8375633482494474,
+   "reserved_gib": 9.1171875,
+   "session": 1
+  },
+  "s205-sft": {
+   "updates": 16,
+   "hours": 0.3942761513519444,
+   "reserved_gib": 9.02734375,
+   "session": 2
+  },
+  "s205-grpo": {
+   "updates": 128,
+   "hours": 5.943500123253335,
+   "reserved_gib": 12.439453125,
+   "session": 2
+  },
+  "s205-same": {
+   "updates": 32,
+   "hours": 0.845176050965558,
+   "reserved_gib": 9.1171875,
+   "session": 2
+  }
+ }
+}

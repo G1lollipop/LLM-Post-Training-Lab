@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="406" viewBox="0 0 780 406" role="img" aria-labelledby="title">
+<title id="title">Correct answers on Spider dev, 1,034 questions: 2B-Base, no examples 24.3%; 2B-Base, 3 examples 40.6%; Official 2B, no examples 39.6%; Official 2B, 3 examples 44.9%; SFT, the common start 42.4%; SFT, then more SFT (control) 53.5%; SFT, then GRPO 51.0%</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#191919">
+<text x="24" y="34" font-size="18" font-weight="600">Spider dev: GRPO minus the control is -2.6 points (-5.8 to +0.7)</text>
+<text x="24" y="58" fill="#666666">Correct answers in percent, 1,034 questions. Bar: mean. Dots: the five seeds. Blue: trained here</text>
+<path d="M270 80V340" stroke="#e4e4e4"/>
+<text x="270" y="360" fill="#666666" text-anchor="middle">0</text>
+<path d="M362 80V340" stroke="#e4e4e4"/>
+<text x="362" y="360" fill="#666666" text-anchor="middle">20</text>
+<path d="M454 80V340" stroke="#e4e4e4"/>
+<text x="454" y="360" fill="#666666" text-anchor="middle">40</text>
+<path d="M546 80V340" stroke="#e4e4e4"/>
+<text x="546" y="360" fill="#666666" text-anchor="middle">60</text>
+<path d="M638 80V340" stroke="#e4e4e4"/>
+<text x="638" y="360" fill="#666666" text-anchor="middle">80</text>
+<path d="M730 80V340" stroke="#e4e4e4"/>
+<text x="730" y="360" fill="#666666" text-anchor="middle">100</text>
+<text x="258" y="107" text-anchor="end">2B-Base, no examples</text>
+<path d="M270 92H377.7q4 0 4 4v12q0 4 -4 4H270z" fill="#8a8a8a"/>
+<text x="393.7" y="107" font-weight="600">24.3</text>
+<text x="258" y="143" text-anchor="end">2B-Base, 3 examples</text>
+<path d="M270 128H452.8q4 0 4 4v12q0 4 -4 4H270z" fill="#8a8a8a"/>
+<text x="468.8" y="143" font-weight="600">40.6</text>
+<text x="258" y="179" text-anchor="end">Official 2B, no examples</text>
+<path d="M270 164H448.0q4 0 4 4v12q0 4 -4 4H270z" fill="#8a8a8a"/>
+<text x="464.0" y="179" font-weight="600">39.6</text>
+<text x="258" y="215" text-anchor="end">Official 2B, 3 examples</text>
+<path d="M270 200H472.4q4 0 4 4v12q0 4 -4 4H270z" fill="#8a8a8a"/>
+<text x="488.4" y="215" font-weight="600">44.9</text>
+<text x="258" y="251" text-anchor="end">SFT, the common start</text>
+<path d="M270 236H461.2q4 0 4 4v12q0 4 -4 4H270z" fill="#257de0"/>
+<circle cx="461.7" cy="246" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="465.7" cy="246" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="465.3" cy="246" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="467.1" cy="246" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="466.2" cy="246" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<text x="479.1" y="251" font-weight="600">42.4</text>
+<text x="258" y="287" text-anchor="end">SFT, then more SFT (control)</text>
+<path d="M270 272H512.2q4 0 4 4v12q0 4 -4 4H270z" fill="#257de0"/>
+<circle cx="516.0" cy="282" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="521.4" cy="282" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="512.9" cy="282" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="511.1" cy="282" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="519.6" cy="282" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<text x="533.4" y="287" font-weight="600">53.5</text>
+<text x="258" y="323" text-anchor="end">SFT, then GRPO</text>
+<path d="M270 308H500.4q4 0 4 4v12q0 4 -4 4H270z" fill="#257de0"/>
+<circle cx="499.1" cy="318" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="492.9" cy="318" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="509.8" cy="318" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="504.9" cy="318" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="515.6" cy="318" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
+<text x="527.6" y="323" font-weight="600">51.0</text>
+<text x="24" y="388" fill="#666666">Range in the title: 95% interval over databases and seeds. GRPO used 5 times the T4 time of the control.</text>
+</g></svg>
