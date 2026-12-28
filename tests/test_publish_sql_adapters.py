@@ -147,6 +147,12 @@ class PublishTests(unittest.TestCase):
             api.create_repo.assert_not_called()
             api.create_commit.assert_not_called()
 
+    def test_a_shortened_flag_does_not_upload(self):
+        for flag in ("--u", "--up", "--uploa"):
+            with self.subTest(flag), self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                pub.build_parser().parse_args(["--scores", "x", flag])
+        self.assertTrue(pub.build_parser().parse_args(["--scores", "x", "--upload"]).upload)
+
     def test_verify_downloads_fresh_and_rejects_changed_files(self):
         release, folder, files = self.staged()[0]
 

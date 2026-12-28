@@ -287,7 +287,7 @@ Details: [results](https://github.com/G1lollipop/LLM-Post-Training-Lab/blob/main
 ## Limitations
 
 - **Most seeds never try again after a failed query.** The first query failed with an error in 16% to 23% of the Spider dev questions. Seeds 201 to 204 then never ran a different query, on either test. They reply "Done." and the answer is wrong. **Seed 205 is the exception:** on Spider dev it tried a different query after 133 of 238 failures, and 25 of these questions ended right. It also made more than the 3 allowed calls in 180 episodes, which counts as wrong.
-- **GRPO may have learned some queries that are right only by chance.** On Spider dev, 97 answers per seed were right on the one original database but wrong by the test suites, against 67 for the control. This was noticed after the scores were known.
+- **GRPO may have learned some queries that are right only by chance.** On average 97 answers per seed (66 to 127) were right by the one-database check of the reward but wrong by the official score, against 67 (63 to 77) for the control, though not in every seed. This was noticed after the scores were known.
 - **One prompt, SQLite and Spider only.** Other prompts, SQL dialects, languages, larger schemas and several questions in one chat were not tested.
 - **GRPO used about 5 times the GPU time of the control.** No arm shows what more SFT with the same GPU time would give.
 - The reward used one small database for each question, so some wrong queries were rewarded.

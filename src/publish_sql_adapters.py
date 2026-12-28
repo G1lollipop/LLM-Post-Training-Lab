@@ -181,7 +181,7 @@ def verify(release, files, revision=None):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--scores", type=Path, required=True, help="Folder with lock.json, adapters/ and models/base")
     parser.add_argument("--stage-dir", type=Path, default=ROOT / "results/hf-release")
     parser.add_argument("--only", choices=RELEASES, help="Handle one repository instead of both")
