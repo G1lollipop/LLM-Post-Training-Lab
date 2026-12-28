@@ -14,6 +14,7 @@
  "last": "official-3",
  "expected_questions": {"test": 1145, "dev": 564},
  "rules": {"bar": 0.05, "useful": 0.03, "reached": -0.03, "guard": 0.02},
+ "databases_sha256": "e252ea9629c544cdd1d7045e709c0edc289dd677cb9670b8d9eb1027507fb5b9",
  "data_sha256": {
   "train_spider.json": "c43d0d72e59e1a9e1a60837da9bf70d5a6277226bdb7f634d544f380646f527a",
   "dev.json": "30d64a3fccde493226df79687aed9e4a1c0129525baf44f29c0573d914d758a4",

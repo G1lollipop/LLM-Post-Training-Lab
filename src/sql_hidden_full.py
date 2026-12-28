@@ -21,6 +21,7 @@ import io
 import json
 import os
 from pathlib import Path
+import random
 import shutil
 import threading
 import time
@@ -47,9 +48,13 @@ def files():
     return sorted({f"{n}.py" for n in program.modules(*PROGRAMS, *SOURCES)} | set(SETTINGS))
 
 
+def hashes():
+    return {n: hashlib.sha256((HERE / n).read_bytes().replace(b"\r\n", b"\n")).hexdigest() for n in files()}
+
+
 def approval():
     """One hash of all of them. So the verdicts are fixed before the training starts."""
-    return hashlib.sha256(json.dumps({n: hashlib.sha256((HERE / n).read_bytes().replace(b"\r\n", b"\n")).hexdigest() for n in files()}).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(hashes()).encode()).hexdigest()
 
 
 # ---- Questions ----
@@ -92,6 +97,38 @@ def start_adapter(folder, model_path, plan, seed):
         _atomic_json(folder / "start/progress.json", dict(settings=dict(update=dict(dtype=plan["grpo"]["dtype"])), updates=0,
                                                           adapter_sha256=checksum(folder / "start/adapter_model.safetensors")))
     return folder / "start"
+
+
+def memory_of_self(model_path, start, task, longest, plan):
+    """Peak memory of `self`: one forward and backward pass over the longest episode that can happen, with the LoRA and the loss of its updates. Nothing
+    is updated, the model is thrown away, and the random numbers go on as before. So a lack of memory shows before the hours of sampling."""
+    import numpy as np
+    import torch
+    from sql_agent import MAX_NEW
+    import sql_agent_train as training
+    import sql_hidden
+    from sql_train import load_policy, peak
+    began, kept = time.time(), (random.getstate(), np.random.get_state())
+    try:
+        with torch.random.fork_rng():
+            tok, model, _, _ = load_policy(model_path, start, plan["self"]["dtype"])
+            model.train()
+            if torch.cuda.is_available():
+                torch.cuda.reset_peak_memory_stats()
+            text = sql_hidden.prompt_ids(tok, task, [])
+            episode = (text * (longest // len(text) + 1))[:longest], [0] * (longest - MAX_NEW) + [1] * MAX_NEW
+            hidden, labels = training.hidden_states(model, [episode], tok.pad_token_id)
+            training.completion_loss(hidden, labels, model.get_base_model().lm_head, MAX_NEW).backward()
+            found = dict(longest=longest, reserved_gib=round(peak()["reserved"] / 2 ** 30, 2), seconds=round(time.time() - began, 1))
+    except RuntimeError as error:
+        if not sql_main.out_of_memory(error):
+            raise
+        raise SystemExit(f"The memory of this card is not enough for an update of `self` with an episode of {longest} tokens. Nothing was sampled. The other arm goes on") from None
+    finally:
+        random.setstate(kept[0])
+        np.random.set_state(kept[1])
+    print("Memory test of self:", json.dumps(found), flush=True)
+    return found
 
 
 def right_episodes(folder, group):
@@ -148,6 +185,9 @@ def lane(name, folder, models, deadline, plan):
         train = lambda phase, tasks, recipe: finish(target, lambda: training.train(target, phase, models / "base", seed, tasks, recipe, runner, start, move=move), training.release)
         if arm == "grpo":
             return train("grpo", tasks, plan["grpo"])
+        if not (folder / "memory.json").exists():
+            _atomic_json(folder / "memory.json", memory_of_self(models / "base", start, tasks[0], longest, plan))
+            training.release()
         rollouts = dict(plan["rollouts"], seed=seed)   # Without a schema the order stays, so every batch has the questions of one update of `grpo`.
         program.play_all(folder / "rollouts", models / "base", None, [dict(t, schema="") for t in tasks], rollouts, program.Clock(last), runner,
                          group=rollouts["group"], temperature=rollouts["temperature"])
@@ -185,8 +225,15 @@ def status(store):
     return found
 
 
+def elsewhere(folder, seed):
+    """The folder of a seed that runs on another machine than Kaggle, beside the parts of the Kaggle sessions. If it exists, Kaggle never starts this seed.
+    At the end it holds `hidden-full` with both arms, as a Kaggle session leaves it."""
+    return Path(folder) / f"seed-{seed}"
+
+
 def session(tmp, began, options):
-    """One Kaggle session with both arms of one seed. `hours` comes from the start command, which counts all sessions."""
+    """One session with both arms of one seed. `hours` comes from the start command, which counts all sessions.
+    Another machine than Kaggle may run one arm of `arms`, and give sql_main.session the time of its end (`until`) and files that it has (`inputs`)."""
     tmp, store, after, seed = Path(tmp).resolve(), Path(options["store"]), Path(options.get("after", "/kaggle/input")), options["seed"]
     earlier = [p.parent for p in after.rglob("full.json")] if after.exists() else []
     check(len(earlier) == bool(options.get("goes_on")), "The output of the last session is missing, or there are several")
@@ -194,7 +241,7 @@ def session(tmp, began, options):
         shutil.copytree(earlier[0], store)
     store.mkdir(parents=True, exist_ok=True)
     code = {p.name: checksum(p) for p in sorted(tmp.iterdir()) if p.suffix in (".py", ".json")}
-    freeze(store / "full.json", dict(seed=seed, approval=options["approval"], code=code))                  # Another seed, plan or code is refused.
+    freeze(store / "full.json", dict(seed=seed, approval=options["approval"], machine=options["machine"], code=code))      # Any other is refused.
     (store / pilot.FILES).unlink(missing_ok=True)      # That of the session before.
     log, lost, codes, over = pilot.log_of(store), options.get("lost", 0), None, threading.Event()
 
@@ -208,7 +255,8 @@ def session(tmp, began, options):
     thread = threading.Thread(target=keep, daemon=True)
     thread.start()
     try:
-        codes = sql_main.session(tmp, began, dict(store=str(store), hours=options["hours"], lanes=[[f"s{seed}-{arm}"] for arm in ARMS], program=PLAN.with_suffix(".py").name))
+        codes = sql_main.session(tmp, began, dict({k: options[k] for k in ("until", "inputs") if k in options}, store=str(store), hours=options["hours"],
+                                                  lanes=[[f"s{seed}-{arm}"] for arm in options.get("arms", ARMS)], program=PLAN.with_suffix(".py").name))
     finally:
         over.set()
         thread.join()
@@ -228,11 +276,19 @@ def packed():
     return memory.getvalue()
 
 
-def expected(plan):
-    """Hours of one session from the times of the pilot: both arms take the same time by the compute rule, so one card never waits long for the other."""
-    times, updates, own = plan["pilot_times"], plan["grpo"]["updates"], plan["self"]
-    grpo, sampling = updates * times["grpo_update"], updates * times["sampling_of_8_questions"]
-    learning = own["updates"] * own["batch"] * times["right_episode_tokens"] / 1000 * times["training_of_1000_tokens"]
+def saved(run):
+    """(sampled batches, last saved update, finished) of a run."""
+    run = Path(run)
+    return len(list((run / "rollouts").glob("batch-*.json"))), max((int(p.stem.split("-")[1]) for p in (run / "train").glob("state-*.pt")), default=0), finished(run)
+
+
+def expected(plan, done=None):
+    """Hours of one session from the times of the pilot: both arms take the same time by the compute rule, so one card never waits long for the other.
+    done: {arm: saved(run)} for a session that goes on. Then only what is left counts."""
+    times, own = plan["pilot_times"], plan["self"]
+    left = lambda arm, which, count: 0 if done and done[arm][2] else max(0, count - (done[arm][which] if done else 0))
+    grpo, sampling = left("grpo", 1, plan["grpo"]["updates"]) * times["grpo_update"], left("self", 0, plan["grpo"]["updates"]) * times["sampling_of_8_questions"]
+    learning = left("self", 1, own["updates"]) * own["batch"] * times["right_episode_tokens"] / 1000 * times["training_of_1000_tokens"]
     return dict(grpo=grpo / 3600, self=(sampling + learning) / 3600, session=(max(grpo, sampling + learning) + times["start"]) / 3600, longest=plan["limits"]["hours"])
 
 

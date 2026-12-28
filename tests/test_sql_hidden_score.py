@@ -1,6 +1,7 @@
 """CPU tests of the final scoring of the hidden-schema experiment: the two verdicts, the closed test set, and the way from the Kaggle folder to the
 report with a stop in between. Small stand-ins for Spider, its suites and the official evaluator. No data and no download."""
 from contextlib import redirect_stdout
+import hashlib
 import io
 import json
 import os
@@ -16,7 +17,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from e10_data import checksum, read
+from e10_data import checksum, order_hash, read
 import spider_data
 import sql_agent_check as program
 import sql_agent_train as training
@@ -114,7 +115,12 @@ class WholeTests(unittest.TestCase):
         (self.evaluator / "exec_eval.py").write_text("postprocess = replace_cur_year = lambda q: q\n"
                                                      "def result_eq(a, b, order_matters):\n    return sorted(map(repr, a)) == sorted(map(repr, b))\n")
         (self.evaluator / "parse.py").write_text("remove_distinct = lambda q: q\n")
-        config = dict(CONFIG, examples=["train-0000"], data_sha256={n: checksum(self.spider / "data" / n) for n in self.data}, settings=dict(CONFIG["settings"], sequences=3, dtype="float32"))
+        databases = sorted((p.relative_to(self.spider).as_posix(), checksum(p)) for p in self.spider.rglob("*.sqlite"))
+        self.plan = json.loads(json.dumps(PLAN))
+        self.plan["questions_sha256"] = {str(s): program.ids_hash([dict(id=f"q{s}-{i}") for i in range(256)]) for s in PLAN["seeds"]}
+        (self.root / "plan.json").write_text(json.dumps(self.plan))
+        config = dict(CONFIG, examples=["train-0000"], data_sha256={n: checksum(self.spider / "data" / n) for n in self.data}, expected_questions=dict(test=4, dev=6),
+                      databases_sha256=hashlib.sha256(json.dumps(databases).encode()).hexdigest(), settings=dict(CONFIG["settings"], sequences=3, dtype="float32"))
         (self.root / "config.json").write_text(json.dumps(config))
         plan = read(program.PLAN)
         plan["models"] = {n: dict(plan["models"][n], files={"config.json": checksum(self.root / "models" / n / "config.json")}) for n in ("base", "official")}
@@ -127,7 +133,7 @@ class WholeTests(unittest.TestCase):
             self.opened.append(split)
             return load(split, **options)
         train = [dict(x, id=f"train-{i:04}") for i, x in enumerate(self.data["train_spider.json"])]
-        for target, name, value in ((scoring, "CONFIG", self.root / "config.json"), (program, "PLAN", self.root / "check.json"), (scoring, "MAIN", pins), (spider_data, "load", noted),
+        for target, name, value in ((full, "PLAN", self.root / "plan.json"), (scoring, "CONFIG", self.root / "config.json"), (program, "PLAN", self.root / "check.json"), (scoring, "MAIN", pins), (spider_data, "load", noted),
                                     (spider_data, "load_part", lambda part: train), (program, "memory_test", lambda: dict(passed=True))):
             self.enterContext(patch.object(target, name, value))
         self.enterContext(patch.dict(sys.modules))
@@ -136,32 +142,48 @@ class WholeTests(unittest.TestCase):
         self.printed = self.enterContext(redirect_stdout(io.StringIO()))
         self.breaks, self.self_right = None, dict(test=0, dev=2)          # How many of the two good queries `self` answers. More on dev, so that the guard fails.
 
-    def finish_seed(self, number, seed, arms=full.ARMS, right=150, steps=26):
-        """What download leaves of one session."""
+    def finish_seed(self, number, seed, arms=full.ARMS, right=150, steps=26, machine="Kaggle"):
+        """What download leaves of one session. Another machine than Kaggle has a folder for the seed, and no part."""
         from sql_train import load_policy
-        part = self.runs / f"part-{number}"
-        store = part / "output" / full.NAME
+        store = (self.runs / f"part-{number}/output" if machine == "Kaggle" else full.elsewhere(self.runs, seed)) / full.NAME
         if not hasattr(self, "policy"):
             self.policy = load_policy(self.root / "models/base", None, "float32")
         _, model, _, params = self.policy
-        for n, arm in enumerate(arms):
-            train = store / f"s{seed}-{arm}/train"
+        save = lambda folder: model.save_pretrained(folder, selected_adapters=["default"], save_embedding_layers=False)
+        if "self" in arms:
+            (store / f"s{seed}-self/rollouts").mkdir(parents=True)
+            (store / f"s{seed}-self/rollouts/settings.json").write_text(json.dumps(dict(settings=dict(PLAN["rollouts"], seed=seed), adapter=None, examples=[])))
+            for i in range(32):
+                records = [dict(id=f"q{seed}-{i * 8 + q}", samples=[dict(reward=int(i * 32 + q * 4 + k < right)) for k in range(4)]) for q in range(8)]
+                (store / f"s{seed}-self/rollouts/batch-{i + 1:03}.json").write_text(json.dumps(dict(records=records, seconds=300, sequences=[[[], []]] * 32)))
+        for arm in arms:
+            run = store / f"s{seed}-{arm}"
+            save(run / "start")
             with torch.no_grad():
-                params[0].add_(seed + n)
-            model.save_pretrained(train / "adapter", selected_adapters=["default"], save_embedding_layers=False)
-            (train / "adapter/progress.json").write_text(json.dumps(dict(adapter_sha256=checksum(train / "adapter/adapter_model.safetensors"))))
-            (train / "metrics.json").write_text(json.dumps(dict(steps=[dict(seconds=360)] * (32 if arm == "grpo" else steps))))
-            if arm == "self":
-                (store / f"s{seed}-self/rollouts").mkdir()
-                for i in range(32):
-                    rewards = [int(i * 32 + k < right) for k in range(32)]
-                    records = [dict(id=f"q{i}-{q}", samples=[dict(reward=x) for x in rewards[q * 4:q * 4 + 4]]) for q in range(8)]
-                    (store / f"s{seed}-self/rollouts/batch-{i + 1:03}.json").write_text(json.dumps(dict(records=records, seconds=300, sequences=[])))
-        (store / "full.json").write_text(json.dumps(dict(seed=seed, approval=full.approval())))
-        (store / "log.json").write_text(json.dumps([dict(seconds=3600)]))
+                params[0].add_(1)
+            save(run / "train/adapter")
+            tasks, recipe = ([dict(id=f"q{seed}-{i}") for i in range(256)], PLAN["grpo"]) if arm == "grpo" else full.supervised(PLAN, seed, full.right_episodes(run, 4))
+            done = 32 if arm == "grpo" else steps
+            settings = dict(phase="grpo" if arm == "grpo" else "more", seed=seed, recipe=recipe, limits=[8, 512], order_sha256=order_hash([t["id"] for t in tasks]),
+                            start_sha256=checksum(run / "start/adapter_model.safetensors"), model_sha256=checksum(self.root / "models/base/config.json"))
+            (run / "train/adapter/progress.json").write_text(json.dumps(dict(settings=settings, updates=done, adapter_sha256=checksum(run / "train/adapter/adapter_model.safetensors"))))
+            (run / "train/environment.json").write_text(json.dumps(dict(gpu="Tesla T4", cuda="12", python="3.12", versions=dict(torch="2"), sources={})))
+            (run / "train/metrics.json").write_text(json.dumps(dict(steps=[dict(seconds=360)] * done)))
+        (store / "full.json").write_text(json.dumps(dict(seed=seed, approval=full.approval(), machine=machine, code=dict(full.hashes(), **{"launcher.py": "of another machine"}))))
+        (store / "log.json").write_text(json.dumps([dict(seconds=3600, codes=[0, 0])]))
+        self.listed(store)
+        if machine != "Kaggle":
+            return store
+        (store.parents[1] / "claim.json").write_text(json.dumps(dict(seed=seed)))
+        (store.parents[1] / "downloaded.json").write_text(json.dumps(dict(empty=False)))
+        return store
+
+    def listed(self, store):
+        """The list of files as the session would write it now."""
         (store / pilot.FILES).write_text(json.dumps(pilot.contents(store)))
-        (part / "claim.json").write_text(json.dumps(dict(seed=seed)))
-        (part / "downloaded.json").write_text(json.dumps(dict(empty=False)))
+
+    def all_seeds(self, **more):
+        return [self.finish_seed(n, s, **more) for n, s in enumerate(PLAN["seeds"], 1)]
 
     def setup(self):
         scoring.setup(self.folder, self.root / "models", self.spider, self.evaluator)
@@ -211,7 +233,7 @@ class WholeTests(unittest.TestCase):
                     scoring.questions(self.folder, split, None)
             if not more:
                 self.finish_seed(3, 302)
-        self.finish_seed(4, 303)
+        self.finish_seed(4, 303, machine="Modal")
         self.assertEqual((self.opened, (self.folder / "results").exists()), ([], False))
         scoring.add(self.folder, self.runs)
         scoring.add(self.folder, self.runs)            # Repeating is harmless.
@@ -232,14 +254,33 @@ class WholeTests(unittest.TestCase):
         self.assertEqual(self.order[-15:], [f"test {n}" for n in ["base-0", "official-0", *adapters]] + [f"dev {n}" for n in adapters] + ["test official-3"])
 
         found = read(self.folder / "report.json")
-        self.assertEqual(found["questions"], dict(asked=4, databases=2, expected=1145, left_out=4))
+        self.assertEqual(found["questions"], dict(asked=4, databases=2, expected=4, left_out={"the correct result is empty, NULL or 0": 2, "the correct query does not run": 2}))
         self.assertEqual({n: s for n, s in found["scores"].items() if n in ("base-0", "official-0", "official-3", "s301-grpo", "s303-self")},
                          {"base-0": 0, "official-0": 1, "official-3": 1, "s301-grpo": 1, "s303-self": 0})
         self.assertEqual((found["first"]["verdict"], found["first"]["grpo_minus_official"]["reached"]), ("learned", True))
         self.assertEqual((found["second"]["verdict"], found["second"]["guard"], found["guard_on_dev"]["questions"]), ("not confirmed", 0, 6))
+        self.assertEqual({n: r["machine"] for n, r in found["compute"]["runs"].items()}, {f"s{s}-{a}": dict(place=place, gpu="Tesla T4", cuda="12", python="3.12")
+                                                                                          for s, place in ((301, "Kaggle"), (302, "Kaggle"), (303, "Modal")) for a in full.ARMS})
         self.assertAlmostEqual(found["compute"]["runs"]["s301-self"]["hours"], (32 * 300 + 26 * 360) / 3600)
         self.assertAlmostEqual(found["compute"]["self_to_grpo"], (32 * 300 + 26 * 360) / (32 * 360))
-        self.assertEqual((found["reason_for_other_code"], found["approved"]), (None, full.approval()))
+        self.assertEqual((found["reason"], found["not_as_planned"], found["other_number_of_questions"], found["approved"]), (None, [], {}, full.approval()))
+        self.assertEqual(found["means"], dict(grpo=1, self=0))
+        suites = found["guard_on_dev"]
+        self.assertEqual((suites["scores_with_the_suites"]["s301-self"], suites["scores_on_one_database"]["s301-self"], suites["grpo_minus_self_on_one_database"]), (1, 1, 0))
+        self.assertNotIn("databases_left_out", suites)
+        # The report alone, in a new process that knows no folder of Spider, with a part of the official scores missing.
+        for path in (self.folder / "results/dev").glob("*/official-band.json"):
+            path.unlink()
+        with patch.dict(os.environ, SPIDER_DIR=str(self.root / "nowhere")):
+            self.assertEqual(scoring.report(self.folder), found)
+        # Two answers to one question are never merged.
+        extra = self.folder / "results/test/s301-self/batch-009.json"
+        again = read(self.folder / "results/test/s301-self/batch-001.json")["records"][:1]
+        again[0]["samples"][0]["reward"] = 1
+        extra.write_text(json.dumps(dict(records=again)))
+        with self.assertRaisesRegex(ValueError, "two answers"):
+            scoring.report(self.folder)
+        extra.unlink()
         self.assertEqual(read(self.folder / "results/test/official-3/settings.json")["examples"], ["train-0000"])
 
         # After the lock nothing may change.
@@ -252,8 +293,16 @@ class WholeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "s302-self changed"):
             self.score()
         weights.write_bytes(original)
-        (self.spider / "suites/band/more.sqlite").write_bytes(b"x")
-        with self.assertRaisesRegex(ValueError, "suites changed"):
+        config = self.folder / "adapters/s302-self/adapter_config.json"
+        original = config.read_bytes()
+        config.write_bytes(original + b" ")
+        with self.assertRaisesRegex(ValueError, "s302-self changed"):
+            self.score()
+        config.write_bytes(original)
+        with patch.object(scoring, "versions", dict), self.assertRaisesRegex(ValueError, "packages changed"):
+            self.score()
+        self.same_size(self.spider / "suites/band/band.sqlite")
+        with self.assertRaisesRegex(ValueError, "not the pinned ones"):
             self.score()
         self.assertEqual(len(self.opened), before)
 
@@ -264,7 +313,7 @@ class WholeTests(unittest.TestCase):
             self.finish_seed(number, seed, right=20 if seed == 302 else 150, steps=3 if seed == 302 else 26)                          # 3 passes over 20 episodes.
         scoring.add(self.folder, self.runs)
         with patch.object(full, "approval", lambda: "other"):
-            with self.assertRaisesRegex(ValueError, "Only --reason"):
+            with self.assertRaisesRegex(ValueError, "not those that were approved.*Only --reason"):
                 scoring.lock(self.folder)
             scoring.lock(self.folder, "a mistake in the report")
             self.breaks = CONFIG["last"]               # No rule needs this model, so both verdicts are there without it.
@@ -276,23 +325,125 @@ class WholeTests(unittest.TestCase):
         self.assertEqual((partial["not_finished"], found["not_finished"]), (["official-3"], []))
         self.assertEqual([partial[k] for k in ("first", "second", "questions")], [found[k] for k in ("first", "second", "questions")])
         self.assertEqual((found["second"]["verdict"], found["guard_on_dev"], set(self.opened)), ("equal", None, {"test"}))
-        self.assertEqual((found["reason_for_other_code"], found["code"]), ("a mistake in the report", "other"))
+        self.assertEqual((found["reason"], found["code"], len(found["not_as_planned"])), ("a mistake in the report", "other", 1))         # The limit of passes is planned.
+        cut = {n: (r["planned_updates"], r["cut_by_the_limit_of_passes"]) for n, r in found["compute"]["runs"].items() if n.endswith("self")}
+        self.assertEqual(cut, {"s301-self": (26, False), "s302-self": (3, True), "s303-self": (26, False)})
         self.assertFalse((self.folder / "results/dev").exists())
 
-    def test_a_wrong_number_of_updates_or_a_damaged_file(self):
+    def same_size(self, path):
+        """Change one byte."""
+        data = path.read_bytes()
+        path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+
+    def refused(self, message, call, *args):
+        with self.assertRaisesRegex(ValueError, message):
+            call(self.folder, *args)
+        self.assertFalse((self.folder / "test-opened.json").exists() or self.opened)
+
+    def test_only_the_right_and_whole_files_are_added(self):
         self.setup()
-        for number, seed in enumerate(PLAN["seeds"], 1):
-            self.finish_seed(number, seed, steps=25 if seed == 303 else 26)
-        path = self.runs / "part-1/output" / full.NAME / "s301-grpo/train/metrics.json"
-        original = path.read_text()
-        path.write_text(original + " ")
-        with self.assertRaisesRegex(ValueError, "damaged"):
-            scoring.add(self.folder, self.runs)
-        path.write_text(original)
+        first, second, _ = self.all_seeds()
+        kept = self.root / "kept"
+        shutil.copytree(first, kept)
+
+        def again():
+            shutil.rmtree(first)
+            shutil.copytree(kept, first)
+        grpo = first / "s301-grpo/train"
+        (first / pilot.FILES).unlink()                 # Without the list nothing is known about any file.
+        (grpo / "metrics.json").write_text(json.dumps(dict(steps=[dict(seconds=1)] * 32)))
         scoring.add(self.folder, self.runs)
-        with self.assertRaisesRegex(ValueError, "s303-self does not have 26 updates"):
-            scoring.lock(self.folder)
-        self.assertEqual(self.opened, [])
+        self.assertFalse((self.folder / "adapters/s301-grpo").exists())
+        self.refused("s301-grpo is missing", scoring.lock)
+        again()
+        (grpo / "failed.json").write_text(json.dumps(dict(error="x")))                       # The list does not have this file.
+        self.refused("failed.json is damaged, or not in files.json", scoring.add, self.runs)
+        again()
+        (grpo / "metrics.json").write_text("{}")
+        self.refused("metrics.json is damaged", scoring.add, self.runs)
+
+        other = second / "s302-grpo/train/adapter"
+        cases = (("other seed", lambda: [shutil.rmtree(grpo / "adapter"), shutil.copytree(other, grpo / "adapter")]),
+                 ("other phase, recipe", lambda: [shutil.rmtree(grpo), shutil.copytree(first / "s301-self/train", grpo)]),
+                 ("other start_sha256", lambda: (first / "s301-grpo/start/adapter_model.safetensors").write_text("x")),
+                 ("no adapter_config.json", lambda: (grpo / "adapter/adapter_config.json").unlink()),
+                 ("do not fit its updates", lambda: (grpo / "metrics.json").write_text(json.dumps(dict(steps=[dict(seconds=360)] * 31)))),
+                 ("have trained seed 302", lambda: (first / "full.json").write_text(json.dumps(dict(seed=302, approval=full.approval())))),
+                 ("other code than the approved one: sql_agent_train.py", lambda: (first / "full.json").write_text(
+                     json.dumps(dict(read(first / "full.json"), code=dict(full.hashes(), **{"sql_agent_train.py": "x"}))))),
+                 ("ran on Kaggle and on another machine", lambda: shutil.copytree(first, full.elsewhere(self.runs, 301) / full.NAME)),
+                 ("not sampled the questions", lambda: (first / "s301-self/rollouts/batch-032.json").unlink()),
+                 ("sampled with other settings", lambda: (first / "s301-self/rollouts/settings.json").write_text(json.dumps(dict(settings=PLAN["rollouts"], adapter=None, examples=[])))))
+        for message, change in cases:
+            with self.subTest(message):
+                again()
+                change()
+                self.listed(first)                     # The list fits the files, so only the identity can tell.
+                self.refused(message, scoring.add, self.runs)
+                shutil.rmtree(full.elsewhere(self.runs, 301), ignore_errors=True)
+        again()
+        scoring.add(self.folder, self.runs)
+        self.assertEqual(len(list((self.folder / "adapters").glob("s*-*"))), 6)
+
+    def test_everything_is_checked_before_the_test_is_opened(self):
+        """An adapter that does not load, a changed model and a changed database of the same size, and runs that are not as planned."""
+        self.setup()
+        self.all_seeds()
+        scoring.add(self.folder, self.runs)
+        adapter = self.folder / "adapters/s303-grpo"
+        original = {p.name: p.read_bytes() for p in adapter.iterdir()}
+
+        def edit(name, change):
+            value = json.loads(original[name])
+            change(value)
+            (adapter / name).write_text(json.dumps(value))
+            run = read(adapter / "run.json")
+            run["files"].update({p.name: checksum(p) for p in adapter.iterdir() if p.name != "run.json"})
+            (adapter / "run.json").write_text(json.dumps(run))
+        (adapter / "metrics.json").write_text("{}")
+        self.refused("files of s303-grpo have changed", scoring.lock)
+        edit("adapter_config.json", lambda c: c.update(r=4))
+        edit("metrics.json", lambda m: None)
+        self.refused("s303-grpo does not load", scoring.lock)
+        edit("adapter_config.json", lambda c: c.update(target_modules=["q_proj"]))
+        self.refused("s303-grpo does not load completely", scoring.lock)
+        edit("adapter_config.json", lambda c: None)
+        for path, message in ((self.spider / "data/database/music.sqlite", "not the pinned ones"), (self.root / "models/official/config.json", "not the pinned file")):
+            self.same_size(path)
+            self.refused(message, scoring.lock)
+            self.same_size(path)
+
+        run = read(adapter / "run.json")
+        (adapter / "run.json").write_text(json.dumps(dict(run, machine=dict(run["machine"], place="Colab"))))
+        self.refused("The arms of seed 303 ran on different machines. Only --reason", scoring.lock)
+        (adapter / "run.json").write_text(json.dumps(run))
+        edit("metrics.json", lambda m: m["steps"].pop())
+        edit("progress.json", lambda p: p.update(updates=31))
+        self.refused("s303-grpo has 31 of 32 updates. Only --reason", scoring.lock)
+        (adapter / "failed.json").write_text(json.dumps(dict(error="Nonfinite loss")))
+        edit("progress.json", lambda p: p.update(updates=31))
+        self.refused("s303-grpo failed: Nonfinite loss; s303-grpo has 31 of 32 updates", scoring.lock)
+        scoring.lock(self.folder, "the last weights count")
+        value = read(self.folder / "lock.json")
+        self.assertEqual((value["reason"], len(value["not_as_planned"])), ("the last weights count", 2))
+
+    def test_another_number_of_questions_stops_before_any_answer(self):
+        self.setup()
+        self.all_seeds()
+        config = read(self.root / "config.json")
+        (self.root / "config.json").write_text(json.dumps(dict(config, expected_questions=dict(test=5, dev=6))))
+        self.order, self.self_right = [], dict(test=2, dev=0)
+        scoring.add(self.folder, self.runs)
+        scoring.lock(self.folder)
+        for _ in range(2):
+            with self.assertRaisesRegex(ValueError, "has 4 questions and not 5. Nothing was scored"):
+                self.score()
+        self.assertEqual((self.order, list((self.folder / "results").rglob("batch-*"))), ([], []))
+        with self.assertRaisesRegex(ValueError, "Needs --reason"):
+            scoring.accept(self.folder, "test", None)
+        scoring.accept(self.folder, "test", "another SQLite")
+        self.score()
+        self.assertEqual(read(self.folder / "report.json")["other_number_of_questions"], dict(test=dict(questions=4, expected=5, reason="another SQLite")))
 
     def test_the_folder_does_not_need_the_repository(self):
         """Its copy of the code has the same hash, and other pinned files are refused."""

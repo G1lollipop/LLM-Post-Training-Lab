@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import random
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import numpy as np
 import torch
 
 from e10_data import checksum, read
@@ -35,8 +37,8 @@ PLAN = read(full.PLAN)
 
 def small(**own):
     plan = json.loads(json.dumps(PLAN))
-    plan["grpo"].update(updates=3, batch=2, sequences=8)
-    plan["rollouts"]["sequences"] = 8
+    plan["grpo"].update(updates=3, batch=2, sequences=4, group=2)
+    plan["rollouts"].update(sequences=4, group=2)
     plan["self"].update(dict(updates=3, batch=4), **own)
     plan["longest_episode"], plan["limits"]["stop_margin_seconds"] = 10 ** 6, 0
     return plan
@@ -177,10 +179,10 @@ class LaneTests(Database, Folders):
         asked = [json.loads(line)["id"] for p in sorted((grpo / "train").glob("rollout-*.jsonl")) for line in p.read_text(encoding="utf-8").splitlines()]
         batches = program.batches(own, "rollouts")
         self.assertEqual([r["id"] for b in batches for r in b["records"]], asked)
-        self.assertEqual({len(r["samples"]) for b in batches for r in b["records"]}, {4})
+        self.assertEqual({len(r["samples"]) for b in batches for r in b["records"]}, {2})
         settings = read(own / "rollouts/settings.json")
         self.assertEqual((settings["adapter"], settings["examples"], settings["temperature"]), (None, [], 0.8))
-        right = full.right_episodes(own, 4)
+        right = full.right_episodes(own, 2)
         samples = {f"{r['id']}#{k}": s for b in batches for r in b["records"] for k, s in enumerate(r["samples"])}
         self.assertEqual({e["id"] for e in right}, {k for k, s in samples.items() if s["reward"]})
         self.assertTrue(0 < len(right) < len(samples))
@@ -208,10 +210,10 @@ class LaneTests(Database, Folders):
 
     def test_few_or_no_right_episodes(self):
         run = self.play(self.folder(), "s301-self", chance=0)
-        self.assertEqual((read(run / "train/metrics.json")["steps"], full.right_episodes(run, 4)), ([], []))
+        self.assertEqual((read(run / "train/metrics.json")["steps"], full.right_episodes(run, 2)), ([], []))
         self.assertEqual(self.weights(run), checksum(run / "start/adapter_model.safetensors"))
         run = self.play(self.folder(), "s301-self", small(updates=9, batch=16), chance=.99)
-        self.assertEqual(len(read(run / "train/metrics.json")["steps"]), 3 * len(full.right_episodes(run, 4)) // 16)
+        self.assertEqual(len(read(run / "train/metrics.json")["steps"]), 3 * len(full.right_episodes(run, 2)) // 16)
 
     def test_a_training_that_fails_keeps_its_last_weights(self):
         real, calls = training.learn, []
@@ -229,6 +231,33 @@ class LaneTests(Database, Folders):
             self.play(store := self.folder(), "s301-grpo")                                  # From outside, so the next session goes on.
         self.assertFalse((store / "s301-grpo/train/failed.json").exists())
         self.weights(self.play(store, "s301-grpo"))
+
+    def test_the_memory_test_of_self_changes_nothing(self):
+        """Real passes of the tiny model. No optimizer exists, the random numbers go on as before, and the run ends with the same weights as without the test."""
+        run, states = self.whole("self"), lambda: (random.getstate(), np.random.get_state()[1].tolist(), torch.get_rng_state().tolist())
+        found, start = read(run / "memory.json"), run / "start/adapter_model.safetensors"
+        self.assertEqual(set(found), {"longest", "reserved_gib", "seconds"})
+        self.assertFalse((self.whole("grpo") / "memory.json").exists())
+        real, seen, before, weights = training.completion_loss, [], states(), checksum(start)
+
+        def loss(hidden, labels, *args):
+            seen.append((labels.shape[1], int((labels != -100).sum())))
+            return real(hidden, labels, *args)
+        task = dict(id="x", db_id="music", question="Number 1?", query="", sql={}, schema="")
+        with pilot.on_cpu(), patch.object(training, "completion_loss", loss), patch.object(torch.optim, "AdamW", side_effect=AssertionError), redirect_stdout(io.StringIO()) as printed:
+            full.memory_of_self(self.models / "base", run / "start", task, 900, small())
+        self.assertEqual((seen, states(), checksum(start)), ([(900, 512)], before, weights))
+        self.assertIn("reserved_gib", printed.getvalue())
+        with patch.object(full, "memory_of_self", lambda *_: {}):
+            self.assertEqual(self.weights(self.play(self.folder(), "s301-self")), self.weights(run))
+
+    def test_a_lack_of_memory_ends_self_before_the_sampling(self):
+        store = self.folder()
+        with patch.object(training, "hidden_states", side_effect=RuntimeError("CUDA out of memory. Tried to allocate")), self.assertRaisesRegex(SystemExit, "memory of this card is not enough"):
+            self.play(store, "s301-self")
+        self.assertEqual(sorted(p.name for p in (store / "s301-self").iterdir()), ["start"])
+        with patch.object(training, "hidden_states", side_effect=RuntimeError("another fault")), self.assertRaisesRegex(RuntimeError, "another fault"):
+            self.play(store, "s301-self")
 
     def test_an_episode_longer_than_the_tested_memory_stops_the_run(self):
         with self.assertRaisesRegex(ValueError, "tested the memory"):
@@ -257,7 +286,7 @@ class SessionTests(Folders):
             asked.append(options)
             (Path(options["store"]) / f"part-{len(asked)}.json").write_text("{}")
             return [0, 75]
-        options = lambda name, **more: dict(dict(store=str(folder / name / full.NAME), after=str(inputs), seed=301, hours=4.0, approval="x"), **more)
+        options = lambda name, **more: dict(dict(store=str(folder / name / full.NAME), after=str(inputs), seed=301, hours=4.0, approval="x", machine="here"), **more)
         with patch.object(sql_main, "session", fake):
             full.session(code, time.time() - 3600, options("first"))
             self.assertEqual((asked[0]["lanes"], asked[0]["program"], asked[0]["hours"]), ([["s301-grpo"], ["s301-self"]], "sql_hidden_full.py", 4.0))
@@ -272,7 +301,7 @@ class SessionTests(Folders):
             store = folder / "second" / full.NAME
             self.assertAlmostEqual(pilot.spent(store) / 3600, 1.1, 2)
             self.assertEqual(set(read(store / pilot.FILES)), {"full.json", "part-1.json", "part-2.json"})
-            for number, more in enumerate((dict(seed=302), dict(approval="y"))):
+            for number, more in enumerate((dict(seed=302), dict(approval="y"), dict(machine="there"))):
                 with self.assertRaises(ValueError):
                     full.session(code, time.time(), options(f"other-{number}", goes_on=True, **more))
             (code / "a.py").write_text("changed")
@@ -286,10 +315,12 @@ class SessionTests(Folders):
 
         def dies(tmp, began, options):
             time.sleep(0.2)
+            self.asked = options
             self.log, self.listed = read(store / "log.json"), (store / pilot.FILES).exists()
             return [0, 0]
         with patch.object(sql_main, "session", dies), patch.object(pilot, "LOG_SECONDS", 0.05):
-            full.session(code, time.time(), dict(store=str(store), after=str(code / "none"), seed=301, hours=1, approval="x"))
+            full.session(code, time.time(), dict(store=str(store), after=str(code / "none"), seed=301, hours=1, approval="x", machine="here", arms=["self"], until=5.0, inputs="files"))
+        self.assertEqual((self.asked["lanes"], self.asked["until"], self.asked["inputs"], read(store / "full.json")["machine"]), ([["s301-self"]], 5.0, "files", "here"))
         self.assertGreater(self.log[0]["seconds"], 0.05)
         self.assertEqual((self.log[0]["codes"], self.listed), (None, False))
 
@@ -310,6 +341,8 @@ class KernelTests(Folders):
             names = archive.namelist()
             archive.extractall(target / "code")
         self.assertEqual(len(names), len(set(names)))
+        code = {n: checksum(target / "code" / n) for n in names if n.endswith((".py", ".json"))}                # As a session writes them, and as the scoring compares them.
+        self.assertEqual(code, {n: full.hashes()[n] for n in code})
         code = "import sql_hidden_full as f, sql_hidden, sql_hidden_runner, sql_hidden_check, sql_agent_train, json; print(json.dumps(f.read(f.PLAN) == json.load(open(f.PLAN))))"
         done = subprocess.run([sys.executable, "-c", code], cwd=target / "code", env=dict(os.environ, PYTHONPATH="", CUDA_VISIBLE_DEVICES=""), capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "true"), done.stderr)
@@ -319,7 +352,7 @@ class StartTests(Folders):
     """All commands with a client that answers here. Every session is one folder `part-N`."""
 
     def setUp(self):
-        self.runs, self.api, self.hours, self.state = self.folder() / "runs", Kaggle(SimpleNamespace(version_number=1, error=None)), 30.0, "COMPLETE"
+        self.runs, self.api, self.hours, self.state = self.folder() / "runs", Kaggle(SimpleNamespace(version_number=1, error=None, invalid_kernel_sources=[])), 30.0, "COMPLETE"
         for target, value in (("e13_kaggle.quota", lambda api: dict(left=self.hours, refresh=0)), ("e13_kaggle.absent", lambda *_: True), ("sql_main_kaggle.state_of", lambda *_: self.state),
                               ("sql_hidden_full_kaggle.packed", lambda: b"stand-in")):      # KernelTests builds the real archive.
             self.enterContext(patch(target, value))
@@ -330,8 +363,8 @@ class StartTests(Folders):
         part = sorted(self.runs.glob("part-*"))[-1]
         return read(part / "claim.json"), read(part / "kernel-metadata.json"), (part / "kernel.py").read_text(encoding="utf-8")[-500:]
 
-    def output(self, seed, done=full.ARMS, seconds=3.5 * 3600, listed=True, damaged=None):
-        """The files that a session leaves, in a folder of the test."""
+    def output(self, seed, done=full.ARMS, seconds=3.5 * 3600, listed=True, damaged=None, updates=(0, 0), batches=0, codes=(0, 0)):
+        """The files that a session leaves, in a folder of the test. updates, batches: what is saved of `grpo` and `self`."""
         store = self.folder() / full.NAME
         for arm in full.ARMS:
             adapter = store / f"s{seed}-{arm}/train/adapter"
@@ -339,10 +372,18 @@ class StartTests(Folders):
             (adapter / "adapter_model.safetensors").write_text(f"{seed} {arm}")
             if arm in done:
                 (adapter / "progress.json").write_text(json.dumps(dict(adapter_sha256=checksum(adapter / "adapter_model.safetensors"))))
+        for arm, step in zip(full.ARMS, updates):
+            for at in range(1, step + 1):
+                (store / f"s{seed}-{arm}/train/state-{at:03}.pt").write_text("x")
+        (store / f"s{seed}-self/rollouts").mkdir()
+        for at in range(1, batches + 1):
+            (store / f"s{seed}-self/rollouts/batch-{at:03}.json").write_text('{"seconds": 1}')
         (store / "full.json").write_text(json.dumps(dict(seed=seed, approval=full.approval())))
+        for gpu in range(2):
+            (store / f"lane-{gpu}.log").write_text('{"step": 1, "seconds": 5, "tokens": 77}\n' + "old line\n" * 20 + f"RuntimeError: broken {gpu}\n")
         if listed:
             (store / pilot.FILES).write_text(json.dumps(pilot.contents(store)))
-        (store / "log.json").write_text(json.dumps([dict(seconds=seconds, codes=[0, 0])]))
+        (store / "log.json").write_text(json.dumps([dict(seconds=seconds, codes=codes)]))
         files = {p.relative_to(store).as_posix(): p.read_bytes() for p in store.rglob("*") if p.is_file()}
 
         def give(kernel, path, quiet, page_token, page_size):
@@ -391,6 +432,16 @@ class StartTests(Folders):
         kaggle.download(self.api, self.runs)
         self.assertEqual(self.start()[0]["seed"], 302)
 
+    def test_a_seed_without_its_list_of_files_is_not_finished(self):
+        """Both arms are there, but the session was cut off before it wrote the list. The scoring cannot check such files, so a short session writes it."""
+        self.start()
+        self.state = "ERROR"
+        self.output(301, listed=False)
+        kaggle.download(self.api, self.runs)
+        claim, _, script = self.start()
+        self.assertEqual(claim["seed"], 301)
+        self.assertIn("'goes_on': True", script)
+
     def test_a_session_without_results_counts_its_time(self):
         self.start()
         self.state = "ERROR"
@@ -426,15 +477,95 @@ class StartTests(Folders):
             self.start()
         self.hours = 6.3                               # What is left before the first reset.
         self.start()
-        self.output(301, done=(), seconds=10 * 3600)
+        self.output(301, done=(), seconds=10 * 3600, batches=1)
         kaggle.download(self.api, self.runs)
         self.hours = 30.0
         self.assertAlmostEqual(self.start()[0]["hours"], 2.7)                                # 6 minutes before the end that Kaggle forces.
         self.assertEqual(self.api.pushed[-1][0], str(round(2.8 * 3600)))
-        self.output(301, done=(), seconds=12.6 * 3600)
+        self.output(301, done=(), seconds=12.6 * 3600, batches=2)
         kaggle.download(self.api, self.runs)
         with self.assertRaisesRegex(ValueError, "approved hours are used up"):
             self.start()
+
+    def session(self, **more):
+        """Start one, and download what it leaves."""
+        found = self.start(**{k: more.pop(k) for k in ("reason",) if k in more})
+        self.output(301, **more)
+        kaggle.download(self.api, self.runs)
+        return found
+
+    def test_a_continuation_asks_only_for_the_rest(self):
+        self.session(done=("self",), updates=(31, 26), batches=32)
+        self.hours = 1.3                               # A whole session would need 4.5.
+        claim, _, _ = self.start()
+        self.assertAlmostEqual(claim["hours"], 4.15 - 3.4951 + 480 / 3600 + 378.2 / 3600, 3)                    # One update, the start and the same spare time.
+        self.assertEqual(self.api.pushed[-1][0], str(round((claim["hours"] + .1) * 3600)))
+
+    def test_saved_work_is_never_thrown_away(self):
+        """The next session takes the output with the most work. One that trained nothing is no input, but its time counts."""
+        self.state = "ERROR"
+        self.session(done=(), seconds=100, codes=None, listed=False)
+        _, meta, script = self.session(done=(), seconds=1000, updates=(3, 0), batches=3, codes=(9, 75))
+        self.assertEqual(meta["kernel_sources"], [])
+        self.assertIn("'goes_on': False, 'lost': 100", script)
+        second = read(self.runs / "part-2/kernel-metadata.json")["id"]
+        _, meta, _ = self.session(done=(), seconds=1200, updates=(3, 0), batches=4, codes=None, listed=False)   # Cut off, but with one more batch.
+        self.assertEqual(meta["kernel_sources"], [second])
+        third = read(self.runs / "part-3/kernel-metadata.json")["id"]
+        _, meta, _ = self.session(done=(), seconds=50, updates=(1, 0), codes=(75, 75), reason="x")              # Cut off while it copied the work before it.
+        self.assertEqual(meta["kernel_sources"], [third])
+        _, meta, script = self.start()
+        self.assertEqual(meta["kernel_sources"], [third])
+        self.assertIn("'goes_on': True, 'lost': 50", script)
+
+    def test_the_same_crash_twice_needs_a_reason(self):
+        self.session(done=(), updates=(4, 0), batches=5, codes=(1, 75), seconds=60)
+        self.session(done=(), updates=(5, 0), batches=6, codes=(1, 75), seconds=60)          # At another update.
+        self.session(done=(), updates=(5, 0), batches=7, codes=(1, 75), seconds=60)
+        with self.assertRaisesRegex(ValueError, "grpo crashed twice at the same place"):
+            self.start()
+        with self.assertRaisesRegex(ValueError, "--reason"):
+            self.start(reason=" ")
+        self.assertEqual(len(self.api.pushed), 3)
+        self.assertEqual(self.session(done=(), updates=(5, 0), batches=8, codes=(75, 75), seconds=60, reason="Kaggle had a fault")[0]["reason"], "Kaggle had a fault")
+        self.start()                                   # The last one did not crash.
+
+    def test_sessions_that_fail_before_the_arms_run_need_a_reason_too(self):
+        self.state = "ERROR"
+        for _ in range(2):
+            self.session(done=(), codes=None, seconds=60)
+        with self.assertRaisesRegex(ValueError, "grpo and self crashed twice"):
+            self.start()
+
+    def test_the_download_shows_how_the_arms_ended(self):
+        self.session(done=("self",), updates=(4, 0), batches=5, codes=(1, 0))
+        shown = self.printed.getvalue()
+        self.assertRegex(shown, "grpo: exit code 1, crashed(.|\n)*RuntimeError: broken 0(.|\n)*self: exit code 0, finished")
+        self.assertEqual((shown.count("old line"), "tokens" in shown, "broken 1" in shown), (14, False, False))
+        self.assertNotRegex(shown.lower(), "score|reward|right")
+
+    def test_a_seed_on_another_machine_is_left_out(self):
+        full.elsewhere(self.runs, 302).mkdir(parents=True)
+        self.session(updates=(32, 26), batches=32)
+        self.assertEqual(self.start()[0]["seed"], 303)
+        self.output(303)
+        kaggle.download(self.api, self.runs)
+        with self.assertRaisesRegex(ValueError, "run on another machine"):
+            self.start()
+
+    def test_two_starts_at_the_same_moment_do_not_train_a_seed_twice(self):
+        with patch("e13_kaggle.absent", lambda *_: full.elsewhere(self.runs, 301).mkdir() or True), self.assertRaisesRegex(ValueError, "just started on another machine"):
+            self.start()
+        self.assertEqual((self.api.pushed, list(self.runs.glob("part-*"))), ([], []))
+
+    def test_a_refused_input_is_said(self):
+        self.session(done=(), updates=(1, 0), codes=(75, 75))
+        self.api.answer = SimpleNamespace(version_number=1, error=None, invalid_kernel_sources=["x"])
+        with self.assertRaisesRegex(ValueError, "refused the output of the session before"):
+            self.start()
+        self.assertTrue((self.runs / "part-2/push.json").exists())
+        with self.assertRaisesRegex(ValueError, "use download"):
+            self.start()                               # It may still run.
 
     def test_an_unclear_answer_never_leads_to_a_second_session(self):
         self.api.answer, self.state = OSError("no answer"), None

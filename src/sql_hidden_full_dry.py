@@ -96,7 +96,7 @@ def play(folder, spider, number, goes_on):
         return sys.executable
     with patch.object(sql_main, "inputs_ready", ready):
         print("codes", full.session(code, time.time(), dict(store=str(folder / f"out-{number}" / full.NAME), after=str(folder / f"out-{number - 1}"), seed=SEED, goes_on=goes_on,
-                                                            hours=2, approval="rehearsal")), flush=True)
+                                                            hours=2, approval="rehearsal", machine="rehearsal")), flush=True)
 
 
 def start(folder, spider, number, goes_on, faults=None):

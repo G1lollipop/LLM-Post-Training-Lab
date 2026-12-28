@@ -1,8 +1,9 @@
 """Final scoring of the hidden-schema experiment on the owner's computer. Rules: HIDDEN_SCHEMA_PLAN.md, section 3. Settings: sql_hidden_score.json.
 
     python sql_hidden_score.py setup FOLDER --models DIR --spider DIR --evaluator DIR     Copies the code and checks every pinned file. Starts nothing
-    python sql_hidden_score.py add FOLDER RUNS                                            Copies the finished adapters from the folder of the Kaggle sessions
-    python sql_hidden_score.py lock FOLDER                                                Only when all seeds have both arms. Then the models are fixed
+    python sql_hidden_score.py add FOLDER RUNS                                            Copies the finished adapters from the folder of all sessions
+    python sql_hidden_score.py lock FOLDER [--reason TEXT]                                Only when all seeds have both arms. Then the models are fixed
+    python sql_hidden_score.py accept FOLDER test --reason TEXT                           Only if Spider test has another number of questions than expected
     python sql_hidden_score.py report FOLDER                                              The two verdicts, once everything is scored
 
 CONTINUE.cmd scores, and CONTINUE-HIDDEN.vbs does the same without a window and writes hidden.log. PAUSE.cmd ends it at any moment and frees the GPU.
@@ -13,6 +14,7 @@ test, because nothing else can change by it. Now the report has both verdicts, a
 comes last. No rule needs it, so the report does not wait for it.
 """
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
@@ -77,14 +79,20 @@ def names_of(plan, arm=None):
     return [f"s{seed}-{a}" for seed in plan["seeds"] for a in full.ARMS if arm in (None, a)]
 
 
-def data_files(spider):
-    """What the scores depend on, without looking into a question of dev or test: the hashes of the pinned files, and the name and size of every
-    database and suite. Hashing gigabytes at every start would take too long."""
+def check_data(spider):
+    """Every byte that the scores depend on, without reading a question of dev or test: the three files of Spider, all its databases and all suites."""
     spider, config = Path(spider), read(CONFIG)
     for name, sha256 in config["data_sha256"].items():
         check(checksum(spider / "data" / name) == sha256, f"{name} is not the pinned file of Spider")
-    files = sorted((p.relative_to(spider).as_posix(), p.stat().st_size) for part in ("data/database", "suites") for p in (spider / part).rglob("*.sqlite"))
-    return hashlib.sha256(json.dumps(files).encode()).hexdigest()
+    files = sorted((p.relative_to(spider).as_posix(), checksum(p)) for part in ("data/database", "suites") for p in (spider / part).rglob("*.sqlite"))
+    check(hashlib.sha256(json.dumps(files).encode()).hexdigest() == config["databases_sha256"], "The databases or the suites are not the pinned ones")
+
+
+def check_models(models):
+    import sql_agent_check as program
+    for name, model in read(program.PLAN)["models"].items():
+        for file, sha256 in model["files"].items():
+            check(checksum(Path(models) / name / file) == sha256, f"{file} is not the pinned file")
 
 
 def check_evaluator(folder):
@@ -94,14 +102,11 @@ def check_evaluator(folder):
 
 def setup(folder, models, spider, evaluator):
     """A folder of its own with a copy of the code. The models and the data are only read, where they are."""
-    import sql_agent_check as program
     folder = Path(folder).resolve()
     check(not folder.exists(), f"{folder} exists already")
-    for name, model in read(program.PLAN)["models"].items():
-        for file, sha256 in model["files"].items():
-            check(checksum(Path(models) / name / file) == sha256, f"{file} is not the pinned file")
+    check_models(models)
     check_evaluator(evaluator)
-    data_files(spider)
+    check_data(spider)
     (folder / "code").mkdir(parents=True)
     for name in full.files():
         shutil.copyfile(HERE / name, folder / "code" / name)
@@ -113,22 +118,50 @@ def setup(folder, models, spider, evaluator):
     print("Ready. Nothing was started.")
 
 
-def add(folder, runs):
-    """Copy both adapters of every finished seed once, with their measurements. Checks the hashes that the session has written."""
+def stores_of(runs):
+    """{seed: the output of its sessions}, if both arms are finished. From Kaggle, or from the folder of a seed that ran on another machine."""
     from sql_hidden_full_kaggle import progress
-    folder, plan = Path(folder), read(full.PLAN)
+    found = {}
     for seed, state in progress(runs).items():
-        if not state["finished"]:
-            continue
-        store, listed = state["part"] / "output" / full.NAME, state["part"] / "output" / full.NAME / FILES
-        listed = read(listed) if listed.exists() else {}
-        for name in (f"s{seed}-{arm}" for arm in full.ARMS):
+        other = full.elsewhere(runs, seed) / full.NAME
+        ready = [state["part"] / "output" / full.NAME] if state["finished"] else []
+        if (other / FILES).exists() and all(full.finished(other / f"s{seed}-{arm}") for arm in full.ARMS):
+            ready.append(other)
+        check(len(ready) < 2, f"Seed {seed} ran on Kaggle and on another machine")
+        found.update({seed: store for store in ready})
+    return found
+
+
+def add(folder, runs):
+    """Copy both adapters of every finished seed once, with their measurements. Every file must be in the list that the session has written, and every run
+    must be the one of this seed and arm, trained by the approved code on any machine. What `self` had to learn follows from its rollouts."""
+    from e10_data import order_hash
+    from sql_agent_check import ids_hash
+    folder, plan = Path(folder), read(full.PLAN)
+    base = Path(read(folder / "paths.json")["models"]) / "base"
+    code = full.hashes()
+    for seed, store in stores_of(runs).items():
+        listed, session, own = read(store / FILES), read(store / "full.json"), store / f"s{seed}-self"
+        for path in (p for n in names_of(dict(seeds=[seed])) for p in (store / n).rglob("*") if p.is_file()):
+            name = path.relative_to(store).as_posix()
+            check(listed.get(name) == checksum(path), f"{name} is damaged, or not in {FILES}. Repeat the download")
+        check(session["seed"] == seed, f"The sessions of seed {seed} have trained seed {session['seed']}")
+        if session["approval"] == full.approval():     # Otherwise `lock` needs a reason.
+            other = [n for n in code if session["code"].get(n, code[n]) != code[n]]
+            check("sql_agent_train.py" in session["code"] and not other, f"Seed {seed} was trained with other code than the approved one: {', '.join(other)}")
+        batches, sampled = [read(p) for p in sorted((own / "rollouts").glob("batch-*.json"))], read(own / "rollouts/settings.json")
+        asked = [r["id"] for b in batches for r in b["records"]]
+        check(ids_hash([dict(id=i) for i in asked]) == plan["questions_sha256"][str(seed)], f"s{seed}-self has not sampled the questions of this seed")
+        check((sampled["settings"], sampled["adapter"], sampled["examples"]) == (dict(plan["rollouts"], seed=seed), None, []), f"s{seed}-self was sampled with other settings")
+        right = full.right_episodes(own, plan["rollouts"]["group"])
+        for arm, order in (("grpo", asked), ("self", [t["id"] for t in full.supervised(plan, seed, right)[0]])):
+            name = f"s{seed}-{arm}"
             target, train = folder / "adapters" / name, store / name / "train"
+            machine = read(train / "environment.json")
             wanted = [p for p in (*(train / "adapter").iterdir(), *(train / f"{n}.json" for n in ("metrics", "failed", "replays"))) if p.exists()]
-            check(all(listed.get(p.relative_to(store).as_posix(), checksum(p)) == checksum(p) for p in wanted), f"A file of {name} is damaged. Repeat the download")
-            batches = [read(p) for p in sorted((store / name / "rollouts").glob("batch-*.json"))]
-            run = dict(seed=seed, approval=read(store / "full.json")["approval"], sampled_batches=len(batches), sampling_seconds=sum(b["seconds"] for b in batches),
-                       right_episodes=sum(s["reward"] for b in batches for r in b["records"] for s in r["samples"]) if batches else None)
+            run = dict(approval=session["approval"], machine=dict(place=session["machine"], **{k: machine[k] for k in ("gpu", "cuda", "python", "versions")}), order_sha256=order_hash(order), start_sha256=checksum(store / name / "start/adapter_model.safetensors"),
+                       sampling_seconds=sum(b["seconds"] for b in batches) if arm == "self" else 0, right_episodes=len(right) if arm == "self" else None,
+                       files={p.name: checksum(p) for p in wanted})
             if not target.exists():
                 check(not (folder / "lock.json").exists(), "The models are locked. No run may be added")
                 part = target.with_suffix(".part")
@@ -137,39 +170,90 @@ def add(folder, runs):
                 for path in wanted:
                     shutil.copyfile(path, part / path.name)
                 freeze(part / "run.json", run)
+                whole_run(part, plan, name, base)
                 part.replace(target)
                 print("Added", name)
-            check(read(target / "run.json") == run and all(checksum(target / p.name) == checksum(p) for p in wanted), f"{name} differs from the copy that is already here")
+            check(read(target / "run.json") == run, f"{name} differs from the copy that is already here")
 
 
-def whole_run(folder, plan, name):
-    """The adapter is complete, and has the updates that the rules give it. Only a run whose training failed may have fewer."""
-    path, arm = folder / "adapters" / name, name.split("-")[1]
-    check((path / "progress.json").exists(), f"{name} is missing. Spider test stays closed until every seed has both arms")
-    check(read(path / "progress.json")["adapter_sha256"] == checksum(path / "adapter_model.safetensors"), f"The adapter of {name} is not whole")
-    run, own = read(path / "run.json"), plan["self"]
-    wanted = plan["grpo"]["updates"] if arm == "grpo" else min(own["updates"], plan["passes"] * run["right_episodes"] // own["batch"])
-    check(arm == "grpo" or run["sampled_batches"] == plan["grpo"]["updates"], f"{name} has not sampled all questions")
-    check((path / "failed.json").exists() or len(read(path / "metrics.json")["steps"]) == wanted, f"{name} does not have {wanted} updates")
-    return run
+def planned(plan, name, run):
+    """The recipe of a run. Few right episodes give `self` fewer updates by the limit of the passes."""
+    seed, arm = full.split(name)
+    return plan["grpo"] if arm == "grpo" else full.supervised(plan, seed, list(range(run["right_episodes"])))[1]
+
+
+def whole_run(path, plan, name, base):
+    """This is the run of this seed and arm, complete and unchanged. Returns what was not as planned, which only a written reason can accept."""
+    import sql_hidden
+    from sql_agent import MAX_NEW
+    check((path / "run.json").exists(), f"{name} is missing. Spider test stays closed until every seed has both arms")
+    (seed, arm), run = full.split(name), read(path / "run.json")
+    check({p.name: checksum(p) for p in path.iterdir() if p.name != "run.json"} == run["files"], f"The files of {name} have changed")
+    lost = {"adapter_config.json", "adapter_model.safetensors", "progress.json", "metrics.json"} - set(run["files"])
+    check(not lost, f"{name} has no {', '.join(sorted(lost))}")
+    progress, steps, recipe = read(path / "progress.json"), len(read(path / "metrics.json")["steps"]), planned(plan, name, run)
+    settings, expected = progress["settings"], dict(
+        phase=dict(grpo="grpo", self="more")[arm], seed=seed, recipe=recipe, limits=[sql_hidden.MAX_CALLS, MAX_NEW], order_sha256=run["order_sha256"], start_sha256=run["start_sha256"],
+        model_sha256=checksum(base / "config.json"))
+    wrong = [k for k, v in expected.items() if settings.get(k) != v]
+    check(not wrong, f"{name} is not the run of this seed and arm: other {', '.join(wrong)}")
+    check(progress["adapter_sha256"] == run["files"]["adapter_model.safetensors"], f"The adapter of {name} is not whole")
+    check(progress["updates"] == steps <= recipe["updates"], f"The measurements of {name} do not fit its updates")
+    failed = read(path / "failed.json")["error"] if "failed.json" in run["files"] else None
+    return [f"{name} failed: {failed}"] * bool(failed) + [f"{name} has {steps} of {recipe['updates']} updates"] * (steps < recipe["updates"])
+
+
+def check_loading(folder, names, base):
+    """Load every adapter on the CPU and find its weights again. An error here costs nothing. After the test is open, it would come too late."""
+    from peft import PeftModel, get_peft_model_state_dict
+    from safetensors.torch import load_file
+    import torch
+    from sql_train import load_base
+    model = load_base(base)[1]
+    for name in names:
+        path, how = str(folder / "adapters" / name), dict(adapter_name=name, local_files_only=True, torch_device="cpu")
+        try:
+            if isinstance(model, PeftModel):
+                model.load_adapter(path, **how)
+            else:
+                model = PeftModel.from_pretrained(model, path, **how)
+            saved, found = load_file(f"{path}/adapter_model.safetensors"), get_peft_model_state_dict(model, adapter_name=name, save_embedding_layers=False)
+        except Exception as error:                     # Of any kind, from peft and its files.
+            raise ValueError(f"{name} does not load: {str(error)[:300]}") from error
+        check(saved and saved.keys() == found.keys() and all(torch.equal(saved[k].float(), found[k].float()) for k in saved), f"{name} does not load completely")
+
+
+def versions():
+    """Of the packages that sql_baselines.py does not note."""
+    from importlib.metadata import version
+    import sqlite3
+    return dict({n: version(n) for n in ("peft", "accelerate", "sqlparse")}, sqlite=sqlite3.sqlite_version)
 
 
 def lock(folder, reason=None):
-    """Fix the models, the data and the code. Only then Spider test may be opened."""
+    """Fix the models, the data and the code. Everything that can be checked is checked here, because only then Spider test may be opened, and only once."""
     folder, plan = Path(folder).resolve(), read(full.PLAN)
-    paths, runs = read(folder / "paths.json"), [whole_run(folder, plan, name) for name in names_of(plan)]
-    trained = {r["approval"] for r in runs}
+    paths, names = read(folder / "paths.json"), names_of(plan)
+    base = Path(paths["models"]) / "base"
+    unplanned = [text for name in names for text in whole_run(folder / "adapters" / name, plan, name, base)]
+    runs = {name: read(folder / "adapters" / name / "run.json") for name in names}
+    unplanned += [f"The arms of seed {s} ran on different machines" for s in plan["seeds"] if runs[f"s{s}-grpo"]["machine"] != runs[f"s{s}-self"]["machine"]]
+    trained = {run["approval"] for run in runs.values()}
     check(len(trained) == 1, "The runs were trained with different plans or code")
-    changed = trained != {full.approval()}
-    check(not changed or reason, "This code or these rules are not those that were approved before the training. Only --reason TEXT can go on, and the report will show it")
+    if trained != {full.approval()}:
+        unplanned.append("This code or these rules are not those that were approved before the training")
+    check(not unplanned or reason, f"Not as planned: {'; '.join(unplanned)}. Only --reason TEXT can go on, and the report will show it")
     check_evaluator(paths["evaluator"])
     try:                                               # Now, and not after the test was opened. The evaluator needs the package sqlparse.
         from spider_check import official
         official(Path(paths["evaluator"]))
     except ImportError as error:
         raise ValueError(f"The official evaluator does not load: {error}") from error
-    freeze(folder / "lock.json", dict(approved=trained.pop(), code=full.approval(), reason_for_other_code=reason if changed else None, data=data_files(paths["spider"]),
-                                      adapters={n: checksum(folder / "adapters" / n / "adapter_model.safetensors") for n in names_of(plan)}))
+    check_data(paths["spider"])
+    check_models(paths["models"])
+    check_loading(folder, names, base)
+    freeze(folder / "lock.json", dict(approved=trained.pop(), code=full.approval(), not_as_planned=unplanned, reason=reason if unplanned else None, versions=versions(),
+                                      adapters={n: run["files"] for n, run in runs.items()}))
     print("Locked. CONTINUE.cmd or CONTINUE-HIDDEN.vbs now opens Spider test.")
 
 
@@ -179,11 +263,12 @@ def locked(folder):
         raise PermissionError("Spider test and dev stay closed until all models are complete and locked")
     value, paths = read(path), read(Path(folder) / "paths.json")
     check(value["code"] == full.approval(), "The code or the rules changed after the lock")
+    check(value["versions"] == versions(), "The packages changed after the lock")
     check(list(value["adapters"]) == names_of(read(full.PLAN)), "The lock does not have all models")
-    for name, sha256 in value["adapters"].items():
-        check(checksum(Path(folder) / "adapters" / name / "adapter_model.safetensors") == sha256, f"{name} changed after the lock")
+    for name, files in value["adapters"].items():
+        check(all(checksum(Path(folder) / "adapters" / name / n) == sha256 for n, sha256 in files.items()), f"{name} changed after the lock")
     check_evaluator(paths["evaluator"])
-    check(value["data"] == data_files(paths["spider"]), "The databases or the suites changed after the lock")
+    check_data(paths["spider"])
     return value
 
 
@@ -210,8 +295,18 @@ def questions(folder, split, runner):
             left[item["id"]] = "the correct result is empty, NULL or 0"
         else:
             tasks.append(task)
-    freeze(Path(folder) / f"{split}-questions.json", dict(questions=[t["id"] for t in tasks], left_out=left, databases=len({t["db_id"] for t in tasks}), expected=config["expected_questions"][split]))
+    expected, accepted = config["expected_questions"][split], Path(folder) / f"{split}-count.json"
+    freeze(Path(folder) / f"{split}-questions.json", dict(questions=[t["id"] for t in tasks], left_out=left, databases=len({t["db_id"] for t in tasks}), expected=expected))
+    check(len(tasks) == expected or accepted.exists(), f"Spider {split} has {len(tasks)} questions and not {expected}. Nothing was scored. {split}-questions.json says what was left out. "
+                                                       f"Only `accept` with --reason TEXT can go on, and the report will show it")
     return tasks
+
+
+def accept(folder, split, reason):
+    """Go on with another number of questions than expected. Written before any answer on them is there."""
+    found = read(Path(folder) / f"{split}-questions.json")
+    check(reason and len(found["questions"]) != found["expected"], "Needs --reason TEXT, and only another number of questions needs it")
+    freeze(Path(folder) / f"{split}-count.json", dict(questions=len(found["questions"]), expected=found["expected"], reason=reason))
 
 
 # ---- Scoring ----
@@ -253,7 +348,9 @@ def score(folder, need_gpu=True):
 def records_of(folder, split, name):
     """The answers of one model, one for each question. Fails if one is missing."""
     asked = read(Path(folder) / f"{split}-questions.json")["questions"]
-    found = {r["id"]: r for p in (Path(folder) / "results" / split / name).glob("batch-*.json") for r in read(p)["records"]}
+    records = [r for p in (Path(folder) / "results" / split / name).glob("batch-*.json") for r in read(p)["records"]]
+    found = {r["id"]: r for r in records}
+    check(len(found) == len(records), f"{split} {name} has two answers to one question")
     check(sorted(found) == sorted(asked), f"Not finished: {split} {name}")
     return [found[i] for i in sorted(asked)]
 
@@ -270,11 +367,11 @@ def rows_of(table, arm):
 
 
 def official_scores(folder, name):
-    """{question: [right, databases left out, 1 if the official parser cannot read the query]} on dev. Saved for each database, because the suites are large."""
+    """{question: [right, unused, 1 if the official parser cannot read the query]} on dev. Saved for each database, because the suites are large."""
     from spider_check import Remember, official
     from spider_sql import FINAL_ROWS, Runner
     import spider_data
-    from sql_main_score import official_right
+    from sql_main_score import official_right, spider_dir
     folder, found, by_database = Path(folder), {}, {}
     for record in records_of(folder, "dev", name):
         by_database.setdefault(record["db_id"], []).append(record)
@@ -282,15 +379,17 @@ def official_scores(folder, name):
     if missing:
         locked(folder)
         paths = read(folder / "paths.json")
-        rule, items = official(Path(paths["evaluator"])), {x["id"]: x for x in spider_data.load("dev", final_evaluation=True)}
+        with spider_dir(paths["spider"]):
+            rule, items = official(Path(paths["evaluator"])), {x["id"]: x for x in spider_data.load("dev", final_evaluation=True)}
         with Runner(max_rows=FINAL_ROWS) as process:
             for db, rows in missing.items():
                 suite, runner = sorted((Path(paths["spider"]) / "suites" / db).glob("*.sqlite")), Remember(process)
                 check(suite, f"No official test suite for {db}")
                 local.durable_json(folder / f"results/dev/{name}/official-{db}.json", {r["id"]: official_right(rule, runner, items[r["id"]], r["samples"][0], suite) for r in rows})
         print("Official suites:", name, flush=True)
-    for db in by_database:
-        found.update(read(folder / f"results/dev/{name}/official-{db}.json"))
+    for db, rows in by_database.items():
+        found.update(saved := read(folder / f"results/dev/{name}/official-{db}.json"))
+        check(saved.keys() == {r["id"] for r in rows}, f"official-{db}.json of {name} has other questions")
     return found
 
 
@@ -308,8 +407,10 @@ def compute(folder, plan):
     for name in names_of(plan):
         path = Path(folder) / "adapters" / name
         run, steps = read(path / "run.json"), read(path / "metrics.json")["steps"]
+        wanted = planned(plan, name, run)["updates"]
         moves = read(path / "replays.json") if (path / "replays.json").exists() else []
-        found[name] = dict(hours=(run["sampling_seconds"] + sum(s["seconds"] for s in steps)) / 3600, updates=len(steps), right_episodes=run["right_episodes"],
+        found[name] = dict(machine={k: v for k, v in run["machine"].items() if k != "versions"}, hours=(run["sampling_seconds"] + sum(s["seconds"] for s in steps)) / 3600, updates=len(steps), planned_updates=wanted, right_episodes=run["right_episodes"],
+                           cut_by_the_limit_of_passes=wanted < plan[full.split(name)[1]]["updates"],
                            failed=read(path / "failed.json")["error"] if (path / "failed.json").exists() else None, moves=len(moves), moves_without_a_check=sum(m["gap"] is None for m in moves))
     total = {arm: sum(found[n]["hours"] for n in names_of(plan, arm)) for arm in full.ARMS}
     return dict(runs=found, hours=total, self_to_grpo=total["self"] / total["grpo"] if total["grpo"] else None)
@@ -327,7 +428,10 @@ def report(folder):
         ids = sorted(official[names_of(plan)[0]])
         dev = {n: [rows[i][0] for i in ids] for n, rows in official.items()}
         guard = mean_difference(rows_of(dev, "grpo"), rows_of(dev, "self"))
-        suites = dict(questions=len(ids), scores={n: sum(r) / len(r) for n, r in dev.items()}, databases_left_out={n: sum(x[1] for x in r.values()) for n, r in official.items()},
+        mean = lambda some: {n: sum(r) / len(r) for n, r in some.items()}
+        single = {n: [r["samples"][0]["reward"] for r in records_of(folder, "dev", n)] for n in dev}
+        suites = dict(questions=len(ids), scores_with_the_suites=mean(dev), scores_on_one_database=mean(single),
+                      grpo_minus_self_on_one_database=mean_difference(rows_of(single, "grpo"), rows_of(single, "self")),
                       not_read_by_the_official_parser={n: sum(x[2] for x in r.values()) for n, r in official.items()})
     records = {n: records_of(folder, "test", n) for n in table}
     try:
@@ -338,13 +442,13 @@ def report(folder):
     first = first_result(grpo, table["base-0"], table["official-0"], databases, rules)
     without = mean_difference(rows_of(ended, "grpo"), [ended["base-0"]])
     first["gain_of_the_last_query"], first["gain_by_ending_in_time"] = without, first["grpo_minus_base"]["delta"] - without
-    opened = read(folder / "test-questions.json")
+    opened, counts = read(folder / "test-questions.json"), {s: read(p) for s in ("test", "dev") if (p := folder / f"{s}-count.json").exists()}
     result = dict(
-        not_finished=[] if config["last"] in records else [config["last"]], first=first, second=second_result(grpo, own, databases, rules, guard), guard_on_dev=suites, rules=rules, seeds=plan["seeds"],
-        questions=dict(asked=len(databases), databases=opened["databases"], expected=opened["expected"], left_out=len(opened["left_out"])),
+        not_as_planned=value["not_as_planned"], reason=value["reason"], other_number_of_questions=counts, not_finished=[] if config["last"] in records else [config["last"]], first=first, second=second_result(grpo, own, databases, rules, guard), guard_on_dev=suites, rules=rules, seeds=plan["seeds"],
+        questions=dict(asked=len(databases), databases=opened["databases"], expected=opened["expected"], left_out=dict(Counter(opened["left_out"].values()))),
         judge="one database for each question of Spider test, greedy", scores={n: sum(r["samples"][0]["reward"] for r in rows) / len(rows) for n, rows in records.items()},
-        compute=compute(folder, plan), approved=value["approved"], code=value["code"], reason_for_other_code=value["reason_for_other_code"],
-        details={n: {k: v for k, v in sql_hidden.summary(rows).items() if k in ("last_query_right", "statuses", "called", "invalid", "tokens", "lookups")} for n, rows in records.items()})
+        means={arm: sum(map(sum, rows)) / sum(map(len, rows)) for arm, rows in (("grpo", grpo), ("self", own))}, compute=compute(folder, plan), approved=value["approved"], code=value["code"],
+        details={n: {k: v for k, v in sql_hidden.summary(rows).items() if k in ("last_query_right", "statuses", "called", "invalid", "tokens", "lookups", "undecided", "right_copied", "no_table", "failed_queries")} for n, rows in records.items()})
     local.durable_json(folder / "report.json", result)
     print(json.dumps({k: v for k, v in result.items() if k != "details"}, indent=1))
     return result
@@ -352,12 +456,12 @@ def report(folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=("setup", "add", "lock", "run", "pause", "report"))
+    parser.add_argument("action", choices=("setup", "add", "lock", "accept", "run", "pause", "report"))
     parser.add_argument("folder", type=Path)
-    parser.add_argument("runs", type=Path, nargs="?", help="For add: the folder of the Kaggle sessions")
+    parser.add_argument("what", nargs="?", help="For add: the folder of the Kaggle sessions. For accept: test or dev")
     for option in ("--models", "--spider", "--evaluator"):
         parser.add_argument(option, type=Path)
-    parser.add_argument("--reason", help="For lock: why the code differs from the approved one")
+    parser.add_argument("--reason", help="For lock and accept: why it goes on although something is not as planned")
     args = parser.parse_args()
     if args.action in ("run", "pause"):
         sys.exit(local.run(args.folder, score) if args.action == "run" else local.pause(args.folder))
@@ -365,8 +469,10 @@ if __name__ == "__main__":
     if args.action == "setup":
         setup(args.folder, args.models, args.spider, args.evaluator)
     elif args.action == "add":
-        add(args.folder, args.runs)
+        add(args.folder, args.what)
     elif args.action == "lock":
         lock(args.folder, args.reason)
+    elif args.action == "accept":
+        accept(args.folder, args.what, args.reason)
     else:
         report(args.folder)

@@ -32,9 +32,9 @@ A *guess* reads a table that was never described. The rows have different questi
 | **`self`**, the control | 2B-Base answers **the same 256 questions, equally often, with the same prompt.** Then supervised training on its own right episodes: **26 updates of 16 episodes,** rate 1e-4 |
 | References, untrained | 2B-Base with the same prompt. Official 2B with 0 and with 3 examples |
 
-- **Compute rule:** `self` gets the T4 time of `grpo`, but passes over its right episodes at most 3 times. From the times of the pilot, `grpo` takes 12,100 s and the sampling of `self` 10,500 s. 26 updates fit into the 1,600 s that are left (about 1,595 s, 1.8 passes). With fewer than 139 right episodes the limit of 3 passes cuts the updates. The real times are reported.
+- **Compute rule:** `self` gets the T4 time of `grpo`, but passes over its right episodes at most 3 times. From the times of the pilot, `grpo` takes 12,100 s and the sampling of `self` 10,500 s. 26 updates fit into the 1,600 s that are left (about 1,595 s, 2.2 passes at the 19% right answers of the untrained model). With fewer than 139 right episodes the limit of 3 passes cuts the updates. The real times are reported.
 - **The size of an update of `self` was missing in this plan. It was chosen after the pilot and before the full run, and was not tuned.** 13 updates of 32 episodes would cost the same. 26 of 16 give the control twice as many steps, because an undertrained control would flatter `grpo`. The main experiment only used 32, with no sign of trouble. **A reviewer should look at this choice.**
-- **Questions:** each seed has its own 256 different queries. None was used by the pilot or by the table in section 1.
+- **Questions:** each seed has its own 256 different queries. None was used by the pilot or by the table in section 1. The pilot took at most 2 questions per database, but the full run draws at random (up to 15 per database).
 - **Optional later:** an arm trained on correct queries (about 2 T4 hours). It gets its own comparison and changes no verdict below.
 
 ## 3. Final test and the two verdicts, fixed before anything runs
@@ -104,7 +104,7 @@ The base case is a wide spread, twice that of `grpo` minus `same` in the main ex
 - **Training:** one session for each seed, both arms side by side on the two T4s. By the compute rule both take the same time, so no other packing is faster. Expected 3.5 hours, planned end after 4.15, hard limit 4.25. **All sessions together: about 10.5 Kaggle hours, never more than 12.8. With the pilot at most 15.**
 - **Every update is saved.** A session that breaks off goes on from there, and first repeats the last update to check the machine. Only one session can exist at a time. The commands show progress and times, but no score, so no result of a seed can change a later one.
 - **Scoring on the local card: 20 to 29 hours** (9 models, 7 to 10 s per question). The guard adds 7 to 9, only if needed. The official 2B with 3 examples is needed by no rule and runs last. It can be paused at any moment.
-- **Spider test stays closed until all 6 trained models are complete and locked.** One approval hash covers the settings and the code of the training, the scoring and the two verdicts. Other code needs a written reason, which the report shows.
+- **Spider test stays closed until all 6 trained models are complete and locked.** One approval hash covers the settings and the code of the training, the scoring and the two verdicts. Other code, a failed run or another number of test questions needs a written reason, which the report shows.
 
 | | |
 |---|---|
