@@ -1,0 +1,27 @@
+{
+ "experiment": "Full run of the hidden-schema experiment: GRPO and self-training from Qwen3.5-2B-Base with a prompt only, 0 examples",
+ "status": "Proposal. Starts only with the owner's yes to the approval hash, which covers this file, sql_hidden_score.json and all code of the training and the scoring",
+ "card": "T4",
+ "seeds": [301, 302, 303],
+ "salt": "sql-hidden-full",
+ "longest_episode": 4400,
+ "grpo": {"updates": 32, "batch": 8, "group": 4, "lr": 3e-05, "temperature": 0.8, "sequences": 32, "dtype": "float32"},
+ "rollouts": {"sequences": 32, "group": 4, "temperature": 0.8, "dtype": "float32"},
+ "self": {"updates": 26, "batch": 16, "lr": 0.0001, "dtype": "float32"},
+ "passes": 3,
+ "pilot_times": {
+  "note": "Seconds on a T4, measured in the pilot with 0 examples. They fix the number of updates of `self`: what is left of the time of `grpo` after the sampling. The times of the full run change nothing",
+  "grpo_update": 378.2,
+  "sampling_of_8_questions": 328.2,
+  "training_of_1000_tokens": 3.98,
+  "right_episode_tokens": 942,
+  "start": 480
+ },
+ "questions_sha256": {
+  "301": "74737ce8e9adeb4d7c1edb69a9a79eeabdcc57c841d80dc8febcbc9a0458ce79",
+  "302": "f2cf0f91c941ebd7e14467e7bd4bd269aa9969d818bbb6c921cddb33c3a20971",
+  "303": "e9ac66c79274de3f4a57b3b4f5085830e0837f164062651cb0b4e3792d2d45e2"
+ },
+ "limits": {"hours": 4.15, "hard_seconds": 15300, "all_hours": 12.8, "stop_margin_seconds": 480},
+ "replay_tolerance": 0.02
+}
