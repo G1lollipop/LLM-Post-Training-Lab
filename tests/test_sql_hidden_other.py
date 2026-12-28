@@ -29,23 +29,36 @@ from tests.test_sql_main import FakeColab
 SEED = 302
 
 
+def put(path, text):
+    """Whole or not at all, as the real session writes. Windows refuses it while another thread reads the file."""
+    part = path.with_name(path.name + ".tmp")
+    part.write_text(text)
+    for _ in range(100):
+        try:
+            part.replace(path)
+            return
+        except PermissionError:
+            time.sleep(0.02)
+    raise PermissionError(path)
+
+
 def leave(store, arm, updates=26, done=True, batches=32, machine="Colab", seed=SEED):
     """What a session with one arm leaves."""
     store, run = Path(store), Path(store) / f"s{seed}-{arm}"
     (run / "train/adapter").mkdir(parents=True, exist_ok=True)
-    (store / "full.json").write_text(json.dumps(dict(seed=seed, approval="x", machine=machine, code={})))
+    put(store / "full.json", json.dumps(dict(seed=seed, approval="x", machine=machine, code={})))
     if arm == "self":
         (run / "rollouts").mkdir(exist_ok=True)
         for at in range(1, batches + 1):
-            (run / f"rollouts/batch-{at:03}.json").write_text('{"seconds": 1}')
+            put(run / f"rollouts/batch-{at:03}.json", '{"seconds": 1}')
     for at in range(max(1, updates - 1), updates + 1):
-        (run / f"train/state-{at:03}.pt").write_text(str(at))
+        put(run / f"train/state-{at:03}.pt", str(at))
     if done:
-        (run / "train/adapter/adapter_model.safetensors").write_text(arm)
-        (run / "train/adapter/README.md").write_text("text")
-        (run / "train/adapter/progress.json").write_text(json.dumps(dict(adapter_sha256=checksum(run / "train/adapter/adapter_model.safetensors"))))
-    (store / "log.json").write_text(json.dumps([dict(seconds=60, codes=[0 if done else 75])]))
-    (store / pilot.FILES).write_text(json.dumps(pilot.contents(store)))
+        put(run / "train/adapter/adapter_model.safetensors", arm)
+        put(run / "train/adapter/README.md", "text")
+        put(run / "train/adapter/progress.json", json.dumps(dict(adapter_sha256=checksum(run / "train/adapter/adapter_model.safetensors"))))
+    put(store / "log.json", json.dumps([dict(seconds=60, codes=[0 if done else 75])]))
+    put(store / pilot.FILES, json.dumps(pilot.contents(store)))
 
 
 class Folders(unittest.TestCase):
@@ -158,7 +171,7 @@ class ColabTests(Folders):
             self.sessions.append((options, sorted(p.name for p in Path(options["store"]).rglob("state-*.pt"))))
             for at, updates in enumerate(steps):
                 leave(options["store"], arm, updates, done=not code and at == len(steps) - 1)
-                (Path(options["store"]) / "lane-0.log").write_text("end of the log")
+                put(Path(options["store"]) / "lane-0.log", "end of the log")
                 time.sleep(0.2)
             return [code]
 
@@ -204,7 +217,8 @@ class ColabTests(Folders):
         seen, push = [], sql_main.Store.push
         with patch.object(sql_main.Store, "push", lambda place, name, source, step: seen.append(step) or push(place, name, source, step)):
             self.job("grpo", 1, 2, 32)
-        self.assertEqual(sorted(set(seen)), [1, 2, 33])
+        self.assertTrue(seen[0] < 32 and set(seen) <= {1, 2, 32, 33})          # 32: the last update is there, and the adapter not yet.
+        self.assertEqual(seen[-1], 33)
         given = self.fake.at(sql_main.COLAB_INPUT)
         shutil.copytree(other.arm_store(self.runs, SEED, "grpo"), given / other.STORE)
         next((given / other.STORE).rglob("state-032.pt")).unlink()
@@ -257,8 +271,12 @@ class ModalTests(Folders):
             self.assertAlmostEqual(config["expected_seconds"][arm], times[arm] * 3600, delta=2)
             seconds = self.ledger.allowed({}, arm, 6.75 / 2)
             self.assertGreater(seconds, 1.1 * (times[arm] * 3600 + config["expected_seconds"]["rest"]))    # A tenth more than expected, and the end of the session.
+            self.assertGreater(config["limits"]["attempt_seconds"], seconds)   # So the money ends a first attempt, and not Modal.
         self.assertEqual((config["limits"]["gpu"], plan["card"]), ("T4", "T4"))
-        self.assertGreater(self.ledger.function_timeout("grpo"), 6.75 / self.ledger.job_rate("grpo", upper=True) / 2)
+        # Even if both containers hang and nothing in them ends anything.
+        limits, rate = config["limits"], self.ledger.job_rate("grpo", upper=True)
+        self.assertLess(2 * (limits["startup_seconds"] + self.cloud.TIMEOUT) * rate, limits["total_usd"])
+        self.assertEqual(self.cloud.TIMEOUT, limits["attempt_seconds"] + limits["slack_seconds"])
         lost = dict(owner="x", start=0.0, beat=100.0, state="running")         # A crash costs until its last sign of life, not until the next start.
         self.assertEqual(self.ledger.end_of(lost, "grpo", 9e4, True), 100 + self.ledger.STALE)
 

@@ -8,7 +8,7 @@
 Two containers cost the same as one with two T4s, but none waits for the other, and a restart by Modal costs one arm only.
 Money: all attempts of both arms of a seed together never cost more than `total_usd` of sql_hidden_modal.json. Every arm has a ledger with half of it, and what a
 finished arm has left is for the other one. The ledger is that of sql_agent_modal.py. It bills every second at the upper rate, and a container without money
-ends itself. Before a start the bill of the month is read, and the free credit must have room for the rest of the seed.
+ends itself. If it hangs, Modal ends it after `attempt_seconds`, which two containers can pay too. Before a start the bill of the month is read, and the free credit must have room for the rest of the seed.
 """
 import importlib.util
 import json
@@ -40,6 +40,7 @@ ledger = ledger_module()
 LIMITS = read(ledger.CONFIG)["limits"]
 ARMS, RUN_ID, PLACE = tuple(LIMITS["attempts"]), read(ledger.CONFIG)["run_id"], "Modal"
 INPUTS, RUNS = "/agent-inputs", "/hidden-runs"
+TIMEOUT = LIMITS["attempt_seconds"] + LIMITS["slack_seconds"]                # Modal ends a container after it, whatever happens inside.
 
 image = (e10_image.add_local_python_source("sql_hidden_modal").add_local_file(HERE / "sql_agent_modal.py", "/root/sql_agent_modal.py")
          .add_local_file(ledger.CONFIG, "/root/sql_hidden_modal.json"))
@@ -88,7 +89,7 @@ def show_cost():
 
 def run_arm(root, files, seed, arm, approval, inputs_folder, *, usd, owner, commit=lambda: None, claim=lambda key: True, release=lambda key: None):
     """One paid attempt at one arm. It goes on after the last saved batch or update, and ends when the arm is finished or the money is used up."""
-    base = Path(root) / f"seed-{seed}"
+    began, base = time.time(), Path(root) / f"seed-{seed}"
     found = {a: ledger.ledgers_of(base / a) for a in ARMS}
     if ledger.finished(found[arm].get((RUN_ID, arm))):
         return "Already finished"
@@ -96,7 +97,7 @@ def run_arm(root, files, seed, arm, approval, inputs_folder, *, usd, owner, comm
     with ledger.Watchdog(commit) as watchdog:
         entry, state = ledger.open_ledger(base / arm, arm, cap, owner, ledger.firm(commit), claim, release), "failed"
         entry.commit, watchdog.saved = watchdog.save, time.time()
-        end = time.time() + entry.cap - entry.used()
+        end = min(time.time() + entry.cap - entry.used(), began + LIMITS["attempt_seconds"])
         watchdog.until = end + LIMITS["slack_seconds"]
         try:
             with TemporaryDirectory() as tmp, TemporaryDirectory() as outside:
@@ -114,7 +115,7 @@ def run_arm(root, files, seed, arm, approval, inputs_folder, *, usd, owner, comm
             entry.close(state)
 
 
-@app.function(name="arm", gpu=LIMITS["gpu"], volumes={INPUTS: inputs.with_mount_options(read_only=True), RUNS: volume}, timeout=ledger.function_timeout("grpo"),
+@app.function(name="arm", gpu=LIMITS["gpu"], volumes={INPUTS: inputs.with_mount_options(read_only=True), RUNS: volume}, timeout=TIMEOUT,
               cpu=tuple(LIMITS["cpu"]), memory=tuple(LIMITS["memory_mib"]), startup_timeout=LIMITS["startup_seconds"], retries=0, single_use_containers=True,
               max_containers=len(ARMS))
 def run(files, seed, arm, approval, usd):

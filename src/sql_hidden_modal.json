@@ -1,7 +1,7 @@
 {
  "run_id": "hidden-1",
  "limits": {
-  "note": "total_usd is for one seed: both arms, all attempts, crashes and restarts. outside_usd is kept free for each arm, for what no ledger sees",
+  "note": "total_usd is for one seed: both arms, all attempts, crashes and restarts. outside_usd is kept free for each arm, for what no ledger sees. Modal itself ends a container after attempt_seconds and slack_seconds, so the limit also holds if two containers hang",
   "total_usd": 6.75,
   "outside_usd": 0.12,
   "free_usd_per_month": 30.0,
@@ -10,6 +10,7 @@
   "attempts": {"grpo": 8, "self": 8},
   "least_seconds": {"grpo": 1500, "self": 1500},
   "arm_seconds": 25200,
+  "attempt_seconds": 14640,
   "gpu": "T4",
   "cpu": [2.0, 2.0],
   "memory_mib": [8192, 20480]

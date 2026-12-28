@@ -24,7 +24,7 @@ Two containers at the same time, one T4 each. That costs the same as one contain
 | **Hard limit, all attempts and restarts of both arms** | **$6.75** |
 | Time on the clock | about 3.6 hours. An arm may first run 4.05 |
 
-- Each arm has half of the money. What a finished arm has left is for the other one. The ledger bills the highest rate, and a container ends itself when its money is used up.
+- Each arm has half of the money. What a finished arm has left is for the other one. The ledger bills the highest rate, and a container ends itself when its money is used up. If it hangs, Modal ends it after 4.1 hours, so the limit holds then too.
 - **Before every start the bill of the whole workspace is read.** The start is refused if the rest of the $30 of this month has no room for what the seed may still cost, or if the bill cannot be read. Another project can still use the credit while a seed runs. Only a budget limit in the workspace settings protects against that.
 - With $20.97 used in December, one seed fits, and a second one does not.
 - Modal may interrupt a container and start it again. It goes on after the last saved batch or update, and the ledger counts it as a new attempt.
