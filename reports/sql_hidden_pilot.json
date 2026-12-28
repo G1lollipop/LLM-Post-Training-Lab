@@ -1,0 +1,167 @@
+{
+ "experiment": "Pilot of the hidden-schema experiment, one Kaggle session on 28 December 2026, 0 and 3 examples on one T4 each",
+ "plan_sha256": "0faf985a91c1a747af3ed90aae67a76b7ae0eb48f5663ff69fe745c375bf3acf",
+ "verdict": "go",
+ "prompt": "examples-0",
+ "updates": 32,
+ "hours_by_our_clock": 2.14,
+ "hours_charged_by_kaggle": 2.2,
+ "prompts": {
+  "examples-0": {
+   "questions": 136,
+   "updates": 8,
+   "gates": {
+    "table_missing": 0.3125,
+    "different_tables": 0.6912,
+    "mixed": 0.3676,
+    "guesses": 0.0732,
+    "repeated": 0.125,
+    "reserved_gib": 12.5762,
+    "update_seconds": 378.2449
+   },
+   "passed": {
+    "table_missing": true,
+    "different_tables": true,
+    "mixed": true,
+    "guesses": true,
+    "repeated": true,
+    "reserved_gib": true,
+    "update_seconds": true
+   },
+   "untrained_model": {
+    "questions": 72,
+    "episodes": 288,
+    "right": 54,
+    "questions_with_right_and_wrong": 21,
+    "one_table": {
+     "episodes": 156,
+     "right": 50
+    },
+    "several_tables": {
+     "episodes": 132,
+     "right": 4
+    }
+   },
+   "during_the_updates": {
+    "questions": 64,
+    "episodes": 256,
+    "right": 69,
+    "questions_with_right_and_wrong": 29,
+    "one_table": {
+     "episodes": 188,
+     "right": 62
+    },
+    "several_tables": {
+     "episodes": 68,
+     "right": 7
+    }
+   },
+   "seconds_of_updates": [
+    512,
+    391,
+    358,
+    340,
+    346,
+    311,
+    360,
+    409
+   ],
+   "seconds_of_sampling_batches": [
+    246,
+    294,
+    345,
+    345,
+    393,
+    371,
+    380,
+    350,
+    320
+   ],
+   "mean_sampling_seconds_in_updates": 316.9,
+   "out_of_tokens": 0.1967
+  },
+  "examples-3": {
+   "questions": 120,
+   "updates": 8,
+   "gates": {
+    "table_missing": 0.3229,
+    "different_tables": 0.7917,
+    "mixed": 0.4333,
+    "guesses": 0.0551,
+    "repeated": 0.2109,
+    "reserved_gib": 11.9941,
+    "update_seconds": 548.3008
+   },
+   "passed": {
+    "table_missing": true,
+    "different_tables": true,
+    "mixed": true,
+    "guesses": true,
+    "repeated": true,
+    "reserved_gib": true,
+    "update_seconds": false
+   },
+   "untrained_model": {
+    "questions": 56,
+    "episodes": 224,
+    "right": 49,
+    "questions_with_right_and_wrong": 19,
+    "one_table": {
+     "episodes": 124,
+     "right": 44
+    },
+    "several_tables": {
+     "episodes": 100,
+     "right": 5
+    }
+   },
+   "during_the_updates": {
+    "questions": 64,
+    "episodes": 256,
+    "right": 78,
+    "questions_with_right_and_wrong": 33,
+    "one_table": {
+     "episodes": 188,
+     "right": 69
+    },
+    "several_tables": {
+     "episodes": 68,
+     "right": 9
+    }
+   },
+   "seconds_of_updates": [
+    618,
+    561,
+    505,
+    489,
+    568,
+    546,
+    452,
+    647
+   ],
+   "seconds_of_sampling_batches": [
+    392,
+    452,
+    457,
+    424,
+    407,
+    407,
+    452
+   ],
+   "mean_sampling_seconds_in_updates": 440.1,
+   "out_of_tokens": 0.0646
+  }
+ },
+ "self": {
+  "note": "Measured with 0 examples. They fix the updates of `self` in the full run: 26 of 16 episodes. Chosen before the full run and not tuned",
+  "grpo_seconds": 12102,
+  "sampling_seconds": 10502,
+  "seconds_left": 1600,
+  "training_seconds_of_1000_tokens": 3.98,
+  "tokens_of_a_right_episode": 942,
+  "estimated_seconds": {
+   "26 updates of 16": 1595,
+   "13 updates of 32": 1578
+  }
+ }
+}

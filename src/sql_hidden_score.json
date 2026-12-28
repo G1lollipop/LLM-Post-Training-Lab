@@ -1,0 +1,22 @@
+{
+ "experiment": "Final scoring of the hidden-schema experiment: Spider test on one database, and Spider dev with the official suites as the guard",
+ "gpu": "RTX 5060",
+ "salt": "sql-hidden-final",
+ "settings": {"sequences": 8, "dtype": "bfloat16", "seed": 1, "tokens_at_once": 7000, "alone_from": 2500, "answer": "last query"},
+ "gpu_gib": 5.2,
+ "gpu_gib_free": 5.5,
+ "examples": ["train-5333", "train-2332", "train-3372"],
+ "untrained": {
+  "base-0": {"model": "base", "examples": false},
+  "official-0": {"model": "official", "examples": false},
+  "official-3": {"model": "official", "examples": true}
+ },
+ "last": "official-3",
+ "expected_questions": {"test": 1145, "dev": 564},
+ "rules": {"bar": 0.05, "useful": 0.03, "reached": -0.03, "guard": 0.02},
+ "data_sha256": {
+  "train_spider.json": "c43d0d72e59e1a9e1a60837da9bf70d5a6277226bdb7f634d544f380646f527a",
+  "dev.json": "30d64a3fccde493226df79687aed9e4a1c0129525baf44f29c0573d914d758a4",
+  "test.json": "ce9b3d20429b2f57f49fb3c06c83c0f73880a35cd2bdb43665c4d3ffc491761b"
+ }
+}
