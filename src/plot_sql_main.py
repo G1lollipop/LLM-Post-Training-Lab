@@ -47,7 +47,7 @@ def render(report):
         if trained:
             parts += [f'<circle cx="{left + v * scale:.1f}" cy="{y + 10}" r="4" fill="{INK}" stroke="#ffffff" stroke-width="1.5"/>' for v in values]
         parts.append(f'<text x="{left + max(values) * scale + 12:.1f}" y="{y + 15}" font-weight="600">{mean(values):.1f}</text>')
-    parts.append(f'<text x="24" y="{bottom + 48}" fill="{SOFT}">Brackets: 95% interval over databases and seeds. GRPO used {report["compute"]["hours"]["grpo"] / report["compute"]["hours"]["same"]:.0f} times '
+    parts.append(f'<text x="24" y="{bottom + 48}" fill="{SOFT}">Range in the title: 95% interval over databases and seeds. GRPO used {report["compute"]["hours"]["grpo"] / report["compute"]["hours"]["same"]:.0f} times '
                  'the T4 time of the control.</text>')
     return "\n".join(parts + ["</g></svg>", ""])
 

@@ -57,7 +57,7 @@ All 1,034 questions in 20 databases, scored with the official test suites, one g
 - Only this comparison has a verdict. The other rows were planned with intervals, but without a verdict.
 - **The gap to the official 2B is closed and passed:** `grpo` gained 1.7 times the gap between the two untrained models with 0 examples, and 2.4 times the gap with 3 examples.
 - **`same` against the references,** as plain differences outside the plan and without an interval: 12.9 points above 2B-Base with 3 examples, 8.6 above the official 2B with 3 examples.
-- **Noticed after the scores were known, so exploratory:** for each seed of `grpo`, 97 answers on average were right on the one original database and wrong by the official suites, against 67 for `same`. The reward of the training used one database for each question. That fits a reward that accepts wrong queries, but it is not a tested reason for the result.
+- **Noticed after the scores were known, so exploratory:** on average 97 answers per `grpo` seed (66 to 127) were right by the one-database check that also gives the reward, but wrong by the official score. For `same` it was 67 (63 to 77). In seed 203 it is the other way round, 66 against 77. This fits a reward that accepts wrong queries, but it is not a tested reason for the result.
 
 ## Second test: held-out train questions
 
@@ -141,9 +141,9 @@ On the second test:
 
 **This analysis is exploratory.** It was made after the second test and before the main result was known. It uses saved answers of the second test and of the training, nothing from Spider dev, and it changes no verdict.
 
-- **Supervised training removed the habit.** All 7,680 supervised examples show one correct query and then "Done." The untrained models, with the same instructions, made another call after 337 of 338 errors, but only 113 of them tried a different query. After SFT any second call came after 1 of 659. This compares before and after. It is not a controlled test of the cause.
+- **After SFT the habit was gone.** All 7,680 supervised examples show one correct query and then "Done." The untrained models, with the same instructions, made another call after 337 of 338 errors, but only 113 of them tried a different query. After SFT any second call came after 1 of 659. This compares before and after. It is not a controlled test of the cause.
 - **GRPO could not bring it back in four of five seeds.** Seeds 201 to 204 sampled 4,651 episodes with a failed first query and one second call. A reward cannot strengthen what is almost never sampled.
-- **Seed 205 is the exception.** It made another call after 102 of 102 errors on the second test, and 48 of these only repeated the failed query. It repaired only 12 of them, which adds 2.3 points to its own score. In training it already made such calls in the first update, so GRPO had some to reward. Its total is inside the range of the other seeds.
+- **Seed 205 is the exception.** It made another call after 102 of 102 errors on the second test, and 48 of these only repeated the failed query. It repaired only 12 of them, which adds 2.3 points to its own score. In training it made one such call in the first update and 44 in the first eight, after 99 errors, so GRPO had some to reward. Its total is inside the range of the other seeds.
 - **Many failures were visible.** Repairing every answer of `grpo` that ended in an error or an empty result would add 20.4 points. That is a ceiling, not an expected gain.
 - **Most first errors are wrong column names:** 291 of 416 in `grpo`, although the prompt lists every column.
 

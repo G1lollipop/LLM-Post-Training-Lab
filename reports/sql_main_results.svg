@@ -52,5 +52,5 @@
 <circle cx="504.9" cy="318" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
 <circle cx="515.6" cy="318" r="4" fill="#191919" stroke="#ffffff" stroke-width="1.5"/>
 <text x="527.6" y="323" font-weight="600">51.0</text>
-<text x="24" y="388" fill="#666666">Brackets: 95% interval over databases and seeds. GRPO used 5 times the T4 time of the control.</text>
+<text x="24" y="388" fill="#666666">Range in the title: 95% interval over databases and seeds. GRPO used 5 times the T4 time of the control.</text>
 </g></svg>

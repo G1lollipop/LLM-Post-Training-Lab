@@ -149,12 +149,16 @@ class NumberTests(unittest.TestCase):
                 self.expect(part, delta.lstrip("+"), f"({low} to {high})")
         self.expect(row("README.md", "| [Main SQL experiment]"), f"{mean('grpo'):.1f}% after GRPO", f"{mean('same'):.1f}% after more SFT")
         self.expect(section("README.md", "The main SQL experiment"), f"{hours['grpo'] / hours['same']:.1f} times")
-        wrong = lambda arm: sum(report["details"][f"s{s}-{arm}"]["errors"]["wrong: only by the official score"] for s in seeds) / len(seeds)
+        counts = lambda arm: [report["details"][f"s{s}-{arm}"]["errors"]["wrong: only by the official score"] for s in seeds]
+        wrong = lambda arm: (sum(counts(arm)) / len(seeds), min(counts(arm)), max(counts(arm)))
+        self.assertEqual([s for s, a, b in zip(seeds, counts("grpo"), counts("same")) if a < b], [203])
         gaps = [found[f"share of the gap to the official model, {n} examples"] for n in (0, 3)]
         self.expect(section(SQL_PAGE, "Main test"), "{:+.1f} to {:+.1f}".format(100 * main["low90"], 100 * main["high90"]),
                     f"{gaps[0]:.1f} times the gap", f"{gaps[1]:.1f} times the gap",
                     f"{mean('same') - 100 * scores['base-3']:.1f} points above", f"{mean('same') - 100 * scores['official-3']:.1f} above",
-                    f"{wrong('grpo'):.0f} answers on average", f"against {wrong('same'):.0f} for")
+                    "{:.0f} answers per `grpo` seed ({} to {})".format(*wrong("grpo")), "it was {:.0f} ({} to {})".format(*wrong("same")))
+        self.expect(section("README.md", "Highlights"), *(f"{100 * scores[part]:.1f}%" for part in ("base-0", "base-3", "official-3")),
+                    *(f"{mean(arm):.1f}% after" for arm in ("sft", "grpo")), f"{mean('same'):.1f}% after more SFT", "{} points ({} to {})".format(*change(main)))
         self.expect(section(SQL_PAGE, "Tool use"), "{} points ({} to {})".format(*change(report["tool_use"]["then_right_grpo_minus_same"])))
         shift = report["number_formats"]
         self.expect(page, *(f"{100 * shift['grpo_minus_same'][k]:+.1f}" for k in ("float32", "bfloat16")), f"{abs(100 * shift['shift']):.1f} point")
@@ -177,6 +181,9 @@ class NumberTests(unittest.TestCase):
         again = lambda rows: (sum(r["further_after_error"] for r in rows), sum(r["first_error"] for r in rows))
         seeds = [retries["sampled_in_grpo"][f"s{s}"] for s in (201, 202, 203, 204)]
         self.assertEqual((again(seeds)[0], again([models["s205-grpo"]])), (1, (102, 102)))
+        start = retries["start_of_grpo_s205"]
+        self.assertEqual(start["first_update"]["further_after_error"], 1)
+        self.expect(section(SQL_PAGE, "Why the models do not try again"), "{further_after_error} in the first eight, after {first_error} errors".format(**start["first_8_updates"]))
         repaired, last = models["s205-grpo"], retries["last_output_of_wrong"]["grpo"]
         self.expect(section(SQL_PAGE, "Why the models do not try again"), "{} of {} errors".format(*again(untrained)), "{} of {}".format(*again([models["sft"]])),
                     f"only {sum(r['further_after_error_other_text'] for r in untrained)} of them tried", f"{repaired['further_after_error'] - repaired['further_after_error_other_text']} of these only repeated",

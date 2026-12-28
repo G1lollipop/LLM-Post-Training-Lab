@@ -316,5 +316,17 @@
    "further_after_error": 1248,
    "further_after_error_correct": 179
   }
+ },
+ "start_of_grpo_s205": {
+  "first_update": {
+   "further_after_error": 1,
+   "first_error": 19
+  },
+  "first_8_updates": {
+   "episodes": 256,
+   "first_error": 99,
+   "further_after_error": 44,
+   "further_after_error_correct": 7
+  }
  }
 }
