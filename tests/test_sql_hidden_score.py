@@ -134,7 +134,7 @@ class WholeTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ))
         self.enterContext(pilot.on_cpu())
         self.printed = self.enterContext(redirect_stdout(io.StringIO()))
-        self.self_right = dict(test=0, dev=2)          # How many of the two good queries `self` answers. More on dev, so that the guard fails.
+        self.breaks, self.self_right = None, dict(test=0, dev=2)          # How many of the two good queries `self` answers. More on dev, so that the guard fails.
 
     def finish_seed(self, number, seed, arms=full.ARMS, right=150, steps=26):
         """What download leaves of one session."""
@@ -169,6 +169,8 @@ class WholeTests(unittest.TestCase):
     def generate(self, model, tok, contexts, limit, temperature):
         """`grpo` and the official model are right on both good queries, base on none, and `self` as `self_right` says. On dev the empty one is right for all."""
         self.batches += 1
+        if self.model == self.breaks:
+            raise RuntimeError("out of memory")
         if self.batches == self.stop_at:
             raise RuntimeError("the owner plays")
         found = []
@@ -265,8 +267,14 @@ class WholeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Only --reason"):
                 scoring.lock(self.folder)
             scoring.lock(self.folder, "a mistake in the report")
+            self.breaks = CONFIG["last"]               # No rule needs this model, so both verdicts are there without it.
+            with self.assertRaisesRegex(RuntimeError, "out of memory"):
+                self.score()
+            partial, self.breaks = read(self.folder / "report.json"), None
             self.score()
         found = read(self.folder / "report.json")
+        self.assertEqual((partial["not_finished"], found["not_finished"]), (["official-3"], []))
+        self.assertEqual([partial[k] for k in ("first", "second", "questions")], [found[k] for k in ("first", "second", "questions")])
         self.assertEqual((found["second"]["verdict"], found["guard_on_dev"], set(self.opened)), ("equal", None, {"test"}))
         self.assertEqual((found["reason_for_other_code"], found["code"]), ("a mistake in the report", "other"))
         self.assertFalse((self.folder / "results/dev").exists())

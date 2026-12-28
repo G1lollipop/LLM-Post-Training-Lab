@@ -9,7 +9,8 @@ CONTINUE.cmd scores, and CONTINUE-HIDDEN.vbs does the same without a window and 
 Every batch is saved. Spider test and dev are read by `questions` only, and only with the lock.
 
 Order: Spider test with the untrained models and all adapters. Then Spider dev with the official suites, only if `grpo` minus `self` is above 0 on the
-test, because nothing else can change by it. Then the official model with 3 examples, which no rule needs. No score is printed before the end.
+test, because nothing else can change by it. Now the report has both verdicts, and before that no score is printed. The official model with 3 examples
+comes last. No rule needs it, so the report does not wait for it.
 """
 import argparse
 import hashlib
@@ -243,6 +244,7 @@ def score(folder, need_gpu=True):
                 play("dev", name, asked)
             for name in value["adapters"]:
                 official_scores(folder, name)
+        report(folder)
         known = {x["id"]: x for x in spider_data.load_part("supervised")}
         play("test", config["last"], tasks, sql_hidden.prepare([known[i] for i in config["examples"]], runner))
     report(folder)
@@ -314,7 +316,7 @@ def compute(folder, plan):
 
 
 def report(folder):
-    """The two results by the fixed rules. Fails while anything that a rule needs is missing."""
+    """The two results by the fixed rules. Fails while anything that a rule needs is missing. The last model is only a reference."""
     import sql_hidden
     folder, config, plan = Path(folder), read(CONFIG), read(full.PLAN)
     value, rules = locked(folder), config["rules"]
@@ -328,15 +330,17 @@ def report(folder):
         suites = dict(questions=len(ids), scores={n: sum(r) / len(r) for n, r in dev.items()}, databases_left_out={n: sum(x[1] for x in r.values()) for n, r in official.items()},
                       not_read_by_the_official_parser={n: sum(x[2] for x in r.values()) for n, r in official.items()})
     records = {n: records_of(folder, "test", n) for n in table}
-    if (folder / "results/test" / config["last"]).exists():
+    try:
         records[config["last"]] = records_of(folder, "test", config["last"])
+    except ValueError:
+        pass
     ended = {n: list(map(last_right, rows)) for n, rows in records.items()}
     first = first_result(grpo, table["base-0"], table["official-0"], databases, rules)
     without = mean_difference(rows_of(ended, "grpo"), [ended["base-0"]])
     first["gain_of_the_last_query"], first["gain_by_ending_in_time"] = without, first["grpo_minus_base"]["delta"] - without
     opened = read(folder / "test-questions.json")
     result = dict(
-        first=first, second=second_result(grpo, own, databases, rules, guard), guard_on_dev=suites, rules=rules, seeds=plan["seeds"],
+        not_finished=[] if config["last"] in records else [config["last"]], first=first, second=second_result(grpo, own, databases, rules, guard), guard_on_dev=suites, rules=rules, seeds=plan["seeds"],
         questions=dict(asked=len(databases), databases=opened["databases"], expected=opened["expected"], left_out=len(opened["left_out"])),
         judge="one database for each question of Spider test, greedy", scores={n: sum(r["samples"][0]["reward"] for r in rows) / len(rows) for n, rows in records.items()},
         compute=compute(folder, plan), approved=value["approved"], code=value["code"], reason_for_other_code=value["reason_for_other_code"],
