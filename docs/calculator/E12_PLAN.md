@@ -1,5 +1,7 @@
 # E12 | Can online RL improve calculator use beyond supervised examples?
 
+> **Done.** Results: [E12_RESULTS.md](E12_RESULTS.md), and a later [diagnosis](E12_DIAGNOSIS.md).
+
 Fixed on 21 December 2026, before any E12 training. [`e12_plan.json`](../../src/e12_plan.json) holds the same choices in machine-readable form. Every result records its hash and the hashes of the code, so changing either after the start makes the run unusable.
 
 **Question.** On word problems with large numbers, how much does Qwen3.5-0.8B gain from (1) having a calculator, (2) seeing supervised examples of its use and (3) practising with online GRPO?

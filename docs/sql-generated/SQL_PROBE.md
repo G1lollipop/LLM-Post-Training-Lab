@@ -1,5 +1,7 @@
 # SQL probe | Can the models learn from practice, and what will it cost?
 
+> **The probe has run.** It has no report of its own. The numbers of 2B are in [MODAL_CHECKS.md](MODAL_CHECKS.md#2b-for-comparison-not-run-again), and the [E13 plan](E13_PLAN.md#the-ceiling) uses them. The text below is unchanged from before the run.
+
 This is a plan for a small cloud probe, not for the experiment. Nothing has run on a GPU yet. The owner approves each stage separately.
 
 The later experiment asks: when only the final answer can be checked, is online GRPO worth more than learning only from the correct samples? The probe answers two questions first.

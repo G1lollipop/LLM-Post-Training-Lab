@@ -2,7 +2,7 @@
 
 Each script here belongs to one finished step, and no experiment in `src/` uses it. Code that several experiments share is in [`src/`](../src/README.md), also the shared GSM8K code: data, scorer, SFT, GRPO and evaluation. E10 and the official test are there too, because they record hashes of their files.
 
-Run the scripts from the root of the repository, for example `python gsm8k/plot_summary.py`. The [experiment log](../docs/EXPERIMENTS.md) has the full commands. Most scripts need local answers or adapters that are not public.
+Run the scripts from the root of the repository, for example `python gsm8k/plot_summary.py`. [Run it again](../docs/REPRODUCE.md#commands-of-each-experiment) links the full commands. Most scripts need local answers or adapters that are not public.
 
 | Step | Files |
 | --- | --- |

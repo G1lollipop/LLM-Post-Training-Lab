@@ -1,5 +1,7 @@
 # E13 on Kaggle
 
+> **The run is finished.** Results: [E13_RESULTS.md](E13_RESULTS.md). These are its operating instructions, unchanged from before the run.
+
 **Preparation only. The plan and GPU quota still need Herbert's approval.** See [the plan](E13_PLAN.md). The Modal entry point refuses this plan. Do not use the probe to launch it.
 
 ## Offline checks

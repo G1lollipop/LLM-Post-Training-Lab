@@ -1,5 +1,7 @@
 # E14 plan | More different structures, or more examples of the same ones?
 
+> **Done.** Results: [E14_RESULTS.md](E14_RESULTS.md). The text below is unchanged from before the run.
+
 24 December 2026. Nothing has run on a GPU. [`e14_plan.json`](../../src/e14_plan.json) holds the same choices for the runner.
 
 **Question.** A model is trained on a fixed number of examples. For query structures it never saw, is it better to spend them on more different structures or on more examples of fewer structures?

@@ -1,6 +1,6 @@
 # One-time evaluation on the official GSM8K test split
 
-Proposed on 21 December 2026. **The final run finished on 21 December 2026.** The [experiment log](../EXPERIMENTS.md#official-gsm8k-test-split) has the results. The text below is the plan as approved before the run.
+Proposed on 21 December 2026. **The final run finished on 21 December 2026.** Results: [OFFICIAL_TEST_RESULTS.md](OFFICIAL_TEST_RESULTS.md). The text below is the plan as approved before the run.
 
 [`official_test_plan.json`](../../src/official_test_plan.json) holds the same choices in machine-readable form. Its SHA-256, with LF line endings, is `2dbf92fa545522fdeb38cb7ac0562d6a0243e5b3bc1ee96ec608afe9ecf6faa3`. A CI test compares the two files. Every job records the hash and refuses to continue if the plan or code changes.
 

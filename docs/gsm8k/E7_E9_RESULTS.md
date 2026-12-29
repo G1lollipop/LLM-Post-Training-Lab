@@ -1,4 +1,6 @@
-# E7-E9 | Morning research report
+# E7 to E9 | Cold start, longer GRPO and a KL penalty
+
+[Experiment log](../EXPERIMENTS.md) · Before: [sampling](E4_E6_SAMPLING.md) · Next: [E10](E10_PLAN.md), which repeated the 64-update run
 
 Run `20261218T0610Z` on 18 December 2026. [Aggregate evidence](../../reports/night_results.json) includes all batch measurements and paired counts. Raw completions, optimizer states, model weights and logs stay under the ignored run directory.
 
@@ -83,3 +85,40 @@ The repeat matched the first rollout and had a first gradient norm of .378183. I
 
 Predeclare step 64 versus SFT-3000 across several seeds, with the same sampling budget and explicit formatting and truncation outcomes. Repeat beta zero under identical process boundaries before expanding KL sweeps. Compare KL on shared fixed training prefixes as a separate diagnostic to reduce the changing-prefix confound. Keep all development data excluded from training. Record variation across training runs separately from question-level uncertainty.
 
+## What changed at step 64?
+
+The rows follow SFT-3000 predictions into E8, on the 192 primary questions. They come from raw predictions that stay local. To rebuild them, match the six batch files in each of `results/validation/3000` and `results/overnight/20261218T0610Z/control/eval192-64-1` by question SHA-256. Classify strict correctness first, then a parsed wrong answer, then missing predictions by cap status.
+
+| SFT outcome | E8 correct | E8 valid wrong | E8 capped invalid | E8 other invalid | Total |
+|---|---:|---:|---:|---:|---:|
+| Correct | 76 | 9 | 1 | 0 | 86 |
+| Valid wrong | 17 | 71 | 9 | 0 | 97 |
+| Capped invalid | 0 | 3 | 5 | 1 | 9 |
+| Total | 93 | 83 | 15 | 1 | 192 |
+
+All 17 gains came from valid wrong answers. Only one of ten losses hit the cap. Fixing formatting alone would leave nine regressions unexplained.
+
+Generated tokens rose from 20,199 to 23,572 (+16.7%) at the same 384-token cap. That is 4.26 and 3.95 correct answers per 1,000 generated tokens, so the higher score came with lower token efficiency.
+
+## Reproduce the overnight run
+
+Use the [Windows environment](../../README.md#install) with the pinned local model, train file, E1 adapters, v3 manifest and both SFT-3000 greedy baselines. The supervisor restricts execution to GPU 0 on an RTX 5060 Laptop. Start in a fresh run directory. The same command resumes interrupted work within its original eight-hour window. Check for surviving workers before resuming. The last 30 minutes are reserved for verification. Source or input changes invalidate the frozen plan.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+$env:HF_HUB_DISABLE_PROGRESS_BARS = '1'
+$python = '.\.venv\Scripts\python.exe'
+$run = 'results/overnight/my-reproduction'
+& $python -m unittest -q
+Copy-Item reports/sft_results.json .   # night_worker.py reads it from the current folder. Delete the copy afterwards.
+& $python gsm8k/run_night.py $run
+# Supplemental same-seed repeat after a complete queue, within the same deadline.
+& $python gsm8k/repeat_control.py $run
+& $python gsm8k/audit_states.py $run control 64
+foreach ($arm in 'kl01','kl04','kl001') { & $python gsm8k/audit_states.py $run $arm 16 }
+& $python gsm8k/audit_states.py "$run/repeat" control 16
+& $python gsm8k/report_night.py $run "$run/aggregate.json"
+& $python gsm8k/plot_night.py "$run/aggregate.json" "$run/curves.svg"
+```
+
+The audit and plot commands above assume all arms and the repeat completed. To re-audit the recorded run alone, use `results/overnight/20261218T0610Z` and start at the audit commands. The JSON writer requires a new output file. See `results/overnight/latest.json` for the last run directory and its `status.json`, `events.jsonl` and `summary.json` for job evidence. Keep local states and raw generations under ignored `results/`.

@@ -1,6 +1,6 @@
 # Shared code and hashed experiments
 
-Run everything from the root of the repository, for example `python src/evaluate_gsm8k.py --help`. The usage lines inside the files give only the file name.
+Run everything from the root of the repository, for example `python src/evaluate_gsm8k.py --help`. The usage lines inside the files give only the file name, and the pages that they name are in [`docs/`](../docs/README.md).
 
 **Why one folder?** The experiments record hashes of the files they use, look for them next to each other, and pack them into one flat folder for Modal, Kaggle and Colab. Tests compare many of these files with the recorded hashes. Topic folders would need edits to them, and finished experiments could no longer be checked with the current code. The plans (`*_plan.json`) and settings are here for the same reason.
 

@@ -1,5 +1,7 @@
 # E13 plan | Is online GRPO better than learning only from correct samples?
 
+> **Done.** Results: [E13_RESULTS.md](E13_RESULTS.md). The text below is unchanged from before the run.
+
 Proposal of 22 December 2026, revised for Kaggle on 23 December. Nothing has run and nothing is approved. [`e13_plan.json`](../../src/e13_plan.json) holds the same choices for the later runner.
 
 **Question.** When only the final answer can be checked, is online GRPO better than `positive`, which learns only from the correct samples, with the same tasks, sampling and number of updates?

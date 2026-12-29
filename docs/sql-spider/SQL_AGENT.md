@@ -1,5 +1,7 @@
 # Multi-turn SQL on Spider | Environment, traces, trainer and T4 check
 
+> **The first check has run,** and the agent was used in the [main SQL experiment](SQL_MAIN_RESULTS.md). The status lines below are from the time of writing.
+
 25 December 2026. **Code only. No real model was run, and the check needs the owner's yes.** Data: [SPIDER_CHECK.md](SPIDER_CHECK.md). Files: `sql_agent.py` (environment, traces), `sql_agent_train.py` (rollout, updates), `sql_agent_check.py` with `sql_agent_plan.json` (the check), `sql_agent_modal.py`, `sql_agent_modal_app.py` and `sql_agent_modal.json` (the same check on Modal), `test_sql_agent.py`, `test_sql_agent_modal.py`.
 
 > **The rule for the answer changed on 26 December 2026.** The answer is now the last query that ran. The first check still used a final reply with one SQL block, and that measured the format more than the SQL. **Do not run its plan (`b3694cf0…`) again with this code,** because prompt, traces and reward are different. The code refuses it now.

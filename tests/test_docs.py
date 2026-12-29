@@ -7,9 +7,10 @@ import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = ("README.md", "ROADMAP.md", "docs/EXPERIMENTS.md")
+PAGES = ("README.md", "docs/ROADMAP.md", "docs/EXPERIMENTS.md")
 SQL_PAGE = "docs/sql-spider/SQL_MAIN_RESULTS.md"
-LINKED = PAGES + (SQL_PAGE, "docs/README.md", "docs/sql-spider/SQL_BASELINES.md", "src/README.md", "gsm8k/README.md", "reports/README.md")
+LINKED = PAGES + (SQL_PAGE, "docs/README.md", "docs/REPRODUCE.md", *(f"docs/gsm8k/{name}.md" for name in (
+    "E0_E1_SFT", "E2_E3_DPO_GRPO", "E4_E6_SAMPLING", "E7_E9_RESULTS", "E10_RESULTS", "OFFICIAL_TEST_RESULTS", "BENCHMARK")), "docs/sql-spider/SQL_BASELINES.md", "src/README.md", "gsm8k/README.md", "reports/README.md")
 
 
 def read(name):
@@ -94,10 +95,10 @@ class NumberTests(unittest.TestCase):
         self.expect(line, "{} ({} to {})".format(*change(test["primary"])), "Replicated")
         self.expect(row("README.md", "| [E10]"), "{} ({} to {})".format(*change(e10)), "Replicated")
         for name, result in (("| [Official GSM8K test]", test["primary"]), ("| [E10]", e10)):
-            self.expect(row("ROADMAP.md", name), "{} points".format(change(result, 2)[0]), "(95%: {1} to {2})".format(*change(result, 2)))
+            self.expect(row("docs/ROADMAP.md", name), "{} points".format(change(result, 2)[0]), "(95%: {1} to {2})".format(*change(result, 2)))
 
     def test_e11_and_e12(self):
-        for page, start in (("README.md", "| [E12]"), ("ROADMAP.md", "| [E12]"), ("docs/EXPERIMENTS.md", "| [E12]")):
+        for page, start in (("README.md", "| [E12]"), ("docs/ROADMAP.md", "| [E12]"), ("docs/EXPERIMENTS.md", "| [E12]")):
             data, line = read("e12_results.json"), row(page, start)
             for result in (data["primary"], data["contrasts"]["online_vs_more"]["hard"]):
                 delta, low, high = change(result)
@@ -132,7 +133,7 @@ class NumberTests(unittest.TestCase):
     def test_main_sql_headline(self):
         result = read("sql_main_results.json")["comparisons"]["grpo minus same"]
         delta, low, high = change(result)
-        for page, start in (("README.md", "| [Main SQL experiment]"), ("ROADMAP.md", "| [Main SQL experiment]"), ("docs/EXPERIMENTS.md", "| [Main SQL experiment]")):
+        for page, start in (("README.md", "| [Main SQL experiment]"), ("docs/ROADMAP.md", "| [Main SQL experiment]"), ("docs/EXPERIMENTS.md", "| [Main SQL experiment]")):
             self.expect(row(page, start), delta, f"{low} to {high}")
             self.assertIn(result["verdict"], row(page, start).lower())
         self.expect(section(SQL_PAGE, "Answer"), delta, f"{low} to {high}", result["verdict"])
