@@ -1,5 +1,7 @@
 # SQL tasks | Data for the next experiment
 
+> **Used in [E13](E13_RESULTS.md) and [E14](E14_RESULTS.md).** The text below was written before any model saw the tasks.
+
 The next experiment asks whether online GRPO is worth more than learning only from correct samples, when only the final answer can be checked. This is the data and the scoring for it. No model has seen any of it yet. After an independent review the tasks were generated again with new hashes, also before any model run.
 
 The model gets a question and the table definitions, and answers with one SQLite `SELECT`. The answer is run on several small databases and must give the correct result on all of them.

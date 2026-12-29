@@ -147,7 +147,7 @@ On the second test:
 - **Many failures were visible.** Repairing every answer of `grpo` that ended in an error or an empty result would add 20.4 points. That is a ceiling, not an expected gain.
 - **Most first errors are wrong column names:** 291 of 416 in `grpo`, although the prompt lists every column.
 
-**Retry training on this task is not recommended as the next step.** The one model that tries again repairs little, and the prompt already holds what the error message says. The [roadmap](../../ROADMAP.md#next-a-tool-use-task-with-several-steps-on-public-data) has the proposal for the next task. The repair rate comes from one seed and 102 errors, so training aimed at repair could still do better.
+**Retry training on this task is not recommended as the next step.** The one model that tries again repairs little, and the prompt already holds what the error message says. The [roadmap](../ROADMAP.md#in-progress-an-sql-agent-that-must-look-up-the-schema) has the proposal for the next task. The repair rate comes from one seed and 102 errors, so training aimed at repair could still do better.
 
 ## Deviations and checks
 

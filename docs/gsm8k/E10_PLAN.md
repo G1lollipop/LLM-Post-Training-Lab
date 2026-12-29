@@ -1,5 +1,7 @@
 # E10 | Does the 64-step GRPO gain replicate?
 
+> **Done.** Results: [E10_RESULTS.md](E10_RESULTS.md).
+
 Fixed on 21 December 2026, before any E10 run. [`e10_plan.json`](../../src/e10_plan.json) holds the same choices in machine-readable form. The code checks its hash, so changing the plan after a run starts makes that run unusable.
 
 **Question.** E8 took SFT-3000 from 86 to 93 of 192 with 64 GRPO updates (p = .248, one training run). Does the same recipe beat SFT-3000 on average across new training seeds, on questions no compared model has used?
